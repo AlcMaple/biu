@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   karaokeTiming,
-  LAST_WORD_MAX_MS,
+  SHORT_TAIL_MAX_MS,
   splitUnits,
   SYNTH_LAST_LINE_MS,
   wordProgress,
@@ -46,14 +46,14 @@ describe("timing for aligned lines", () => {
   };
 
   it("keeps the real word starts and fills the last word for at most a fixed time", () => {
-    expect(karaokeTiming(line, 10_000).end).toBe(400 + LAST_WORD_MAX_MS);
-    expect(karaokeTiming(line, 900).end).toBe(900);
+    expect(karaokeTiming(line, 10_000).end).toBe(400 + SHORT_TAIL_MAX_MS);
+    expect(karaokeTiming(line, 550).end).toBe(550);
   });
 
   it("fills each word from its start to the next word's start", () => {
     const timing = karaokeTiming(line, 10_000);
     expect(wordProgress(timing, 200)).toEqual([0.5, 0]);
-    expect(wordProgress(timing, 400 + LAST_WORD_MAX_MS / 2)).toEqual([1, 0.5]);
+    expect(wordProgress(timing, 400 + SHORT_TAIL_MAX_MS / 2)).toEqual([1, 0.75]);
   });
 
   it("reveals text sharing an onset together, without jumping or moving the next onset", () => {
@@ -74,5 +74,51 @@ describe("timing for aligned lines", () => {
     expect(wordProgress(timing, 20_429)).toEqual([0.5, 0]);
     expect(wordProgress(timing, 20_589)).toEqual([1, 0]);
     expect(words.map(word => word.text)).toEqual(["(", "き", "っ", "と"]);
+  });
+
+  it("keeps distinct nearby onsets and the existing end of a grouped last word", () => {
+    const timing = karaokeTiming(
+      {
+        time: 0,
+        end: 120,
+        text: "てウェ",
+        words: [
+          { text: "て", time: 0 },
+          { text: "ウ", time: 40 },
+          { text: "ェ", time: 40 },
+        ],
+      },
+      120,
+    );
+
+    expect(timing.words).toEqual([
+      { text: "て", time: 0 },
+      { text: "ウェ", time: 40 },
+    ]);
+    expect(timing.end).toBe(120);
+    expect(wordProgress(timing, 20)).toEqual([0.5, 0]);
+    expect(wordProgress(timing, 80)).toEqual([1, 0.75]);
+  });
+
+  it("uses the recent pace for an unmeasured short tail and leaves a known long note gradual", () => {
+    const words = [
+      { text: "い", time: 0 },
+      { text: "ま", time: 110 },
+      { text: "す", time: 240 },
+      { text: "ぐ", time: 330 },
+    ];
+    const line = { time: 0, text: "いますぐ", words };
+    const estimated = karaokeTiming(line, 1500);
+    expect(estimated.end).toBe(440);
+    expect(wordProgress(estimated, 385)).toEqual([1, 1, 1, 0.75]);
+    expect(wordProgress(estimated, 440)).toEqual([1, 1, 1, 1]);
+
+    const known = karaokeTiming({ ...line, end: 1130 }, 1500);
+    expect(known.end).toBe(1130);
+    expect(wordProgress(known, 530)).toEqual([1, 1, 1, 0.25]);
+    expect(wordProgress(known, 1130)).toEqual([1, 1, 1, 1]);
+
+    const short = karaokeTiming({ ...line, end: 410 }, 1500);
+    expect(wordProgress(short, 370)).toEqual([1, 1, 1, 0.75]);
   });
 });

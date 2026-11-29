@@ -4,6 +4,7 @@ import type { EmptyLyricsSelection } from "@/components/lyrics/cache";
 
 export type LyricLine = {
   time: number; // milliseconds
+  end?: number; // 最后一个音的结束时间（毫秒）
   text: string;
   /** 逐字时间（毫秒），只有对齐过的歌词有 */
   words?: { text: string; time: number }[];

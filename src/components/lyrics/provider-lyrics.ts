@@ -60,8 +60,14 @@ export function nativeLinesOf(
   if (lines.length !== timing.lines.length) return undefined;
   return lines.map((line, index) => {
     const words = timing.lines[index].words;
-    return words.length
-      ? { ...line, words: words.map(word => ({ text: word.text, time: word.startMs })), nativeWords: true as const }
+    const last = words.at(-1);
+    return last
+      ? {
+          ...line,
+          end: last.endMs,
+          words: words.map(word => ({ text: word.text, time: word.startMs })),
+          nativeWords: true as const,
+        }
       : line;
   });
 }

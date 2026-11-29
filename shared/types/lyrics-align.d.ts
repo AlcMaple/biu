@@ -15,6 +15,7 @@ interface AlignResponse {
 interface AlignedLyricLine {
   /** 秒 */
   start: number;
+  end?: number;
   text: string;
   words: { text: string; start: number }[];
   score: number;

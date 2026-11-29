@@ -6,6 +6,7 @@ export interface KaraokeTiming {
   words: KaraokeWord[];
   /** 最后一个单元填满的时刻（毫秒） */
   end: number;
+  accelerateLastWord?: true;
 }
 
 // 没对齐过的歌词只有行时间，按字数从本行时间匀速摊到下一行开始，和接入对齐前桌面歌词的整行填色同一口径：
@@ -14,8 +15,8 @@ export interface KaraokeTiming {
 // 最后一行没有下一行可参照，沿用当时的 5 s
 export const SYNTH_LAST_LINE_MS = 5000;
 
-// 对齐结果只有每个字的起点；最后一个字没有下一字可参照，按这么长填满，避免拖到下一行开始才填完
-export const LAST_WORD_MAX_MS = 1200;
+// 缺少句尾结束时间时，下一句前的停顿不能算进尾音的填色时长。
+export const SHORT_TAIL_MAX_MS = 240;
 
 const CJK = "\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Hangul}";
 const ATTACHED = "\\s\\p{P}\\p{S}";
@@ -53,7 +54,19 @@ export function karaokeTiming(line: LyricLine, nextTime?: number): KaraokeTiming
       }
     }
     const last = words.at(-1)!;
-    return { words, end: Math.min(limit, last.time + LAST_WORD_MAX_MS) };
+    const recent = words.slice(-4);
+    const intervals = recent
+      .slice(1)
+      .map((word, i) => word.time - recent[i].time)
+      .filter(ms => ms > 0)
+      .sort((a, b) => a - b);
+    const pace = intervals[Math.floor(intervals.length / 2)] ?? SHORT_TAIL_MAX_MS;
+    const estimatedEnd = last.time + Math.min(pace, SHORT_TAIL_MAX_MS);
+    const end = Math.min(
+      limit,
+      line.end !== undefined && Number.isFinite(line.end) && line.end > last.time ? line.end : estimatedEnd,
+    );
+    return { words, end, ...(end - last.time <= SHORT_TAIL_MAX_MS ? { accelerateLastWord: true as const } : {}) };
   }
   const units = splitUnits(line.text);
   if (!units.length) return { words: [], end: line.time };
@@ -65,10 +78,12 @@ export function karaokeTiming(line: LyricLine, nextTime?: number): KaraokeTiming
   };
 }
 
-// 每个单元的填充进度 0~1：单元在下一个单元开始时填满，最后一个在 end 填满
-export function wordProgress({ words, end }: KaraokeTiming, ms: number): number[] {
+// 每个单元在下一个单元开始时填满，最后一个在 end 填满。
+export function wordProgress({ words, end, accelerateLastWord }: KaraokeTiming, ms: number): number[] {
   return words.map((word, i) => {
-    const until = words[i + 1]?.time ?? end;
-    return Math.min(1, Math.max(0, (ms - word.time) / Math.max(1, until - word.time)));
+    const next = words[i + 1];
+    const until = next?.time ?? end;
+    const progress = Math.min(1, Math.max(0, (ms - word.time) / Math.max(1, until - word.time)));
+    return !next && accelerateLastWord ? progress * (2 - progress) : progress;
   });
 }

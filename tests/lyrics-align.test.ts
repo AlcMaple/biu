@@ -12,7 +12,7 @@ vi.mock("@/platform", () => ({
   },
 }));
 
-import { adoptAlignment, isUserChosen, restorePreAlign } from "@/components/lyrics/alignment";
+import { adoptAlignment, alignmentToLines, isUserChosen, restorePreAlign } from "@/components/lyrics/alignment";
 import { updateLyricsEntry } from "@/components/lyrics/cache";
 import { findActiveIndex } from "@/components/lyrics/playback-clock";
 import { matchAlignRoute, normalizeAlignServerUrl } from "@shared/lyrics-align";
@@ -37,6 +37,17 @@ const alignment = (lines: [number, string][]): LyricsAlignment => ({
 });
 
 const cache = () => store.data[StoreNameMap.LyricsCache] as Record<string, MusicLyrics>;
+
+it("carries an available sung line ending to the playback timeline in milliseconds", () => {
+  const [previous, next] = alignment([
+    [79.592, "歌"],
+    [86.302, "次"],
+  ]).lines;
+  expect(alignmentToLines([{ ...previous, end: 84.48 }, next])).toEqual([
+    { time: 79_592, end: 84_480, text: "歌", words: [{ text: "歌", time: 79_592 }] },
+    { time: 86_302, text: "次", words: [{ text: "次", time: 86_302 }] },
+  ]);
+});
 
 describe("align route whitelist", () => {
   it("only lets known paths through, with auth where the server requires it", () => {

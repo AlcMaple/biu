@@ -56,6 +56,7 @@ describe("nativeLinesOf", () => {
     expect(nativeLinesOf(adoption)).toEqual([
       {
         time: 1000,
+        end: 1800,
         text: "晴天",
         words: [
           { text: "晴", time: 1000 },

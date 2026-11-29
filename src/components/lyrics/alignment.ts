@@ -21,6 +21,7 @@ const sec = (ms: number) => ms / 1000;
 export const alignmentToLines = (lines: AlignedLyricLine[]): LyricLine[] =>
   lines.map(l => ({
     time: Math.round(l.start * 1000),
+    ...(l.end !== undefined ? { end: Math.round(l.end * 1000) } : {}),
     text: l.text,
     words: l.words.map(w => ({ text: w.text, time: Math.round(w.start * 1000) })),
   }));
