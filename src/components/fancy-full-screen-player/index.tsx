@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { Drawer, DrawerBody, DrawerContent, Popover, PopoverContent, PopoverTrigger } from "@heroui/react";
-import { RiArrowDownSLine, RiPencilLine, RiSettings3Line } from "@remixicon/react";
+import { Drawer, DrawerBody, DrawerContent, Popover, PopoverContent, PopoverTrigger, addToast } from "@heroui/react";
+import { RiArrowDownSLine, RiImageEditLine, RiPencilLine, RiSettings3Line } from "@remixicon/react";
 import clsx from "classnames";
 import { useShallow } from "zustand/shallow";
 
+import { fancyPlayerImageSrc } from "@/common/utils/fancy-player-image";
 import { formatDuration } from "@/common/utils/time";
 import Empty from "@/components/empty";
 import FullScreenPlayerSettingsPanel from "@/components/full-screen-player/settings-panel";
@@ -21,22 +22,14 @@ import { useModalStore } from "@/store/modal";
 import { usePlayList } from "@/store/play-list";
 
 import CinematicStage from "./cinematic-stage";
+import CoverPicker from "./cover-picker";
 
 import "./styles.css";
 
 const appPlatform = platform.getPlatform();
 
-/** 将路径转为 <img src> 可用的字符串 */
-const toImgSrc = (path: string) => {
-  if (!path) return "";
-  if (path.startsWith("http://") || path.startsWith("https://") || path.startsWith("data:")) return path;
-  const normalized = path.replace(/\\/g, "/");
-  return `file://${normalized.startsWith("/") ? "" : "/"}${normalized}`;
-};
-
-/** 将路径转为 CSS background-image url() */
 const toBgUrl = (path: string) => {
-  const src = toImgSrc(path);
+  const src = fancyPlayerImageSrc(path);
   return src ? `url("${src}")` : "";
 };
 
@@ -57,27 +50,16 @@ const FancyFullScreenPlayer = () => {
 
   const playItem = list.find(item => item.id === playId);
   const { showLyrics } = useFullScreenPlayerSettings(useShallow(s => ({ showLyrics: s.showLyrics })));
-  const { getRandomImage } = useFancyPlayerImages(useShallow(s => ({ getRandomImage: s.getRandomImage })));
+  const getRandomImage = useFancyPlayerImages(s => s.getRandomImage);
 
-  /**
-   * 双缓冲背景：imgA / imgB 各自持有一张图片，activeBg 决定哪层可见。
-   * 切歌时将新图写入非活跃层，再切换 activeBg，实现无缝交叉淡入淡出。
-   * 背景层与卡片共用同一套 A/B 状态，保证完全同步。
-   */
-  const [imgA, setImgA] = useState("");
-  const [imgB, setImgB] = useState("");
-  const [activeBg, setActiveBg] = useState<"a" | "b">("a");
-
-  // Refs 保证 effect 中始终读到最新值，避免 stale closure
-  const imgARef = useRef("");
-  const imgBRef = useRef("");
-  const activeBgRef = useRef<"a" | "b">("a");
-  imgARef.current = imgA;
-  imgBRef.current = imgB;
-  activeBgRef.current = activeBg;
+  const [{ imgA, imgB, activeBg }, setArtwork] = useState({ imgA: "", imgB: "", activeBg: "a" as "a" | "b" });
+  const activeImage = activeBg === "a" ? imgA : imgB;
+  const activeImageRef = useRef("");
+  activeImageRef.current = activeImage;
 
   const [isUiVisible, setIsUiVisible] = useState(isWeb);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isCoverPickerOpen, setIsCoverPickerOpen] = useState(false);
   const [isLyricsControlOpen, setIsLyricsControlOpen] = useState(false);
   const [isArtistEditOpen, setIsArtistEditOpen] = useState(false);
   const [artistInput, setArtistInput] = useState("");
@@ -88,64 +70,49 @@ const FancyFullScreenPlayer = () => {
   // Enter/Esc 改 isArtistEditOpen 时，紧随其后的 blur 不应再触发保存/重复保存
   const skipBlurSaveRef = useRef(false);
 
-  /** 预加载图片，加载完成后再执行回调，避免切换时出现空白或屏闪 */
-  const preloadThenSwitch = useCallback((nextPath: string, onReady: () => void) => {
-    // 取消上一次未完成的预加载
-    if (preloaderRef.current) {
-      preloaderRef.current.onload = null;
-      preloaderRef.current.onerror = null;
-      preloaderRef.current = null;
-    }
-    const src = toImgSrc(nextPath);
-    const img = new window.Image();
-    img.onload = () => {
-      preloaderRef.current = null;
-      onReady();
-    };
-    img.onerror = () => {
-      preloaderRef.current = null;
-      onReady(); // 加载失败也执行切换，不卡住
-    };
-    preloaderRef.current = img;
-    img.src = src;
+  const cancelCoverLoad = useCallback(() => {
+    const image = preloaderRef.current;
+    if (!image) return;
+    image.onload = null;
+    image.onerror = null;
+    preloaderRef.current = null;
   }, []);
 
-  /** 切歌时预加载新图，加载完成后写入非活跃层再切换 */
+  const changeCover = useCallback(
+    (nextPath: string | null, onError?: () => void) => {
+      cancelCoverLoad();
+      if (!nextPath || nextPath === activeImageRef.current) return;
+      const image = new window.Image();
+      image.onload = () => {
+        preloaderRef.current = null;
+        // 封面和背景共用两层，且只在原图可用时一起切换，避免出现空白。
+        setArtwork(artwork =>
+          artwork.activeBg === "a"
+            ? { ...artwork, imgB: nextPath, activeBg: "b" }
+            : { ...artwork, imgA: nextPath, activeBg: "a" },
+        );
+      };
+      image.onerror = () => {
+        preloaderRef.current = null;
+        onError?.();
+      };
+      preloaderRef.current = image;
+      image.src = fancyPlayerImageSrc(nextPath);
+    },
+    [cancelCoverLoad],
+  );
+
   useEffect(() => {
-    if (!playId || playId === prevPlayIdRef.current) return;
+    if (!playId || (playId === prevPlayIdRef.current && (activeImageRef.current || preloaderRef.current))) return;
     prevPlayIdRef.current = playId;
+    changeCover(getRandomImage(activeImageRef.current || undefined));
+  }, [isOpen, playId, getRandomImage, changeCover]);
 
-    const currentActive = activeBgRef.current;
-    const activeImage = currentActive === "a" ? imgARef.current : imgBRef.current;
-    const next = getRandomImage(activeImage || undefined) ?? "";
-    if (!next) return;
+  useEffect(() => cancelCoverLoad, [cancelCoverLoad]);
 
-    preloadThenSwitch(next, () => {
-      if (currentActive === "a") {
-        setImgB(next);
-        imgBRef.current = next;
-        setActiveBg("b");
-        activeBgRef.current = "b";
-      } else {
-        setImgA(next);
-        imgARef.current = next;
-        setActiveBg("a");
-        activeBgRef.current = "a";
-      }
-    });
-  }, [playId, getRandomImage, preloadThenSwitch]);
-
-  /** 首次打开时预加载并设置到活跃层 A */
   useEffect(() => {
-    if (isOpen && !imgARef.current && !imgBRef.current) {
-      const img = getRandomImage() ?? "";
-      if (!img) return;
-      preloadThenSwitch(img, () => {
-        setImgA(img);
-        imgARef.current = img;
-      });
-    }
-  }, [isOpen, getRandomImage, preloadThenSwitch]);
+    if (!isOpen) setIsCoverPickerOpen(false);
+  }, [isOpen]);
 
   useEffect(() => {
     if (isOpen) setIsUiVisible(true);
@@ -184,7 +151,7 @@ const FancyFullScreenPlayer = () => {
   };
 
   const scheduleHideUi = (delay: number) => {
-    if (isSettingsOpen || isArtistEditOpen || isLyricsControlOpen) return;
+    if (isSettingsOpen || isArtistEditOpen || isLyricsControlOpen || isCoverPickerOpen) return;
     if (hideUiTimeoutRef.current) window.clearTimeout(hideUiTimeoutRef.current);
     hideUiTimeoutRef.current = window.setTimeout(() => setIsUiVisible(false), delay);
   };
@@ -195,6 +162,16 @@ const FancyFullScreenPlayer = () => {
       hideUiTimeoutRef.current = null;
     }
     if (!isUiVisible) setIsUiVisible(true);
+  };
+
+  const openCoverPicker = () => {
+    handleMouseEnter();
+    setIsCoverPickerOpen(true);
+  };
+
+  const selectCover = (path: string) => {
+    setIsCoverPickerOpen(false);
+    changeCover(path, () => addToast({ title: "无法打开这张图片，请检查原文件或选另一张", color: "warning" }));
   };
 
   const displayArtist = playItem?.customArtist || playItem?.ownerName;
@@ -395,33 +372,51 @@ const FancyFullScreenPlayer = () => {
                       <div className="fancy-player-orbit fancy-player-orbit-inner" aria-hidden />
 
                       {/* 卡片本体 —— 与背景共用同一套 A/B 双缓冲，保证同步过渡 */}
-                      <div
-                        className="fancy-player-cover overflow-hidden shadow-2xl"
+                      <button
+                        type="button"
+                        aria-label="更换封面"
+                        aria-haspopup="dialog"
+                        aria-expanded={isCoverPickerOpen}
+                        onClick={openCoverPicker}
+                        className={clsx(
+                          "fancy-player-cover window-no-drag group/cover block overflow-hidden shadow-2xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-amber-100",
+                          isUiVisible ? "cursor-pointer" : "cursor-none",
+                        )}
                         style={{ boxShadow: "0 40px 100px -20px rgba(0,0,0,0.5)" }}
                       >
                         {imgA || imgB ? (
-                          <div className="relative h-full w-full">
+                          <span className="relative block h-full w-full">
                             <img
                               alt=""
-                              src={toImgSrc(imgA)}
+                              src={imgA ? fancyPlayerImageSrc(imgA) : undefined}
                               className="absolute inset-0 h-full w-full object-cover"
                               style={{ opacity: activeBg === "a" ? 1 : 0, transition: "opacity 1200ms ease" }}
                               draggable={false}
                             />
                             <img
-                              alt="背景图"
-                              src={toImgSrc(imgB)}
+                              alt=""
+                              src={imgB ? fancyPlayerImageSrc(imgB) : undefined}
                               className="absolute inset-0 h-full w-full object-cover"
                               style={{ opacity: activeBg === "b" ? 1 : 0, transition: "opacity 1200ms ease" }}
                               draggable={false}
                             />
-                          </div>
+                          </span>
                         ) : (
-                          <div className="flex h-full w-full items-center justify-center bg-white/10 text-6xl text-white/30">
+                          <span className="flex h-full w-full items-center justify-center bg-white/10 text-6xl text-white/30">
                             ♪
-                          </div>
+                          </span>
                         )}
-                      </div>
+                        <span
+                          aria-hidden
+                          className={clsx(
+                            "absolute right-3 bottom-3 z-10 flex items-center gap-1.5 rounded-full border border-white/20 bg-black/65 px-2.5 py-1.5 text-xs leading-none text-white transition-opacity duration-200 group-focus-visible/cover:opacity-100",
+                            isUiVisible ? "opacity-100" : "opacity-0",
+                          )}
+                        >
+                          <RiImageEditLine size={14} />
+                          更换封面
+                        </span>
+                      </button>
 
                       {/* 竖排装饰文字 */}
                       <div
@@ -552,6 +547,12 @@ const FancyFullScreenPlayer = () => {
               >
                 <div className="h-[80px] w-px bg-white xl:h-[100px]" />
               </div>
+              <CoverPicker
+                current={activeImage}
+                isOpen={isCoverPickerOpen}
+                onClose={() => setIsCoverPickerOpen(false)}
+                onSelect={selectCover}
+              />
             </DrawerBody>
           )
         }

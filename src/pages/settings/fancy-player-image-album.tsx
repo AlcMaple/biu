@@ -6,17 +6,9 @@ import clx from "classnames";
 import { useShallow } from "zustand/shallow";
 
 import { useIsMobileLayout } from "@/common/hooks/use-responsive";
+import { fancyPlayerImageSrc } from "@/common/utils/fancy-player-image";
 import platform, { isWeb } from "@/platform";
 import { useFancyPlayerImages } from "@/store/fancy-player-images";
-
-/** 将本地路径转为 img src */
-const toImgSrc = (path: string) => {
-  if (path.startsWith("http://") || path.startsWith("https://") || path.startsWith("data:")) {
-    return path;
-  }
-  const normalized = path.replace(/\\/g, "/");
-  return `file://${normalized.startsWith("/") ? "" : "/"}${normalized}`;
-};
 
 const FancyPlayerImageAlbum = () => {
   const isMobileLayout = useIsMobileLayout();
@@ -81,7 +73,7 @@ const FancyPlayerImageAlbum = () => {
             >
               {/* 图片（优先使用缩略图；未生成前回退原图） */}
               <img
-                src={toImgSrc(thumbs[img] ?? img)}
+                src={fancyPlayerImageSrc(thumbs[img] ?? img)}
                 alt="背景图"
                 loading="lazy"
                 decoding="async"
