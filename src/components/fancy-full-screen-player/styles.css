@@ -12,15 +12,6 @@
   letter-spacing: 0.02em;
 }
 
-.fancy-player-cover {
-  width: min(34vw, 48vh, 512px);
-  aspect-ratio: 1;
-  position: relative;
-  border: 1px solid rgb(255 225 163 / 30%);
-  border-radius: 28px;
-  animation: fancy-cover-flight 16s ease-in-out infinite;
-}
-
 .fancy-player-metadata {
   margin-bottom: clamp(16px, 3vh, 36px);
 }
@@ -103,13 +94,54 @@
 }
 
 .fancy-player-artwork {
-  perspective: 1000px;
-  transform: scale(calc(1 + var(--stage-energy) * 0.035));
+  --cover-max-width: min(36vw, 512px);
+  --cover-max-height: min(48vh, 512px);
+
+  display: grid;
+  width: var(--cover-max-width);
+  place-items: center;
+}
+
+.fancy-player-artwork,
+.fancy-player-cover-face {
+  --cover-width: min(var(--cover-max-width), calc(var(--cover-max-height) * var(--cover-ratio)));
+}
+
+.fancy-player-cover,
+.fancy-player-cover-face {
+  width: var(--cover-width);
+  aspect-ratio: var(--cover-ratio);
+  border-radius: 28px;
+}
+
+.fancy-player-cover {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+
+.fancy-player-cover-face {
+  position: absolute;
+  overflow: hidden;
+  box-shadow: 0 40px 100px -20px rgb(0 0 0 / 50%);
+  transition: opacity 1200ms ease;
+  pointer-events: none;
+}
+
+.fancy-player-duration {
+  left: calc(50% + var(--cover-width) / 2 + 14px);
 }
 
 .fancy-player-orbit {
+  --orbit-scale: 1.24;
+
   position: absolute;
-  inset: -12%;
+  top: 50%;
+  left: 50%;
+  width: calc(min(34vw, var(--cover-max-height)) * var(--orbit-scale));
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  scale: calc(1 + var(--stage-energy) * 0.035);
   border: 1px solid rgb(255 225 163 / 20%);
   border-radius: 50%;
   animation: fancy-orbit-turn 30s linear infinite;
@@ -130,17 +162,18 @@
 }
 
 .fancy-player-orbit-inner {
-  inset: -6%;
+  --orbit-scale: 1.12;
+
   animation-direction: reverse;
   animation-duration: 22s;
   opacity: 0.4;
 }
 
-.fancy-player-cover::after {
+.fancy-player-cover-face::after {
   position: absolute;
   inset: 0;
+  border: 1px solid rgb(255 225 163 / 30%);
   border-radius: inherit;
-  background: linear-gradient(135deg, rgb(255 255 255 / 16%), transparent 45%);
   pointer-events: none;
   content: "";
 }
@@ -250,28 +283,13 @@
   pointer-events: none;
 }
 
-@keyframes fancy-cover-flight {
-  0%,
-  100% {
-    transform: perspective(1100px) translateY(0) rotateY(12deg) rotateX(3deg) rotateZ(-4deg);
-  }
-
-  33% {
-    transform: perspective(1100px) translateY(-18px) rotateY(-7deg) rotateX(-3deg) rotateZ(2deg);
-  }
-
-  66% {
-    transform: perspective(1100px) translateY(9px) rotateY(6deg) rotateX(5deg) rotateZ(-1deg);
-  }
-}
-
 @keyframes fancy-orbit-turn {
   from {
-    transform: rotateX(58deg) rotateZ(0deg);
+    transform: perspective(1000px) rotateX(58deg) rotateZ(0deg);
   }
 
   to {
-    transform: rotateX(58deg) rotateZ(360deg);
+    transform: perspective(1000px) rotateX(58deg) rotateZ(360deg);
   }
 }
 
@@ -310,8 +328,7 @@
     scroll-behavior: auto !important;
   }
 
-  .fancy-player-cover,
-  .fancy-player-artwork {
-    transform: none;
+  .fancy-player-orbit {
+    scale: none;
   }
 }

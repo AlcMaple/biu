@@ -72,6 +72,8 @@ beforeEach(() => {
   requests = [];
   vi.stubGlobal("Image", function () {
     const image = new OriginalImage();
+    vi.spyOn(image, "naturalWidth", "get").mockImplementation(() => (image.src === firstUrl ? 640 : 360));
+    vi.spyOn(image, "naturalHeight", "get").mockImplementation(() => (image.src === firstUrl ? 360 : 640));
     requests.push(image);
     return image;
   });
@@ -101,13 +103,18 @@ const finishImage = (image = requests.at(-1)!, event = "load") =>
   act(async () => image.dispatchEvent(new Event(event)));
 
 function expectArtwork(src: string) {
-  const cover = Array.from(document.querySelectorAll<HTMLImageElement>(".fancy-player-cover img")).find(
-    image => image.style.opacity === "1",
+  const cover = Array.from(coverButton().querySelectorAll("img")).find(
+    image => image.parentElement?.style.opacity === "1",
   );
   const background = Array.from(document.querySelectorAll<HTMLElement>(".fancy-player-background")).find(
     image => image.parentElement?.style.opacity === "1",
   );
   expect(cover).toHaveAttribute("src", src);
+  const ratio = String(src === firstUrl ? 640 / 360 : 360 / 640);
+  expect(cover?.parentElement?.style.getPropertyValue("--cover-ratio")).toBe(ratio);
+  expect(coverButton().closest<HTMLElement>(".fancy-player-artwork")?.style.getPropertyValue("--cover-ratio")).toBe(
+    ratio,
+  );
   expect(background?.style.backgroundImage).toContain(src);
 }
 
@@ -128,6 +135,8 @@ it("selects an imported image from the cover and switches both layers after the 
 
   await finishImage();
   expectArtwork(chosenUrl);
+  const previousCover = Array.from(coverButton().querySelectorAll("img")).find(image => image.src === firstUrl);
+  expect(previousCover?.parentElement?.style.getPropertyValue("--cover-ratio")).toBe(String(640 / 360));
   await openPicker();
   expect(option("海边 #1.png")).toHaveAttribute("aria-pressed", "true");
   await act(async () =>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
 
 import { Drawer, DrawerBody, DrawerContent, Popover, PopoverContent, PopoverTrigger, addToast } from "@heroui/react";
 import { RiArrowDownSLine, RiImageEditLine, RiPencilLine, RiSettings3Line } from "@remixicon/react";
@@ -27,6 +27,14 @@ import CoverPicker from "./cover-picker";
 import "./styles.css";
 
 const appPlatform = platform.getPlatform();
+const coverLayers = ["a", "b"] as const;
+
+type CoverLayer = (typeof coverLayers)[number];
+
+interface CoverImage {
+  path: string;
+  aspectRatio: number;
+}
 
 const toBgUrl = (path: string) => {
   const src = fancyPlayerImageSrc(path);
@@ -52,8 +60,12 @@ const FancyFullScreenPlayer = () => {
   const { showLyrics } = useFullScreenPlayerSettings(useShallow(s => ({ showLyrics: s.showLyrics })));
   const getRandomImage = useFancyPlayerImages(s => s.getRandomImage);
 
-  const [{ imgA, imgB, activeBg }, setArtwork] = useState({ imgA: "", imgB: "", activeBg: "a" as "a" | "b" });
-  const activeImage = activeBg === "a" ? imgA : imgB;
+  const [{ covers, activeLayer }, setArtwork] = useState<{
+    covers: Record<CoverLayer, CoverImage | null>;
+    activeLayer: CoverLayer;
+  }>({ covers: { a: null, b: null }, activeLayer: "a" });
+  const activeCover = covers[activeLayer];
+  const activeImage = activeCover?.path || "";
   const activeImageRef = useRef("");
   activeImageRef.current = activeImage;
 
@@ -86,11 +98,15 @@ const FancyFullScreenPlayer = () => {
       image.onload = () => {
         preloaderRef.current = null;
         // 封面和背景共用两层，且只在原图可用时一起切换，避免出现空白。
-        setArtwork(artwork =>
-          artwork.activeBg === "a"
-            ? { ...artwork, imgB: nextPath, activeBg: "b" }
-            : { ...artwork, imgA: nextPath, activeBg: "a" },
-        );
+        const { naturalWidth, naturalHeight } = image;
+        const aspectRatio = naturalWidth && naturalHeight ? naturalWidth / naturalHeight : 1;
+        setArtwork(artwork => {
+          const nextLayer = artwork.activeLayer === "a" ? "b" : "a";
+          return {
+            covers: { ...artwork.covers, [nextLayer]: { path: nextPath, aspectRatio } },
+            activeLayer: nextLayer,
+          };
+        });
       };
       image.onerror = () => {
         preloaderRef.current = null;
@@ -267,33 +283,19 @@ const FancyFullScreenPlayer = () => {
                     }
               }
             >
-              {/* ══ 背景层 A ══ */}
-              <div
-                aria-hidden
-                className="pointer-events-none fixed inset-0 z-0"
-                style={{ opacity: activeBg === "a" ? 1 : 0, transition: "opacity 1200ms ease" }}
-              >
+              {coverLayers.map(layer => (
                 <div
-                  className="fancy-player-background absolute inset-0 bg-cover bg-center"
-                  style={{
-                    backgroundImage: toBgUrl(imgA),
-                  }}
-                />
-              </div>
-
-              {/* ══ 背景层 B ══ */}
-              <div
-                aria-hidden
-                className="pointer-events-none fixed inset-0 z-0"
-                style={{ opacity: activeBg === "b" ? 1 : 0, transition: "opacity 1200ms ease" }}
-              >
-                <div
-                  className="fancy-player-background absolute inset-0 bg-cover bg-center"
-                  style={{
-                    backgroundImage: toBgUrl(imgB),
-                  }}
-                />
-              </div>
+                  key={layer}
+                  aria-hidden
+                  className="pointer-events-none fixed inset-0 z-0"
+                  style={{ opacity: activeLayer === layer ? 1 : 0, transition: "opacity 1200ms ease" }}
+                >
+                  <div
+                    className="fancy-player-background absolute inset-0 bg-cover bg-center"
+                    style={{ backgroundImage: toBgUrl(covers[layer]?.path || "") }}
+                  />
+                </div>
+              ))}
 
               {/* 黑色半透明遮罩 */}
               <div
@@ -367,11 +369,13 @@ const FancyFullScreenPlayer = () => {
                 <main className="flex min-h-0 flex-grow items-center justify-between">
                   {/* 左侧：专辑卡片（与背景图同一张图） */}
                   <div className="flex w-1/2 min-w-0 items-center justify-start">
-                    <div className="fancy-player-artwork group relative">
+                    <div
+                      className="fancy-player-artwork relative"
+                      style={{ "--cover-ratio": activeCover?.aspectRatio ?? 1 } as CSSProperties}
+                    >
                       <div className="fancy-player-orbit" aria-hidden />
                       <div className="fancy-player-orbit fancy-player-orbit-inner" aria-hidden />
 
-                      {/* 卡片本体 —— 与背景共用同一套 A/B 双缓冲，保证同步过渡 */}
                       <button
                         type="button"
                         aria-label="更换封面"
@@ -379,37 +383,44 @@ const FancyFullScreenPlayer = () => {
                         aria-expanded={isCoverPickerOpen}
                         onClick={openCoverPicker}
                         className={clsx(
-                          "fancy-player-cover window-no-drag group/cover block overflow-hidden shadow-2xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-amber-100",
+                          "fancy-player-cover window-no-drag group/cover focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-amber-100",
                           isUiVisible ? "cursor-pointer" : "cursor-none",
                         )}
-                        style={{ boxShadow: "0 40px 100px -20px rgba(0,0,0,0.5)" }}
                       >
-                        {imgA || imgB ? (
-                          <span className="relative block h-full w-full">
-                            <img
-                              alt=""
-                              src={imgA ? fancyPlayerImageSrc(imgA) : undefined}
-                              className="absolute inset-0 h-full w-full object-cover"
-                              style={{ opacity: activeBg === "a" ? 1 : 0, transition: "opacity 1200ms ease" }}
-                              draggable={false}
-                            />
-                            <img
-                              alt=""
-                              src={imgB ? fancyPlayerImageSrc(imgB) : undefined}
-                              className="absolute inset-0 h-full w-full object-cover"
-                              style={{ opacity: activeBg === "b" ? 1 : 0, transition: "opacity 1200ms ease" }}
-                              draggable={false}
-                            />
-                          </span>
-                        ) : (
-                          <span className="flex h-full w-full items-center justify-center bg-white/10 text-6xl text-white/30">
+                        {/* 两层保留各自的原图比例，横竖图淡入淡出时可以各自显示完整画面。 */}
+                        {coverLayers.map(layer => {
+                          const cover = covers[layer];
+                          return (
+                            <span
+                              key={layer}
+                              className="fancy-player-cover-face"
+                              style={
+                                {
+                                  "--cover-ratio": cover?.aspectRatio ?? 1,
+                                  opacity: cover && activeLayer === layer ? 1 : 0,
+                                } as CSSProperties
+                              }
+                            >
+                              {cover && (
+                                <img
+                                  alt=""
+                                  src={fancyPlayerImageSrc(cover.path)}
+                                  className="size-full object-contain"
+                                  draggable={false}
+                                />
+                              )}
+                            </span>
+                          );
+                        })}
+                        {!activeCover && (
+                          <span className="fancy-player-cover-face grid place-items-center bg-white/10 text-6xl text-white/30">
                             ♪
                           </span>
                         )}
                         <span
                           aria-hidden
                           className={clsx(
-                            "absolute right-3 bottom-3 z-10 flex items-center gap-1.5 rounded-full border border-white/20 bg-black/65 px-2.5 py-1.5 text-xs leading-none text-white transition-opacity duration-200 group-focus-visible/cover:opacity-100",
+                            "absolute right-3 bottom-3 z-10 flex items-center gap-1.5 rounded-full border border-white/20 bg-black/65 px-2.5 py-1.5 text-xs leading-none whitespace-nowrap text-white transition-opacity duration-200 group-focus-visible/cover:opacity-100",
                             isUiVisible ? "opacity-100" : "opacity-0",
                           )}
                         >
@@ -420,7 +431,7 @@ const FancyFullScreenPlayer = () => {
 
                       {/* 竖排装饰文字 */}
                       <div
-                        className="absolute top-1/2 -right-12 flex -translate-y-1/2 flex-col items-center xl:-right-16"
+                        className="fancy-player-duration absolute top-1/2 flex -translate-y-1/2 flex-col items-center"
                         style={{ writingMode: "vertical-rl", textOrientation: "mixed" }}
                       >
                         <span className="mb-4 text-[9px] tracking-[0.4em] text-white/50 uppercase xl:text-[10px]">
