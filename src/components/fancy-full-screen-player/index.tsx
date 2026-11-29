@@ -1,8 +1,9 @@
-import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { Drawer, DrawerBody, DrawerContent, Popover, PopoverContent, PopoverTrigger, addToast } from "@heroui/react";
 import { RiArrowDownSLine, RiImageEditLine, RiPencilLine, RiSettings3Line } from "@remixicon/react";
 import clsx from "classnames";
+import { animateMini } from "framer-motion";
 import { useShallow } from "zustand/shallow";
 
 import { fancyPlayerImageSrc } from "@/common/utils/fancy-player-image";
@@ -28,6 +29,13 @@ import "./styles.css";
 
 const appPlatform = platform.getPlatform();
 const coverLayers = ["a", "b"] as const;
+const coverRestPose = "perspective(1100px) translateY(0px) rotateY(12deg) rotateX(3deg) rotateZ(-4deg)";
+const coverFlight = [
+  coverRestPose,
+  "perspective(1100px) translateY(-18px) rotateY(-7deg) rotateX(-3deg) rotateZ(2deg)",
+  "perspective(1100px) translateY(9px) rotateY(6deg) rotateX(5deg) rotateZ(-1deg)",
+  coverRestPose,
+];
 
 type CoverLayer = (typeof coverLayers)[number];
 
@@ -49,6 +57,44 @@ const FancyFullScreenPlayer = () => {
   );
   const isPlaying = usePlayList(s => s.isPlaying);
   const [isPageVisible, setIsPageVisible] = useState(!document.hidden);
+  const coverSharpenFilterId = useId();
+  const isStageRunning = isPlaying && isPageVisible;
+  const stageRunningRef = useRef(isStageRunning);
+  stageRunningRef.current = isStageRunning;
+  const coverFlightRef = useRef<ReturnType<typeof animateMini> | null>(null);
+
+  const bindCoverFlight = useCallback((button: HTMLButtonElement | null) => {
+    if (!button?.animate) return;
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const syncMotion = () => {
+      coverFlightRef.current?.cancel();
+      coverFlightRef.current = reducedMotion.matches
+        ? null
+        : animateMini(
+            button,
+            { transform: coverFlight },
+            {
+              autoplay: stageRunningRef.current,
+              duration: 16,
+              ease: ["easeInOut", "easeInOut", "easeInOut"],
+              repeat: Infinity,
+              times: [0, 0.33, 0.66, 1],
+            },
+          );
+    };
+    syncMotion();
+    reducedMotion.addEventListener("change", syncMotion);
+    return () => {
+      reducedMotion.removeEventListener("change", syncMotion);
+      coverFlightRef.current?.cancel();
+      coverFlightRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (isStageRunning) coverFlightRef.current?.play();
+    else coverFlightRef.current?.pause();
+  }, [isStageRunning]);
 
   useEffect(() => {
     const updateVisibility = () => setIsPageVisible(!document.hidden);
@@ -270,7 +316,7 @@ const FancyFullScreenPlayer = () => {
             <Empty />
           ) : (
             <DrawerBody
-              data-motion={isPlaying && isPageVisible ? "playing" : "paused"}
+              data-motion={isStageRunning ? "playing" : "paused"}
               className="fancy-player relative flex flex-col gap-0 overflow-hidden bg-transparent p-0 text-white select-none"
               onMouseEnter={isWeb ? undefined : handleMouseEnter}
               onMouseLeave={isWeb ? undefined : () => scheduleHideUi(3000)}
@@ -283,6 +329,14 @@ const FancyFullScreenPlayer = () => {
                     }
               }
             >
+              <svg aria-hidden className="pointer-events-none absolute size-0">
+                <defs>
+                  <filter id={coverSharpenFilterId} colorInterpolationFilters="sRGB">
+                    <feConvolveMatrix order={3} kernelMatrix="0 -.14 0 -.14 1.56 -.14 0 -.14 0" preserveAlpha />
+                  </filter>
+                </defs>
+              </svg>
+
               {coverLayers.map(layer => (
                 <div
                   key={layer}
@@ -312,7 +366,7 @@ const FancyFullScreenPlayer = () => {
                 <div className="fancy-player-aura fancy-player-aura-cool" />
               </div>
 
-              <CinematicStage running={isPlaying && isPageVisible} />
+              <CinematicStage running={isStageRunning} />
 
               {/* 主舞台 */}
               <div className="fancy-player-layout relative z-10 flex h-full w-full flex-col px-[5%] pt-8">
@@ -377,6 +431,7 @@ const FancyFullScreenPlayer = () => {
                       <div className="fancy-player-orbit fancy-player-orbit-inner" aria-hidden />
 
                       <button
+                        ref={bindCoverFlight}
                         type="button"
                         aria-label="更换封面"
                         aria-haspopup="dialog"
@@ -406,6 +461,7 @@ const FancyFullScreenPlayer = () => {
                                   alt=""
                                   src={fancyPlayerImageSrc(cover.path)}
                                   className="size-full object-contain"
+                                  style={{ filter: `url("#${coverSharpenFilterId}")` }}
                                   draggable={false}
                                 />
                               )}
