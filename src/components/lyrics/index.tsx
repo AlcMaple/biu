@@ -14,6 +14,7 @@ import {
 import { RiEqualizerLine } from "@remixicon/react";
 import clsx from "classnames";
 import { debounce } from "es-toolkit";
+import { motion, useReducedMotion } from "framer-motion";
 
 import { lyricsCacheKey, restorePreAlign } from "@/components/lyrics/alignment";
 import { emptySelectionOf, updateLyricsEntry } from "@/components/lyrics/cache";
@@ -34,20 +35,17 @@ import AlignChip from "./align-chip";
 import { AlignChipSlotContext } from "./align-chip-slot";
 import DesktopLyricsButton from "./desktop-lyrics-button";
 import FontSizeControl from "./font-size-control";
-import { karaokeTiming } from "./karaoke";
-import KaraokeText from "./karaoke-text";
+import { fancyLyricTransition, lyricTransition, useFollowLyric } from "./lyric-motion";
 import OffsetControl from "./offset-control";
 import { subscribePlaybackClock, useActiveLyricIndex } from "./playback-clock";
+import TimedLyricText from "./timed-lyric-text";
 
 type PlayItem = ReturnType<ReturnType<typeof usePlayList.getState>["getPlayItem"]>;
 
-const activeTextBase = "text-white drop-shadow-[0_4px_24px_rgba(0,0,0,0.35)]";
-
 const DEFAULT_FONT_SIZE = 20;
 
-// 高亮只做视觉放大：所有行都按「宽度 / 倍率」排版，高亮行 scale 后刚好撑满整宽。
-// 若改字号 / 字重放大，高亮行会比平时多折一行，把整列歌词顶得上下跳动。
-const ACTIVE_SCALE = 1.35;
+// 给放大后的字保留横向空间，换行宽度始终取同一个值。
+const ACTIVE_SCALE = 1.08;
 
 // 歌词是全员共享的同一份：识别、对齐都在后台自动完成，普通用户不能自己换歌词，只能报错，由管理员统一更新。
 // 换歌词、还原、手动重跑是管理员的维护手段，用来判断是算法错了还是歌词 / 音频的问题
@@ -80,9 +78,8 @@ const Lyrics = ({
   onControlsOpenChange?: (open: boolean) => void;
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const rafIdRef = useRef<number | null>(null);
-  const lineRefs = useRef<Record<number, HTMLDivElement | null>>({});
-  const [centerPadding, setCenterPadding] = useState(0);
+  const reduceMotion = useReducedMotion();
+  const getViewport = useCallback(() => containerRef.current, []);
   const playId = usePlayList(s => s.playId);
   // 觉得歌词不对的人第一反应是来这里调快慢或报错，此时告诉他正在对齐，比在角落常驻提示更能被看到
   const aligningNote = useLyricsAlignSession(s => {
@@ -152,14 +149,9 @@ const Lyrics = ({
   );
 
   const activeIndex = useActiveLyricIndex(lyrics, offset);
-
-  const activeTiming = useMemo(
-    () =>
-      activeIndex >= 0 && lyrics[activeIndex]
-        ? karaokeTiming(lyrics[activeIndex], lyrics[activeIndex + 1]?.time)
-        : null,
-    [lyrics, activeIndex],
-  );
+  useFollowLyric(getViewport, lyrics, activeIndex, reduceMotion, {
+    transition: stableTypography ? fancyLyricTransition : undefined,
+  });
   const subscribeClock = useCallback(
     (onTick: (ms: number) => void) => subscribePlaybackClock(ms => onTick(ms + offset)),
     [offset],
@@ -210,34 +202,6 @@ const Lyrics = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [offset, persistLyricsCache, playId],
   );
-
-  const updateCenterPadding = useCallback(() => {
-    if (activeIndex < 0) {
-      setCenterPadding(0);
-      return;
-    }
-
-    const measure = () => {
-      const containerHeight = containerRef.current?.clientHeight ?? 0;
-      const lineHeight = lineRefs.current[activeIndex]?.clientHeight ?? 0;
-      if (containerHeight > 0 && lineHeight > 0) {
-        const padding = Math.max(0, containerHeight / 2 - lineHeight / 2);
-        setCenterPadding(padding);
-        return true;
-      }
-      return false;
-    };
-
-    if (!measure()) {
-      if (rafIdRef.current !== null) {
-        cancelAnimationFrame(rafIdRef.current);
-      }
-      rafIdRef.current = requestAnimationFrame(() => {
-        rafIdRef.current = null;
-        void measure();
-      });
-    }
-  }, [activeIndex]);
 
   const isAdmin = useAlignReview(s => s.isAdmin);
   const [editor, setEditor] = useState<string | null>(null);
@@ -334,108 +298,87 @@ const Lyrics = ({
     };
   }, [persistLyricsCache]);
 
-  useEffect(() => {
-    updateCenterPadding();
-  }, [updateCenterPadding, fontSize, lyrics.length]);
-
-  useEffect(() => {
-    return () => {
-      if (rafIdRef.current !== null) {
-        cancelAnimationFrame(rafIdRef.current);
-        rafIdRef.current = null;
-      }
-    };
-  }, [activeIndex]);
-
-  useEffect(() => {
-    const handleResize = () => updateCenterPadding();
-    window.addEventListener("resize", handleResize);
-    return () => window.removeEventListener("resize", handleResize);
-  }, [updateCenterPadding]);
-
-  useEffect(() => {
-    const wrapper = containerRef.current;
-    if (activeIndex < 0) return;
-    const el = lineRefs.current[activeIndex];
-    if (el && wrapper) {
-      const top = el.offsetTop - wrapper.clientHeight / 2 + el.clientHeight / 2;
-      const reduceMotion = stableTypography && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      wrapper.scrollTo({ top: Math.max(0, top), behavior: reduceMotion ? "auto" : "smooth" });
-    }
-  }, [activeIndex, centerPadding, stableTypography]);
-
   const renderLine = (line: LyricLine, index: number) => {
     const isActive = index === activeIndex;
+    const state = isActive ? "active" : index < activeIndex ? "past" : "upcoming";
     const translation = translationMap.get(line.time);
     const romanization = romanizationMap.get(line.time);
-    const activeWeight = stableTypography ? "font-medium" : "font-semibold";
-    const scaled = isActive && !stableTypography;
-    const activeShadow = isActive ? activeTextBase : "";
+
+    if (!stableTypography) {
+      return (
+        <motion.div
+          key={`${line.time}-${index}`}
+          aria-current={isActive ? "true" : undefined}
+          data-lyric-index={index}
+          data-lyric-state={state}
+          className={clsx("w-full py-3 text-white", centered ? "text-center" : "text-left")}
+          style={{ fontSize, color, overflowWrap: "anywhere" }}
+          initial={false}
+          animate={{ opacity: isActive ? 1 : state === "past" ? 0.55 : 0.65 }}
+          transition={reduceMotion ? { duration: 0 } : lyricTransition}
+        >
+          <motion.div
+            className={centered ? "mx-auto origin-center" : "origin-left"}
+            style={{ width: `${100 / ACTIVE_SCALE}%` }}
+            initial={false}
+            animate={{ scale: isActive && !reduceMotion ? ACTIVE_SCALE : 1 }}
+            transition={reduceMotion ? { duration: 0 } : lyricTransition}
+          >
+            {romanization && <div className="mb-1 text-sm whitespace-pre-wrap text-white/60">{romanization}</div>}
+            <div className="leading-snug font-semibold whitespace-pre-wrap [text-shadow:0_2px_12px_rgba(0,0,0,0.25)]">
+              <TimedLyricText line={line} nextTime={lyrics[index + 1]?.time} state={state} subscribe={subscribeClock} />
+            </div>
+            {translation && <div className="mt-1 text-sm whitespace-pre-wrap text-white/80">{translation}</div>}
+          </motion.div>
+        </motion.div>
+      );
+    }
 
     return (
       <div
         key={`${line.time}-${index}`}
         aria-current={isActive ? "true" : undefined}
-        data-lyric-state={isActive ? "active" : index < activeIndex ? "past" : "upcoming"}
-        ref={node => {
-          lineRefs.current[index] = node;
-        }}
-        className={clsx(
-          "w-full py-3 duration-300 ease-out",
-          stableTypography ? "transition-opacity" : "transition-all",
-          stableTypography && "fancy-lyric-line",
-          centered ? "text-center" : "text-left",
-          stableTypography || isActive ? "opacity-100" : "opacity-60",
-        )}
+        data-lyric-index={index}
+        data-lyric-state={state}
+        className={clsx("fancy-lyric-line w-full py-3", centered ? "text-center" : "text-left")}
         style={{
           fontSize,
-          overflowWrap: stableTypography ? "anywhere" : undefined,
+          overflowWrap: "anywhere",
         }}
       >
-        <div
-          className={clsx(
-            "transition-transform duration-300 ease-out",
-            centered ? "mx-auto origin-center" : "origin-left",
-          )}
-          style={{
-            width: stableTypography ? undefined : `${100 / ACTIVE_SCALE}%`,
-            transform: scaled ? `scale(${ACTIVE_SCALE})` : undefined,
-          }}
-        >
+        <div>
           {romanization ? (
             <div
               className="mb-1 text-sm break-words whitespace-pre-wrap text-white/60"
-              style={{ overflowWrap: stableTypography ? "anywhere" : undefined }}
+              style={{ overflowWrap: "anywhere" }}
             >
               {romanization}
             </div>
           ) : null}
           <div
-            className={clsx(
-              "leading-snug break-words whitespace-pre-wrap",
-              activeWeight,
-              !stableTypography && activeShadow,
-            )}
-            style={{
-              color: stableTypography ? undefined : color || undefined,
-              overflowWrap: stableTypography ? "anywhere" : undefined,
-            }}
+            className="leading-snug font-medium break-words whitespace-pre-wrap"
+            style={{ overflowWrap: "anywhere" }}
           >
-            {isActive && activeTiming?.words.length ? (
-              <KaraokeText timing={activeTiming} subscribe={subscribeClock} baseClassName="opacity-45" />
-            ) : (
-              line.text
-            )}
+            <TimedLyricText line={line} nextTime={lyrics[index + 1]?.time} state={state} subscribe={subscribeClock} />
           </div>
           {translation ? (
             <div
               className="mt-1 text-sm break-words whitespace-pre-wrap text-white/80"
-              style={{ overflowWrap: stableTypography ? "anywhere" : undefined }}
+              style={{ overflowWrap: "anywhere" }}
             >
               {translation}
             </div>
           ) : null}
         </div>
+        {isActive && (
+          <motion.span
+            aria-hidden="true"
+            className="fancy-lyric-underline"
+            initial={reduceMotion ? false : { scaleX: 0 }}
+            animate={{ scaleX: 1 }}
+            transition={fancyLyricTransition}
+          />
+        )}
       </div>
     );
   };
@@ -445,7 +388,7 @@ const Lyrics = ({
       <div className="group/lyrics relative flex h-full w-full items-center justify-center overflow-hidden">
         <div
           ref={containerRef}
-          className="no-scrollbar relative h-full w-full max-w-4xl overflow-y-auto"
+          className="no-scrollbar [container-type:size] relative h-full w-full max-w-4xl overflow-y-auto [overflow-anchor:none]"
           style={{
             WebkitMaskImage:
               "linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.15) 6%, rgba(0,0,0,0.5) 12%, black 24%, black 76%, rgba(0,0,0,0.5) 88%, rgba(0,0,0,0.15) 94%, transparent 100%)",
@@ -454,13 +397,7 @@ const Lyrics = ({
           }}
         >
           {lyrics.length ? (
-            <div
-              className={clsx("space-y-2", stableTypography && "pr-16")}
-              style={{
-                paddingTop: centerPadding,
-                paddingBottom: centerPadding,
-              }}
-            >
+            <div className={clsx("space-y-2", stableTypography && "pr-16")} style={{ paddingBlock: "50cqh" }}>
               {lyrics.map((line, index) => renderLine(line, index))}
             </div>
           ) : (

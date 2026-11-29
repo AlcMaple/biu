@@ -25,6 +25,7 @@ vi.mock("@/components/lyrics/font-size-control", () => ({ default: () => null })
 vi.mock("@/components/lyrics/offset-control", () => ({ default: () => null }));
 
 import Lyrics from "@/components/lyrics";
+import { areAdjacentLyricLines } from "@/components/lyrics/lyric-motion";
 import { useLyricsState } from "@/store/lyrics-state";
 import { usePlayProgress } from "@/store/play-progress";
 
@@ -36,7 +37,7 @@ beforeEach(() => {
   document.body.append(host);
   root = createRoot(host);
   Element.prototype.scrollTo = vi.fn();
-  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: vi.fn() }));
   useLyricsState.getState().reset();
   useLyricsState.getState().setLyrics([
     { time: 0, text: "第一句歌词" },
@@ -69,30 +70,54 @@ afterEach(async () => {
 
 it("moves the sole lyric focus without changing font size or weight", async () => {
   await act(async () => root.render(<Lyrics stableTypography color="#ffffff" />));
-  const lines = [...host.querySelectorAll<HTMLElement>("[data-lyric-state]")];
+  const lines = Array.from(host.querySelectorAll<HTMLElement>("[data-lyric-state]"));
   const sizes = lines.map(line => line.style.fontSize);
   const weights = lines.map(line => line.firstElementChild?.className);
   expect(host.querySelectorAll('[aria-current="true"]')).toHaveLength(1);
   expect(lines[0].dataset.lyricState).toBe("active");
+  const previousUnderline = lines[0].querySelector(".fancy-lyric-underline");
+  expect(previousUnderline).not.toBeNull();
+  const upcomingWords = lines[1].firstElementChild?.querySelector('[aria-hidden="true"]');
   await act(async () => usePlayProgress.setState({ currentTime: 6 }));
   expect(lines[0].dataset.lyricState).toBe("past");
   expect(lines[1].dataset.lyricState).toBe("active");
   expect(lines[2].dataset.lyricState).toBe("upcoming");
   expect(host.querySelectorAll('[aria-current="true"]')).toHaveLength(1);
+  expect(host.contains(previousUnderline)).toBe(false);
+  expect(lines[1].querySelector(".fancy-lyric-underline")).not.toBeNull();
+  expect(host.querySelectorAll(".fancy-lyric-underline")).toHaveLength(1);
+  expect(lines[1].firstElementChild?.querySelector('[aria-hidden="true"]')).toBe(upcomingWords);
   expect(lines.map(line => line.style.fontSize)).toEqual(sizes);
   expect(lines.map(line => line.firstElementChild?.className)).toEqual(weights);
   expect((lines[1].firstElementChild as HTMLElement).style.color).toBe("");
 });
 
-it("preserves ordinary player color and enlarged active lyrics", async () => {
+it("preserves ordinary player color and lyric layout while switching karaoke lines", async () => {
   await act(async () => root.render(<Lyrics color="#ffffff" />));
-  const lines = [...host.querySelectorAll<HTMLElement>("[data-lyric-state]")];
+  const lines = Array.from(host.querySelectorAll<HTMLElement>("[data-lyric-state]"));
   // 高亮只做 scale：字号与排版宽度对所有行一致，折行才不会随高亮变化
   expect(lines.map(line => line.style.fontSize)).toEqual(["20px", "20px", "20px"]);
   const boxes = lines.map(line => line.firstElementChild as HTMLElement);
   expect(boxes[0].style.transform).toContain("scale(");
-  expect(boxes[1].style.transform).toBe("");
+  expect(boxes[1].style.transform).toBe("none");
   expect(boxes[0].style.width).toBe(boxes[1].style.width);
-  expect((boxes[0].firstElementChild as HTMLElement).style.color).toBe("rgb(255, 255, 255)");
+  expect(lines[0].style.color).toBe("rgb(255, 255, 255)");
   expect(host.querySelector(".fancy-lyric-line")).toBeNull();
+
+  const original = boxes[1].querySelector('[aria-hidden="true"]');
+  const word = original?.firstElementChild;
+  await act(async () => usePlayProgress.setState({ currentTime: 6 }));
+  expect(lines[1]).toHaveAttribute("aria-current", "true");
+  expect(original?.firstElementChild).toBe(word);
+  expect(word?.firstElementChild).toHaveTextContent("ThisLongUnbrokenLineMustKeepItsSizeWhenHighlighted");
+  const fill = word?.querySelector<HTMLElement>(".karaoke-fill");
+  expect(fill?.style.clipPath).toBe("inset(0 80.00% 0 0)");
+  expect(lines[0].querySelector(".karaoke-fill")).toBeNull();
+});
+
+it("follows the next timestamp even when multiple lyric rows share it", () => {
+  const lines = [0, 1000, 1000, 1000, 2000].map(time => ({ time, text: "歌词" }));
+  expect(areAdjacentLyricLines(lines, 0, 3)).toBe(true);
+  expect(areAdjacentLyricLines(lines, 3, 0)).toBe(true);
+  expect(areAdjacentLyricLines(lines, 0, 4)).toBe(false);
 });

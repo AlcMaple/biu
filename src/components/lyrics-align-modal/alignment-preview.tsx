@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import clsx from "classnames";
+import { motion, useReducedMotion } from "framer-motion";
 
 import { alignmentToLines } from "@/components/lyrics/alignment";
-import { karaokeTiming } from "@/components/lyrics/karaoke";
-import KaraokeText from "@/components/lyrics/karaoke-text";
+import { lyricTransition, useFollowLyric } from "@/components/lyrics/lyric-motion";
 import { subscribePlaybackClock, useActiveLyricIndex } from "@/components/lyrics/playback-clock";
+import TimedLyricText from "@/components/lyrics/timed-lyric-text";
 import { usePlayList } from "@/store/play-list";
 
 import ScrollContainer from "../scroll-container";
@@ -26,66 +27,68 @@ const AlignmentPreview = ({ alignment, range, className }: Props) => {
   const lines = useMemo(() => alignmentToLines(alignment.lines), [alignment.lines]);
   const tracked = useMemo(() => (isCurrent ? lines : []), [isCurrent, lines]);
   const activeIndex = useActiveLyricIndex(tracked, 0);
-  const lineRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const [viewport, setViewport] = useState<HTMLElement>();
+  const reduceMotion = useReducedMotion();
+  const getViewport = useCallback(() => viewport, [viewport]);
+  // 审核员往下找「通过 / 打回」时，自动跟随只滚歌词列表。
+  useFollowLyric(getViewport, tracked, activeIndex, reduceMotion, { enabled: isCurrent });
   const inRange = (index: number) => Boolean(range && index + 1 >= range.from && index + 1 <= range.to);
-  const activeTiming = useMemo(
-    () => (activeIndex >= 0 ? karaokeTiming(lines[activeIndex], lines[activeIndex + 1]?.time) : null),
-    [lines, activeIndex],
-  );
-
-  useEffect(() => {
-    const el = activeIndex >= 0 ? lineRefs.current[activeIndex] : null;
-    // 只滚列表自己：scrollIntoView 会连整页一起滚，审核员往下找「通过 / 打回」时被拽回来
-    const viewport = el?.closest<HTMLElement>("[data-overlayscrollbars-viewport]");
-    if (!el || !viewport) return;
-    const offset = el.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
-    viewport.scrollTo({
-      top: viewport.scrollTop + offset - viewport.clientHeight / 2 + el.clientHeight / 2,
-      behavior: "smooth",
-    });
-  }, [activeIndex]);
 
   useEffect(() => {
     if (!range) return;
-    const el = lineRefs.current[range.from - 1];
-    const viewport = el?.closest<HTMLElement>("[data-overlayscrollbars-viewport]");
+    const el = viewport?.querySelector<HTMLElement>(`[data-lyric-index="${range.from - 1}"]`);
     if (!el || !viewport) return;
     viewport.scrollTo({
       top: viewport.scrollTop + el.getBoundingClientRect().top - viewport.getBoundingClientRect().top - 8,
     });
-  }, [range]);
+  }, [range, viewport]);
 
   return (
     <div className={className}>
       <div className="text-foreground/60 mb-2 text-xs">
         {isCurrent ? "跟着当前播放逐字填色，点某一行可以跳过去听" : "现在播放的不是这首，先播放它才能边听边对照"}
       </div>
-      <ScrollContainer className="max-h-[360px] pr-2">
+      <ScrollContainer
+        className="max-h-[360px] pr-2"
+        events={{ initialized: instance => setViewport(instance.elements().viewport) }}
+      >
         {lines.map((line, index) => (
           <div
             key={`${line.time}-${index}`}
-            ref={node => {
-              lineRefs.current[index] = node;
-            }}
+            data-lyric-index={index}
+            aria-current={isCurrent && index === activeIndex ? "true" : undefined}
             role={isCurrent ? "button" : undefined}
             tabIndex={isCurrent ? 0 : undefined}
             onClick={isCurrent ? () => usePlayList.getState().seek(line.time / 1000) : undefined}
             className={clsx(
-              "flex gap-3 rounded-md px-2 py-1 text-sm leading-relaxed",
+              "relative isolate flex gap-3 rounded-md px-2 py-1 text-sm leading-relaxed",
               isCurrent && "cursor-pointer",
-              index === activeIndex ? "bg-primary/10 text-foreground" : "text-foreground/70",
+              "text-foreground",
               inRange(index) && "ring-warning/60 bg-warning/10 ring-1",
             )}
           >
+            <motion.span
+              aria-hidden
+              className="bg-primary/10 pointer-events-none absolute inset-0 -z-10 rounded-md"
+              initial={false}
+              animate={{ opacity: isCurrent && index === activeIndex ? 1 : 0 }}
+              transition={reduceMotion ? { duration: 0 } : lyricTransition}
+            />
             <span className="text-foreground/40 w-12 shrink-0 font-mono text-xs leading-6 tabular-nums">
               {fmt(line.time / 1000)}
             </span>
-            <span className="min-w-0 break-words">
-              {index === activeIndex && activeTiming ? (
-                <KaraokeText timing={activeTiming} subscribe={subscribePlaybackClock} baseClassName="opacity-45" />
-              ) : (
-                line.text
-              )}
+            <motion.span
+              className="min-w-0 [overflow-wrap:anywhere] whitespace-pre-wrap"
+              initial={false}
+              animate={{ opacity: isCurrent && index === activeIndex ? 1 : 0.75 }}
+              transition={reduceMotion ? { duration: 0 } : lyricTransition}
+            >
+              <TimedLyricText
+                line={line}
+                nextTime={lines[index + 1]?.time}
+                state={isCurrent && index === activeIndex ? "active" : "past"}
+                subscribe={subscribePlaybackClock}
+              />
               {/* 译文 / 罗马音一起列出来：报错常常就是它们和原文错了位 */}
               {alignment.lines[index]?.romanization ? (
                 <span className="text-foreground/50 block text-xs">{alignment.lines[index].romanization}</span>
@@ -93,7 +96,7 @@ const AlignmentPreview = ({ alignment, range, className }: Props) => {
               {alignment.lines[index]?.translation ? (
                 <span className="text-foreground/50 block text-xs">{alignment.lines[index].translation}</span>
               ) : null}
-            </span>
+            </motion.span>
             {alignment.lines[index]?.repaired ? (
               <span className="text-warning shrink-0 text-xs leading-6">二次校准过</span>
             ) : null}

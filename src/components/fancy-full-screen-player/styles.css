@@ -184,8 +184,8 @@
   border-radius: 0;
   color: #a5adbc;
   transition:
-    color 400ms ease,
-    text-shadow 400ms ease;
+    color 460ms ease-in-out,
+    text-shadow 460ms ease-in-out;
 }
 
 .fancy-player .fancy-lyric-line[data-lyric-state="past"] {
@@ -212,25 +212,19 @@
   content: "";
 }
 
-.fancy-lyric-line::after {
+.fancy-lyric-underline {
   position: absolute;
   left: 24px;
   right: 16%;
   bottom: 3px;
   height: 1px;
   background: linear-gradient(90deg, #ffe1a3, rgb(255 225 163 / 15%), transparent);
-  transform: scaleX(0);
   transform-origin: left;
-  transition: transform 650ms cubic-bezier(0.22, 1, 0.36, 1);
-  content: "";
+  pointer-events: none;
 }
 
 .fancy-lyric-line[data-lyric-state="active"]::before {
   opacity: 1;
-}
-
-.fancy-lyric-line[data-lyric-state="active"]::after {
-  transform: scaleX(1);
 }
 
 /* A broad scrim protects subtitles without drawing a rectangular lyric card. */

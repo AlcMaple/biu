@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import {
   RiCloseLine,
@@ -9,11 +9,13 @@ import {
   RiSkipBackLine,
   RiSkipForwardLine,
 } from "@remixicon/react";
+import { isEqual } from "es-toolkit";
+import { animate, motion, useMotionValue, useReducedMotion } from "framer-motion";
 
 import type { LyricLine } from "@/store/lyrics-state";
 
-import { karaokeTiming } from "@/components/lyrics/karaoke";
-import KaraokeText from "@/components/lyrics/karaoke-text";
+import { areAdjacentLyricLines, lyricScrollTransition, lyricTransition } from "@/components/lyrics/lyric-motion";
+import TimedLyricText from "@/components/lyrics/timed-lyric-text";
 import platform from "@/platform";
 
 export const DESKTOP_LYRICS_CHANNEL = "biu-desktop-lyrics";
@@ -84,14 +86,15 @@ const RESIZE_DIRS: ResizeDir[] = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
 const MIN_WIDTH = 300;
 const MIN_HEIGHT = 80;
 
-// 字号跟窗口高度走：拖大窗口就是放大歌词，默认 160px 高时 24vh / 17vh 等于原来的 2.4rem / 1.7rem。
+// 字号跟窗口高度走：拖大窗口就是放大歌词，每句始终按高亮时的字号排版。
 // 歌词不换行，所以每行再按自己的长度封顶，长句缩到刚好放进窗口宽度、短句照样放大；
 // 按整窗统一比例封顶的话，窄窗口里短句也被压小，拉高窗口看起来像没反应
 const FULL_WIDTH = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3000-\u303f\uff00-\uffef]/u;
 // 估宽单位 em：全角字 1，其余按 800 字重的平均字宽 0.6；再乘 .lyric-main 的 0.04em 字距。左右各留 24px
-const fitFontSize = (text: string, vh: number) => {
+const ROW_HEIGHT_VH = 28;
+const fitFontSize = (text: string) => {
   const em = [...text].reduce((n, c) => n + (FULL_WIDTH.test(c) ? 1 : 0.6), 0) * 1.04;
-  return `min(${vh}vh, calc((100vw - 48px) / ${Math.max(em, 1).toFixed(2)}))`;
+  return `min(24vh, calc((100vw - 48px) / ${Math.max(em, 1).toFixed(2)}))`;
 };
 
 // ─── Toolbar button ───────────────────────────────────────────────────────────
@@ -155,8 +158,10 @@ const DesktopLyrics = () => {
 
   const bcRef = useRef<BroadcastChannel | null>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
-  const listRef = useRef<HTMLDivElement>(null);
   const unlockBtnRef = useRef<HTMLButtonElement>(null);
+  const listY = useMotionValue(0);
+  const previousLine = useRef({ lines, index: -1 });
+  const reduceMotion = useReducedMotion();
 
   // ── BroadcastChannel ──────────────────────────────────────────────────────
   useEffect(() => {
@@ -165,7 +170,11 @@ const DesktopLyrics = () => {
     bc.onmessage = (ev: MessageEvent<DesktopLyricsMessage>) => {
       const data = ev.data;
       if (data.type === "request" || data.type === "cmd") return;
-      if (Array.isArray(data.lines)) setLines(data.lines);
+      const receivedLines = data.lines;
+      // 每条快照都带一份克隆，逐行更新时仍需把它认作同一首的歌词。
+      if (Array.isArray(receivedLines)) {
+        setLines(previous => (isEqual(previous, receivedLines) ? previous : receivedLines));
+      }
       if (typeof data.activeIndex === "number") setActiveIndex(data.activeIndex);
       if (typeof data.isPlaying === "boolean") setIsPlaying(data.isPlaying);
       if (typeof data.lineElapsedMs === "number") {
@@ -189,6 +198,7 @@ const DesktopLyrics = () => {
 
   const currentText = activeIndex >= 0 ? (lines[activeIndex]?.text ?? "") : "";
   const hasLyrics = currentText.length > 0;
+  const firstVisibleIndex = Math.max(0, activeIndex - 2);
 
   // ── Hover detection ───────────────────────────────────────────────────────
   //
@@ -213,56 +223,45 @@ const DesktopLyrics = () => {
     };
   }, [isLocked]);
 
-  // ── List-scroll: keep the current line pinned at ~45% of the viewport ────
-  // The entire list translates up when activeIndex advances. CSS transition
-  // on `transform` makes the scroll smooth. Recomputed on window resize too
-  // so the anchor point stays correct while the user is resizing.
-  const scrollToCurrent = useCallback(
-    (animated = true) => {
-      const viewport = viewportRef.current;
-      const list = listRef.current;
-      if (!viewport || !list) return;
-      const item = list.querySelector<HTMLElement>(`[data-lyric-index="${activeIndex}"]`);
-      if (!item) return;
-      const viewportH = viewport.clientHeight;
-      // Anchor the active line a bit past the vertical center so it clears
-      // the toolbar at top and still leaves room for the next line below.
-      const targetY = viewportH * 0.55 - (item.offsetTop + item.offsetHeight / 2);
-      list.style.transition = animated ? "transform 600ms cubic-bezier(0.22, 1, 0.36, 1)" : "none";
-      list.style.transform = `translateY(${targetY}px)`;
-    },
-    [activeIndex],
-  );
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    const last = previousLine.current;
+    previousLine.current = { lines, index: activeIndex };
+    if (!viewport || !hasLyrics) return;
 
-  useEffect(() => {
-    scrollToCurrent(true);
-  }, [scrollToCurrent]);
+    // 当前句落在工具栏下方，固定行距让前后两句始终一起移动。
+    const targetY = () =>
+      viewport.clientHeight * 0.55 - window.innerHeight * (ROW_HEIGHT_VH / 100) * (activeIndex + 0.5);
+    const adjacent = last.lines === lines && areAdjacentLyricLines(lines, last.index, activeIndex);
+    const animation = !reduceMotion && adjacent ? animate(listY, targetY(), lyricScrollTransition) : null;
+    if (!animation) listY.jump(targetY());
 
-  useEffect(() => {
-    const onResize = () => scrollToCurrent(false);
+    const onResize = () => {
+      animation?.stop();
+      listY.jump(targetY());
+    };
     window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, [scrollToCurrent]);
+    return () => {
+      animation?.stop();
+      window.removeEventListener("resize", onResize);
+    };
+  }, [activeIndex, hasLyrics, lines, listY, reduceMotion]);
 
   // ── Karaoke ───────────────────────────────────────────────────────────────
   // 和主窗口歌词同一套逐字填色：对齐过的按逐字时间，没对齐的按行内均摊（见 components/lyrics/karaoke.ts）
-  const activeLine = activeIndex >= 0 ? lines[activeIndex] : undefined;
-  const activeTiming = useMemo(
-    () => (activeLine ? karaokeTiming(activeLine, lines[activeIndex + 1]?.time) : null),
-    [activeLine, lines, activeIndex],
-  );
+  const activeTime = lines[activeIndex]?.time;
   const subscribeClock = useCallback(
     (onTick: (ms: number) => void) => {
       let raf = 0;
       const loop = () => {
         const { elapsed, at, playing } = clockRef.current;
-        if (activeLine) onTick(activeLine.time + elapsed + (playing ? performance.now() - at : 0));
+        if (activeTime !== undefined) onTick(activeTime + elapsed + (playing ? performance.now() - at : 0));
         raf = requestAnimationFrame(loop);
       };
       loop();
       return () => cancelAnimationFrame(raf);
     },
-    [activeLine],
+    [activeTime],
   );
 
   // ── Lock / unlock ─────────────────────────────────────────────────────────
@@ -427,17 +426,12 @@ const DesktopLyrics = () => {
            because the html/body chain above is none. */
         .biu-hit-area { pointer-events: auto; }
 
-        #biu-lyrics-list {
-          will-change: transform;
-        }
-
         .lyric-item {
           display: flex;
           justify-content: center;
           align-items: center;
           text-align: center;
           white-space: nowrap;
-          transition: opacity 500ms ease, transform 500ms ease;
         }
 
         .lyric-main {
@@ -543,38 +537,35 @@ const DesktopLyrics = () => {
         */}
         <div ref={viewportRef} className="pointer-events-none absolute inset-0 overflow-hidden">
           {hasLyrics ? (
-            <div ref={listRef} id="biu-lyrics-list" className="absolute right-0 left-0 flex flex-col items-center">
-              {lines.map((lineObj, i) => {
+            <motion.div id="biu-lyrics-list" className="absolute inset-x-0 top-0" style={{ y: listY }}>
+              {lines.slice(firstVisibleIndex, activeIndex + 3).map((line, localIndex) => {
+                const i = firstVisibleIndex + localIndex;
                 const offset = i - activeIndex;
-                let opacity = 0;
-                let scale = 0.8;
-                let fontVh = 17;
-                if (offset === 0) {
-                  opacity = 1;
-                  scale = 1;
-                  fontVh = 24;
-                } else if (offset === 1) {
-                  opacity = 0.45;
-                  scale = 0.85;
-                }
+                const state = offset === 0 ? "active" : offset < 0 ? "past" : "upcoming";
                 return (
-                  <div
-                    key={i}
+                  <motion.div
+                    key={`${line.time}-${i}`}
+                    aria-current={offset === 0 ? "true" : undefined}
                     data-lyric-index={i}
-                    className="lyric-item"
-                    style={{ opacity, transform: `scale(${scale})` }}
+                    className="lyric-item absolute inset-x-0"
+                    style={{ top: `${i * ROW_HEIGHT_VH}vh`, height: `${ROW_HEIGHT_VH}vh` }}
+                    initial={false}
+                    animate={{ opacity: offset === 0 ? 1 : offset === 1 ? 0.55 : 0, scale: offset === 0 ? 1 : 0.8 }}
+                    transition={reduceMotion ? { duration: 0 } : lyricTransition}
                   >
-                    <div className="lyric-main" style={{ fontSize: fitFontSize(lineObj.text, fontVh) }}>
-                      {i === activeIndex && activeTiming?.words.length ? (
-                        <KaraokeText timing={activeTiming} subscribe={subscribeClock} baseClassName="base" />
-                      ) : (
-                        <span className="base">{lineObj.text}</span>
-                      )}
+                    <div className="lyric-main" style={{ fontSize: fitFontSize(line.text) }}>
+                      <TimedLyricText
+                        line={line}
+                        nextTime={lines[i + 1]?.time}
+                        state={state}
+                        subscribe={subscribeClock}
+                        baseClassName="base"
+                      />
                     </div>
-                  </div>
+                  </motion.div>
                 );
               })}
-            </div>
+            </motion.div>
           ) : (
             <div className="absolute inset-0 flex items-center justify-center">
               <p
