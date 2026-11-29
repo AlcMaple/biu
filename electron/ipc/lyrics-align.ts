@@ -7,9 +7,11 @@ import { fileURLToPath } from "node:url";
 
 import { ALIGN_TOKEN_EXCHANGE_URL, matchAlignRoute, normalizeAlignServerUrl } from "@shared/lyrics-align";
 
-import { appSettingsStore } from "../store";
+import type { registerStoreHandlers } from "./store";
+
+import { appSettingsStore, userStore } from "../store";
 import { channel } from "./channel";
-import { isLocalMusicFile } from "./local-music";
+import { isLocalMusicFile, localMusicFileId } from "./local-music";
 
 class AlignTransportError extends Error {
   constructor(
@@ -95,35 +97,69 @@ export async function alignRequest(req: AlignRequest): Promise<AlignResponse> {
 
 const MAX_LOCAL_AUDIO_BYTES = 60 * 1024 * 1024;
 
-async function resolveLocalAlignFile(audioUrl: string, libraryDirs: string[]) {
-  const badFile = "无法读取本地歌曲，请从本地音乐库重新打开这首歌";
-  let file: string;
+type ReadLocalFavorites = ReturnType<typeof registerStoreHandlers>;
+const activeOwner = () => (userStore.get("isLogin") ? userStore.get("mid") : undefined);
+
+async function findFavoriteIds(readLocalFavorites: ReadLocalFavorites, owner: number | undefined, audioUrl: string) {
+  if (!owner) return new Set<string>();
+  const { folderItems } = await readLocalFavorites(owner);
+  const ids = new Set<string>();
+  for (const items of Object.values(folderItems ?? {})) {
+    if (!Array.isArray(items)) continue;
+    for (const item of items) {
+      if (item?.type !== 12 || item.audioUrl !== audioUrl || item.invalid) continue;
+      if (item.source === "local" || (item.source === undefined && !item.ownerMid && !item.ownerName)) {
+        ids.add(String(item.rid));
+      }
+    }
+  }
+  return ids;
+}
+
+async function resolveLocalAlignFile(
+  audioUrl: string,
+  libraryDirs: string[],
+  readFavoriteIds: () => Promise<Set<string>>,
+) {
+  const unrecognized = "请把这首歌加入本地收藏或从本地音乐打开，再试一次";
+  const unavailable = "无法读取原音频，请检查文件是否已移动或删除";
+  let requested: string;
   try {
     const url = new URL(audioUrl);
-    if (url.protocol !== "file:" || url.search || url.hash || !isLocalMusicFile(url.pathname)) {
-      throw new Error("invalid local audio URL");
+    if (url.search || url.hash) throw new Error("invalid local audio URL");
+    requested = fileURLToPath(url);
+  } catch {
+    throw new AlignTransportError(400, unavailable);
+  }
+  if (!isLocalMusicFile(requested)) throw new AlignTransportError(400, "这个本地音频格式暂不支持对齐");
+
+  const requestedDir = path.dirname(requested);
+  const inLibrary = libraryDirs.some(dir => path.relative(dir, requestedDir) === "");
+  const favoriteIds = inLibrary ? undefined : await readFavoriteIds();
+  if (favoriteIds?.size === 0) throw new AlignTransportError(400, unrecognized);
+
+  try {
+    const [realDir, file] = await Promise.all([realpath(requestedDir), realpath(requested)]);
+    if (path.relative(realDir, path.dirname(file)) !== "" || !isLocalMusicFile(file)) {
+      throw new AlignTransportError(400, unavailable);
     }
-    const requested = fileURLToPath(url);
-    const requestedDir = path.dirname(requested);
-    if (!libraryDirs.some(dir => path.relative(dir, requestedDir) === "")) throw new Error("not in library");
-    const [realDir, realFile] = await Promise.all([realpath(requestedDir), realpath(requested)]);
-    if (path.relative(realDir, path.dirname(realFile)) !== "" || !isLocalMusicFile(realFile)) {
-      throw new Error("not in library");
+    if (favoriteIds && !favoriteIds.has(localMusicFileId(file))) {
+      throw new AlignTransportError(400, "原音频的位置已变更，请重新收藏这首歌");
     }
-    file = realFile;
     const info = await stat(file);
     if (!info.isFile() || !info.size) throw new Error("not an audio file");
     if (info.size > MAX_LOCAL_AUDIO_BYTES) throw new AlignTransportError(413, "本地音频超过 60 MB，暂不支持对齐");
-    return { file, info, format: path.extname(file).slice(1).toLowerCase() };
+    return { file, info, fromFavorite: !inLibrary, format: path.extname(file).slice(1).toLowerCase() };
   } catch (err) {
     if (err instanceof AlignTransportError) throw err;
-    throw new AlignTransportError(400, badFile);
+    throw new AlignTransportError(400, unavailable);
   }
 }
 
 export async function alignLocalSong(
   req: Parameters<ElectronAPI["alignLocalSong"]>[0],
-  confirm: (filename: string, server: string) => Promise<boolean>,
+  confirm: (file: string, server: string) => Promise<boolean>,
+  readLocalFavorites: ReadLocalFavorites,
 ): Promise<AlignResponse> {
   if (typeof req?.audioUrl !== "string" || typeof req.lyrics !== "string" || !req.lyrics.trim()) {
     return errorResponse(400, "这首歌还没有可对齐的歌词");
@@ -133,9 +169,21 @@ export async function alignLocalSong(
 
   const settings = appSettingsStore.get("appSettings");
   const base = normalizeAlignServerUrl(settings.alignServerUrl);
+  const owner = activeOwner();
   try {
-    const { file, info, format } = await resolveLocalAlignFile(req.audioUrl, settings.localMusicDirs);
-    if (!(await confirm(path.basename(file), new URL(base).host))) return { status: 204, data: null };
+    const { file, info, format, fromFavorite } = await resolveLocalAlignFile(
+      req.audioUrl,
+      settings.localMusicDirs,
+      () => findFavoriteIds(readLocalFavorites, owner, req.audioUrl),
+    );
+    const checkOwner = () => {
+      if (fromFavorite && activeOwner() !== owner) {
+        throw new AlignTransportError(409, "歌单账号已切换，请重新打开这首歌");
+      }
+    };
+    checkOwner();
+    if (!(await confirm(file, new URL(base).host))) return { status: 204, data: null };
+    checkOwner();
     const token = await exchangeToken();
     const handle = await open(file, "r");
     try {
@@ -149,6 +197,7 @@ export async function alignLocalSong(
       ) {
         return errorResponse(409, "本地音频在确认期间发生变化，请重新打开歌曲后再对齐");
       }
+      checkOwner();
       const audio = handle.createReadStream({ autoClose: false, end: info.size - 1 });
       const body = Readable.from(
         (async function* () {
@@ -192,22 +241,26 @@ export async function alignLocalSong(
   }
 }
 
-export function registerLyricsAlignHandlers() {
+export function registerLyricsAlignHandlers(readLocalFavorites: ReadLocalFavorites) {
   ipcMain.handle(channel.lyrics.alignRequest, (_, req: AlignRequest) => alignRequest(req));
   ipcMain.handle(channel.lyrics.alignLocalSong, (event, req: Parameters<ElectronAPI["alignLocalSong"]>[0]) => {
     const window = BrowserWindow.fromWebContents(event.sender);
     if (!window) return errorResponse(403, "请从播放器确认上传本地音频");
     // 确认由主进程显示，渲染层拿到 IPC 也不能自行把本地文件发走。
-    return alignLocalSong(req, async (filename, server) => {
-      const { response } = await dialog.showMessageBox(window, {
-        type: "question",
-        message: "上传当前音频进行逐字对齐？",
-        detail: `${filename}\n对齐服务：${server}\n歌词结果只保存在本机。`,
-        buttons: ["取消", "上传并对齐"],
-        defaultId: 0,
-        cancelId: 0,
-      });
-      return response === 1;
-    });
+    return alignLocalSong(
+      req,
+      async (file, server) => {
+        const { response } = await dialog.showMessageBox(window, {
+          type: "question",
+          message: "上传当前音频进行逐字对齐？",
+          detail: `${file}\n对齐服务：${server}\n歌词结果只保存在本机。`,
+          buttons: ["取消", "上传并对齐"],
+          defaultId: 0,
+          cancelId: 0,
+        });
+        return response === 1;
+      },
+      readLocalFavorites,
+    );
   });
 }

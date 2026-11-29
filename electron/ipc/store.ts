@@ -2,8 +2,9 @@ import { ipcMain } from "electron";
 import log from "electron-log";
 
 import { updateRankingLocal, type RankingLocalAction } from "@shared/play-ranking";
-import { isPlaylistStore, StoreNameMap } from "@shared/store";
+import { isPlaylistStore, type PlaylistStoreName, StoreNameMap } from "@shared/store";
 
+import { DesktopPlaylistAccounts } from "../playlist-accounts";
 import {
   appSettingsStore,
   heartbeatFavSeedsStore,
@@ -19,7 +20,6 @@ import {
   shortcutKeyStore,
   userStore,
 } from "../store";
-import { DesktopPlaylistAccounts } from "../playlist-accounts";
 import { channel } from "./channel";
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -89,6 +89,9 @@ export function registerStoreHandlers() {
     );
     return next;
   }
+  const readPlaylistStore = (name: PlaylistStoreName, owner: number) =>
+    enqueue(() => getAccounts().accountStore(assertOwner(owner), name).store);
+
   ipcMain.handle(channel.store.preparePlaylistAccount, (_, mid: number, claim?: boolean) =>
     enqueue(() => getAccounts().prepare(assertOwner(mid), claim === true)),
   );
@@ -107,7 +110,7 @@ export function registerStoreHandlers() {
   ipcMain.handle(channel.store.get, async (_, name: StoreName, owner?: number) => {
     if (isPlaylistStore(name)) {
       if (!owner) return undefined;
-      return enqueue(() => getAccounts().accountStore(assertOwner(owner), name).store);
+      return readPlaylistStore(name, owner);
     }
     if (name === StoreNameMap.AppSettings) {
       return appSettingsStore.store;
@@ -257,4 +260,6 @@ export function registerStoreHandlers() {
 
     return true;
   });
+
+  return (owner: number) => readPlaylistStore(StoreNameMap.LocalFavItems, owner);
 }

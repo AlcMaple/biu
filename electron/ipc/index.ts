@@ -16,7 +16,7 @@ import { registerStoreHandlers } from "./store";
 import { registerWindowHandlers } from "./window";
 
 export function registerIpcHandlers(props: IpcHandlerProps) {
-  registerStoreHandlers();
+  const readLocalFavorites = registerStoreHandlers();
   registerDialogHandlers();
   registerFontHandlers();
   registerDownloadHandlers(props);
@@ -25,7 +25,7 @@ export function registerIpcHandlers(props: IpcHandlerProps) {
   registerWindowHandlers(props);
   registerShortcutHandlers(props);
   registerLyricsHandlers();
-  registerLyricsAlignHandlers();
+  registerLyricsAlignHandlers(readLocalFavorites);
   registerLocalMusicHandlers();
   registerShazamHandlers();
   registerFancyPlayerThumbHandlers();

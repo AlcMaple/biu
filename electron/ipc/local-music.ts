@@ -9,6 +9,8 @@ import { channel } from "./channel";
 
 const exts = new Set([".mp3", ".flac", ".wav", ".m4a", ".aac", ".ogg", ".wma", ".aiff"]);
 export const isLocalMusicFile = (filePath: string) => exts.has(path.extname(filePath).toLowerCase());
+export const localMusicFileId = (canonicalPath: string) =>
+  crypto.createHash("md5").update(canonicalPath.toLowerCase(), "utf8").digest("hex");
 
 async function walk(dir: string, list: string[]) {
   try {
@@ -56,7 +58,7 @@ export function registerLocalMusicHandlers() {
               meta?.format?.duration && Number.isFinite(meta.format.duration) ? meta.format.duration : undefined;
             const format = (path.extname(file).slice(1) || "").toLowerCase();
             result.push({
-              id: crypto.createHash("md5").update(canonicalPath.toLowerCase(), "utf8").digest("hex"),
+              id: localMusicFileId(canonicalPath),
               path: file,
               dir,
               title: toSafeTitle(file, meta?.common?.title),
