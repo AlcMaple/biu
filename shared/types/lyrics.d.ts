@@ -72,6 +72,8 @@ interface GetLyricsByNeteaseResponse {
   /** 歌词原文 */
   lrc?: NeteaseKlyric;
   klyric?: NeteaseKlyric;
+  yrc?: NeteaseKlyric;
+  ytlrc?: NeteaseKlyric;
   /** 翻译歌词 */
   tlyric?: NeteaseKlyric;
   /** 歌词发音，一些日语等歌曲会有 */

@@ -80,8 +80,8 @@ describe("Web 歌词 BFF", () => {
     [
       "网易云歌词",
       `${WEB_LYRICS_PROXY_PATHS.neteaseLyrics}?id=1`,
-      "https://interface.music.163.com/api/song/lyric?id=1&tv=-1&lv=-1&rv=-1&kv=-1&_nmclfl=1",
-      { lrc: { lyric: "[00:01.00]螺旋" } },
+      "https://interface.music.163.com/api/song/lyric?id=1&tv=-1&lv=-1&rv=-1&kv=-1&yv=-1&ytv=-1&_nmclfl=1",
+      { lrc: { lyric: "[00:01.00]螺旋" }, yrc: { lyric: "[1000,500](1000,100,0)螺(1240,260,0)旋" } },
     ],
     [
       "LrcLib 搜索",

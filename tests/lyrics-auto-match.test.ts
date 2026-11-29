@@ -106,6 +106,34 @@ describe("网易云自动采用", () => {
     expect(await match("没有专辑的歌", 180)).toMatchObject({ lyrics: lyrics(1) });
   });
 
+  it("自动选中网易云歌曲时优先保留原生逐字时间", async () => {
+    mocks.searchNeteaseSongs.mockResolvedValue({
+      result: { songs: [{ id: 1, name: "没有专辑的歌", duration: 180000 }] },
+    });
+    mocks.getNeteaseLyrics.mockResolvedValue({
+      lrc: { lyric: lyrics(1) },
+      yrc: {
+        lyric: "[1200,500](1200,50,0)第(1330,370,0)一行\n[3000,400](3000,400,0)第二行\n[5000,400](5000,400,0)第三行",
+      },
+    });
+    expect(await match("没有专辑的歌", 180)).toMatchObject({
+      lyrics: "[00:01.200]第一行\n[00:03.000]第二行\n[00:05.000]第三行",
+      nativeTiming: {
+        lines: [
+          {
+            startMs: 1200,
+            words: [
+              { startMs: 1200, endMs: 1250 },
+              { startMs: 1330, endMs: 1700 },
+            ],
+          },
+          { startMs: 3000 },
+          { startMs: 5000 },
+        ],
+      },
+    });
+  });
+
   it("前两名返回空歌词时继续第三名；时长仍按原有容差", async () => {
     mocks.searchNeteaseSongs.mockResolvedValue({
       result: {

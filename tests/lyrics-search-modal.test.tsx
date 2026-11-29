@@ -220,6 +220,42 @@ it("网易云的非歌词字段有文本也不当成可采用的时间轴", asyn
   expect(mocks.setStore).not.toHaveBeenCalled();
 });
 
+it("网易云手动采用后保留原生逐字时间和对应的译文时间", async () => {
+  mocks.searchNeteaseSongs.mockResolvedValue(song("日语歌"));
+  mocks.getNeteaseLyrics.mockResolvedValue({
+    code: 200,
+    lrc: { lyric: "[00:01.020]晴れの日\n[00:03.010]風の音" },
+    tlyric: { lyric: "[00:01.020]晴天\n[00:03.010]风声" },
+    yrc: { lyric: "[1000,600](1000,105,0)晴れ(1360,240,0)の日\n[3000,500](3000,500,0)風の音" },
+    ytlrc: { lyric: "[00:01.000]放晴的日子" },
+  });
+  await open();
+  await edit(manualQuery);
+  await pressEnter();
+  await pickRow("日语歌");
+  expect(document.body).toHaveTextContent("[00:01.000]晴れの日");
+  await click("采用歌词");
+  const lyrics = "[00:01.000]晴れの日\n[00:03.000]風の音";
+  expect(cache[trackEntry]).toMatchObject({
+    lyrics,
+    tLyrics: "[00:01.000]放晴的日子\n[00:03.000]风声",
+    nativeTiming: {
+      lyrics,
+      lines: [
+        {
+          startMs: 1000,
+          endMs: 1600,
+          words: [
+            { startMs: 1000, endMs: 1105, text: "晴れ" },
+            { startMs: 1360, endMs: 1600, text: "の日" },
+          ],
+        },
+        { startMs: 3000, endMs: 3500, words: [{ startMs: 3000, endMs: 3500, text: "風の音" }] },
+      ],
+    },
+  });
+});
+
 it("网易云原声条目仅有制作人员信息时，一次点击采用无歌词版本", async () => {
   mocks.searchNeteaseSongs.mockResolvedValue(song("欲しいものすべて (T_001)"));
   mocks.getNeteaseLyrics.mockResolvedValue({ code: 200, lrc: { lyric: "[00:0.000] 作曲 : 照井順政" } });

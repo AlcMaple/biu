@@ -29,3 +29,24 @@ export const parseLrc = (raw?: string | null): LyricLine[] => {
 
   return result.toSorted((a, b) => a.time - b.time);
 };
+
+const normalize = (text: string) => text.replace(/[\s\p{P}\p{S}]/gu, "").toLowerCase();
+
+// 译文按原歌词的行时间挂靠；换了时间轴后按歌词文字和顺序搬到新的行时间。
+export const retimeTranslation = (original: LyricLine[], translated: LyricLine[], target: LyricLine[]): LyricLine[] => {
+  if (!translated.length) return [];
+  const byTime = new Map(translated.map(line => [line.time, line.text]));
+  const result: LyricLine[] = [];
+  let cursor = 0;
+  for (const line of target) {
+    const key = normalize(line.text);
+    for (let i = cursor; i < original.length; i += 1) {
+      if (normalize(original[i].text) !== key) continue;
+      const text = byTime.get(original[i].time);
+      if (text) result.push({ time: line.time, text });
+      cursor = i + 1;
+      break;
+    }
+  }
+  return result;
+};

@@ -1,6 +1,6 @@
 import type { LyricLine } from "@/store/lyrics-state";
 
-import { parseLrc } from "@/components/lyrics/parse-lrc";
+import { parseLrc, retimeTranslation } from "@/components/lyrics/parse-lrc";
 import { nativeLinesOf } from "@/components/lyrics/provider-lyrics";
 
 import { emptySelectionOf, updateLyricsEntry } from "./cache";
@@ -40,27 +40,6 @@ const fmt = (ms: number) => {
 
 // 行级 LRC：桌面歌词、导出等只认行时间的地方仍读 lyrics 字段
 const toLineLrc = (lines: LyricLine[]) => lines.map(l => `[${fmt(l.time)}]${l.text}`).join("\n");
-
-const normalize = (text: string) => text.replace(/[\s\p{P}\p{S}]/gu, "").toLowerCase();
-
-// 翻译按原歌词的行时间挂靠；对齐后行时间变了，按文字顺序把每行翻译搬到对齐后的时间上
-const retimeTranslation = (original: LyricLine[], translated: LyricLine[], aligned: LyricLine[]): LyricLine[] => {
-  if (!translated.length) return [];
-  const byTime = new Map(translated.map(t => [t.time, t.text]));
-  const result: LyricLine[] = [];
-  let cursor = 0;
-  for (const line of aligned) {
-    const key = normalize(line.text);
-    for (let i = cursor; i < original.length; i += 1) {
-      if (normalize(original[i].text) !== key) continue;
-      const text = byTime.get(original[i].time);
-      if (text) result.push({ time: line.time, text });
-      cursor = i + 1;
-      break;
-    }
-  }
-  return result;
-};
 
 // 试听用：不读写缓存，翻译按当前在显示的原歌词搬到对齐后的时间上
 export const previewAlignment = (alignment: LyricsAlignment, original: LyricLine[], translated: LyricLine[]) => {

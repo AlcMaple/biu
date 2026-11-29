@@ -39,7 +39,7 @@ export function buildProviderAdoption(
   };
 }
 
-function nativeTimingOf(lyrics: NormalizedLyrics, lrc: string): NativeLyricsTiming {
+export function nativeTimingOf(lyrics: NormalizedLyrics, lrc: string): NativeLyricsTiming {
   return {
     lyrics: lrc,
     lines: lyrics.lines.map(line => ({

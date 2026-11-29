@@ -28,10 +28,12 @@ export function getLyricsByNetease(params: GetLyricsByNeteaseParams) {
         lv: -1,
         rv: -1,
         kv: -1,
+        yv: -1,
+        ytv: -1,
         _nmclfl: 1,
       },
       timeout: { request: 10000 },
-      retry: { limit: 3 },
+      retry: { limit: 0 },
       headers: {
         Referer: "https://music.163.com/",
         origin: "https://music.163.com",

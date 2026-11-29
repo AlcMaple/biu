@@ -1,10 +1,10 @@
-// 外部歌词渠道（QQ LRC / 酷狗 KRC / AMLL TTML）规范化成同一份毫秒时间轴。
+// 外部歌词渠道的 LRC、YRC、KRC、TTML 都规范化成同一份毫秒时间轴。
 // 纯文本处理，不依赖 Node / DOM：主进程、Web BFF、渲染层和测试共用。
 // 这里的时间是平台给的原唱时间轴，不代表已经对齐到当前 B 站录音（那是声学对齐的结果，另存）。
 
 export type LyricsProvider = "qq" | "kugou" | "amll";
 
-export type LyricsSourceFormat = "lrc" | "krc" | "ttml";
+export type LyricsSourceFormat = "lrc" | "krc" | "ttml" | "yrc";
 
 export interface NormalizedLyricWord {
   startMs: number;
@@ -186,6 +186,42 @@ export function parseKrcText(raw: string): NormalizedLyrics {
 
   if (!lines.length) throw new LyricsFormatError("酷狗歌词没有带时间的行");
   return finalize("krc", lines);
+}
+
+// ---------- YRC ----------
+
+const YRC_LINE = /^\[(\d+),(\d+)\](.*)$/;
+const YRC_WORD = /\((\d+),(\d+),\d+\)/g;
+
+export function parseYrcText(raw?: string): NormalizedLyrics | undefined {
+  if (!raw || raw.length > MAX_LYRICS_CHARS) return undefined;
+  const lines: NormalizedLyricLine[] = [];
+  for (const row of raw.split(/\r?\n/)) {
+    const match = YRC_LINE.exec(row.trim());
+    if (!match) continue;
+    const startMs = Number(match[1]);
+    const endMs = startMs + Number(match[2]);
+    if (!Number.isSafeInteger(endMs)) continue;
+    const body = match[3];
+    const stamps = [...body.matchAll(YRC_WORD)];
+    const words = stamps
+      .map((stamp, index) => {
+        // YRC 标的是音频绝对时间，KRC 标的是相对于行首的时间。
+        const startMs = Number(stamp[1]);
+        const endMs = startMs + Number(stamp[2]);
+        const text = body.slice(stamp.index + stamp[0].length, stamps[index + 1]?.index);
+        return { startMs, endMs, text };
+      })
+      .filter(word => word.text);
+    const text = (words.length ? words.map(word => word.text).join("") : body).trim();
+    if (!text) continue;
+    const valid = words.every(
+      (word, index) => Number.isSafeInteger(word.endMs) && word.startMs >= (words[index - 1]?.startMs ?? startMs),
+    );
+    lines.push({ startMs, endMs, text, words: valid ? words : undefined });
+  }
+  const lyrics = finalize("yrc", lines);
+  return lyrics.timing === "word" ? lyrics : undefined;
 }
 
 // ---------- TTML ----------

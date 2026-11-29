@@ -4,6 +4,7 @@ import type { ProviderLyricsCandidate } from "@shared/lyrics-providers";
 import platform from "@/platform";
 import { classifyLyricText } from "@shared/instrumental-lyrics";
 
+import { neteaseLyricsSelection } from "./netease-lyrics";
 import { parseLrc } from "./parse-lrc";
 import { buildProviderAdoption, PROVIDER_LABELS } from "./provider-lyrics";
 import { foldVariants } from "./variant-fold";
@@ -284,10 +285,13 @@ const fromNetease = async (
   for (const { song } of ranked) {
     await sleep(REQUEST_GAP_MS);
     if (isCanceled()) return null;
-    const lrc = await platform.getNeteaseLyrics({ id: song.id! });
-    const text = lrc?.lrc?.lyric?.trim() || "";
-    if (classifyLyricText(text) !== "text" || parseLrc(text).length < 3) continue;
-    return { lyrics: text, tLyrics: lrc?.tlyric?.lyric?.trim() || undefined, from: "netease" as const };
+    const response = await platform.getNeteaseLyrics({ id: song.id! });
+    if (response?.code !== undefined && response.code !== 200) {
+      throw new Error(`网易云歌词请求失败（业务码 ${response.code}）`);
+    }
+    const result = neteaseLyricsSelection(response);
+    if (!("selection" in result) || parseLrc(result.selection.lyrics).length < 3) continue;
+    return { ...result.selection, from: "netease" as const };
   }
   return null;
 };
@@ -463,8 +467,8 @@ export const autoMatchLyrics = (
     try {
       const hit = await fromNetease(candidates, rawNorm, themeTitle, isCanceled, duration);
       if (hit) return hit;
-    } catch {
-      // 网易云失败则继续走 LrcLib
+    } catch (error) {
+      console.warn("[auto-match] 网易云异常", error);
       exhausted = false;
     }
     if (isCanceled()) return null;

@@ -117,6 +117,8 @@ function matchLyricsRoute(url: URL): LyricsRoute | undefined {
     target.searchParams.set("lv", "-1");
     target.searchParams.set("rv", "-1");
     target.searchParams.set("kv", "-1");
+    target.searchParams.set("yv", "-1");
+    target.searchParams.set("ytv", "-1");
     target.searchParams.set("_nmclfl", "1");
     return { target };
   }

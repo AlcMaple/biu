@@ -5,13 +5,16 @@ import { Spinner, Table, TableBody, TableCell, TableColumn, TableHeader, TableRo
 import type { EmptyLyricsSelection } from "@/components/lyrics/cache";
 
 import { formatDuration } from "@/common/utils/time";
-import { parseLrc } from "@/components/lyrics/parse-lrc";
+import { neteaseLyricsSelection, type NeteaseLyricsSelection } from "@/components/lyrics/netease-lyrics";
 import platform from "@/platform";
-import { classifyLyricText } from "@shared/instrumental-lyrics";
 
 import LyricsPreviewModal, { INSTRUMENTAL_PREVIEW_NOTE, type AdoptEmptyLyricsHandler } from "./lyrics-preview-modal";
 
-export type AdoptLyricsHandler = (lyricsText: string, tLyricsText?: string) => Promise<boolean>;
+export type AdoptLyricsHandler = (
+  lyricsText: string,
+  tLyricsText?: string,
+  nativeTiming?: NativeLyricsTiming,
+) => Promise<boolean>;
 
 interface NeteaseTabProps {
   songs: NeteaseSong[];
@@ -23,8 +26,7 @@ interface NeteaseTabProps {
 const NeteaseTab = ({ songs, loading, onAdoptLyrics, onAdoptEmpty }: NeteaseTabProps) => {
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
   const [lyricsTitle, setLyricsTitle] = useState<string>("");
-  const [lyrics, setLyrics] = useState<string>("");
-  const [tlyrics, setTlyrics] = useState<string>("");
+  const [selection, setSelection] = useState<NeteaseLyricsSelection>();
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState("");
   const [emptySelection, setEmptySelection] = useState<EmptyLyricsSelection>();
@@ -51,8 +53,7 @@ const NeteaseTab = ({ songs, loading, onAdoptLyrics, onAdoptEmpty }: NeteaseTabP
       return;
     }
     const request = ++requestRef.current;
-    setLyrics("");
-    setTlyrics("");
+    setSelection(undefined);
     setLyricsTitle(`${song.name || "未知歌曲"}-${renderArtists(song.artists)}`);
     setPreviewError("");
     setEmptySelection(undefined);
@@ -66,30 +67,19 @@ const NeteaseTab = ({ songs, loading, onAdoptLyrics, onAdoptEmpty }: NeteaseTabP
         setPreviewError("网易云没有返回歌词数据。可以换个来源。");
         return;
       }
-      const translation = res?.tlyric?.lyric?.trim() || "";
-      if (res?.code !== undefined && res.code !== 200) {
+      if (res.code !== undefined && res.code !== 200) {
         setPreviewError(`网易云歌词请求失败（业务码 ${res.code}）。可以换个来源。`);
         return;
       }
-      const candidates = [res?.lrc?.lyric, res?.klyric?.lyric].map(raw => ({
-        text: raw?.trim(),
-        kind: classifyLyricText(raw),
-      }));
-      const text = candidates.find(value => value.kind === "text" && parseLrc(value.text).length)?.text;
-
-      if (!text) {
-        const hasText = candidates.some(value => value.kind === "text");
-        if (!hasText) {
-          setEmptySelection(candidates.some(value => value.kind === "instrumental") ? "instrumental" : "missing");
-        }
-        setPreviewError(
-          hasText ? "网易云没有返回带时间轴的歌词。可以换个来源。" : "网易云没有返回这个版本的歌词。可以换个来源。",
-        );
-        return;
+      const result = neteaseLyricsSelection(res);
+      if ("selection" in result) {
+        setSelection(result.selection);
+      } else if ("untimed" in result) {
+        setPreviewError("网易云没有返回带时间轴的歌词。可以换个来源。");
+      } else {
+        setEmptySelection(result.empty);
+        setPreviewError("网易云没有返回这个版本的歌词。可以换个来源。");
       }
-
-      setLyrics(text);
-      setTlyrics(translation);
     } catch {
       if (request !== requestRef.current) return;
       setPreviewError("网易云歌词请求失败。可以稍后再试，或换个来源。");
@@ -98,16 +88,11 @@ const NeteaseTab = ({ songs, loading, onAdoptLyrics, onAdoptEmpty }: NeteaseTabP
     }
   }, []);
 
-  const handleAdopt = useCallback(
-    async (lyricsText: string, tLyricsText?: string) => {
-      if (!lyricsText) return;
-      const ok = await onAdoptLyrics(lyricsText, tLyricsText);
-      if (ok) {
-        setIsPreviewOpen(false);
-      }
-    },
-    [onAdoptLyrics],
-  );
+  const handleAdopt = useCallback(async () => {
+    if (selection && (await onAdoptLyrics(selection.lyrics, selection.tLyrics, selection.nativeTiming))) {
+      setIsPreviewOpen(false);
+    }
+  }, [onAdoptLyrics, selection]);
   const handleAdoptEmpty = useCallback<AdoptEmptyLyricsHandler>(
     async selection => {
       if (!(await onAdoptEmpty(selection))) return false;
@@ -153,8 +138,8 @@ const NeteaseTab = ({ songs, loading, onAdoptLyrics, onAdoptEmpty }: NeteaseTabP
         title={lyricsTitle}
         meta={emptySelection === "instrumental" ? INSTRUMENTAL_PREVIEW_NOTE : previewError}
         metaTone={emptySelection === "instrumental" ? "default" : "warning"}
-        lyrics={lyrics}
-        tlyrics={tlyrics}
+        lyrics={selection?.lyrics ?? ""}
+        tlyrics={selection?.tLyrics}
         loading={previewLoading}
         onAdopt={handleAdopt}
         emptySelection={emptySelection}

@@ -221,7 +221,7 @@ const LyricsSearchModal = ({ isOpen, onOpenChange, onLyricsAdopted }: Props) => 
   );
 
   const handleAdoptLyrics = useCallback<AdoptLyricsHandler>(
-    (lyrics, tLyrics) => saveLyrics({ lyrics, tLyrics }),
+    (lyrics, tLyrics, nativeTiming) => saveLyrics({ lyrics, tLyrics, nativeTiming }),
     [saveLyrics],
   );
 
