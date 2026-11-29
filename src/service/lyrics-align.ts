@@ -48,7 +48,15 @@ export const getRecognizedLyrics = (bvid: string, cid: string) =>
 
 export const putRecognizedLyrics = (
   body:
-    | { bvid: string; cid: string; v: number; lyrics: string; tLyrics?: string; from: string }
+    | {
+        bvid: string;
+        cid: string;
+        v: number;
+        lyrics: string;
+        tLyrics?: string;
+        from: string;
+        wordTimings?: NativeLyricsTiming["lines"];
+      }
     | { bvid: string; cid: string; v: number; missing: true },
 ) => call<{ stored: boolean }>({ method: "POST", path: "/lyrics/recognized", body });
 

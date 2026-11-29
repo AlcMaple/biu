@@ -201,7 +201,11 @@ const LyricsBroadcaster = () => {
         let fromServer = false;
         if (shared?.recognized && fresh) {
           const rec = shared.recognized;
-          hit = { lyrics: rec.lyrics, tLyrics: rec.tLyrics ?? undefined };
+          hit = {
+            lyrics: rec.lyrics,
+            tLyrics: rec.tLyrics ?? undefined,
+            nativeTiming: rec.wordTimings ? { lyrics: rec.lyrics, lines: rec.wordTimings } : undefined,
+          };
           if (rec.from === "screen" || rec.from === "subtitle") {
             const kind = rec.from === "subtitle" ? "subtitle" : rec.confident ? "screen" : "screen-unsure";
             screenOrigin = screenOriginOf(kind, rec.lyrics);
@@ -261,6 +265,7 @@ const LyricsBroadcaster = () => {
             lyrics: hit.lyrics,
             tLyrics: hit.tLyrics,
             from,
+            ...(hit.nativeTiming ? { wordTimings: hit.nativeTiming.lines } : {}),
           });
         }
         if (!stopped() && !isLocal && hit.lyrics) {

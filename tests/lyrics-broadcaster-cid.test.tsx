@@ -203,9 +203,15 @@ it("matches and broadcasts lyrics with no lyrics panel mounted", async () => {
 });
 
 const login = hit;
+const wordTimings = [
+  { startMs: 0, endMs: 1400, words: [{ startMs: 250, endMs: 1400, text: "当前歌曲" }] },
+  { startMs: 4000, endMs: 5000, words: [] },
+  { startMs: 8000, endMs: 9000, words: [] },
+];
+
 it("uses lyrics already recognized by someone else, without matching or re-reporting", async () => {
   mocks.getRecognizedLyrics.mockResolvedValue({
-    recognized: { lyrics: hit.lyrics, tLyrics: null, from: "qq" },
+    recognized: { lyrics: hit.lyrics, tLyrics: null, from: "netease", wordTimings },
     missingUntil: null,
     v: AUTO_MATCH_VERSION,
   });
@@ -217,6 +223,10 @@ it("uses lyrics already recognized by someone else, without matching or re-repor
   expect(mocks.autoMatchLyrics).not.toHaveBeenCalled();
   expect(mocks.putRecognizedLyrics).not.toHaveBeenCalled();
   expect(cache[cacheKey(item)]).toMatchObject({ lyrics: hit.lyrics, source: "auto", autoVersion: AUTO_MATCH_VERSION });
+  expect(useLyricsState.getState().lyrics[0]).toMatchObject({
+    nativeWords: true,
+    words: [{ time: 250, end: 1400, text: "当前歌曲" }],
+  });
   expect(mocks.autoAlign).toHaveBeenCalled();
 });
 
@@ -226,14 +236,14 @@ it("ignores recognized lyrics from an older matching version and matches again",
     missingUntil: null,
     v: AUTO_MATCH_VERSION - 1,
   });
-  mocks.autoMatchLyrics.mockResolvedValue(login);
+  mocks.autoMatchLyrics.mockResolvedValue({ ...login, nativeTiming: { lyrics: login.lyrics, lines: wordTimings } });
   await act(async () => root.render(<LyricsBroadcaster />));
   await select(track());
   await advance();
 
   expect(mocks.autoMatchLyrics).toHaveBeenCalledTimes(1);
   expect(mocks.putRecognizedLyrics).toHaveBeenCalledWith(
-    expect.objectContaining({ v: AUTO_MATCH_VERSION, lyrics: hit.lyrics, from: "netease" }),
+    expect.objectContaining({ v: AUTO_MATCH_VERSION, lyrics: hit.lyrics, from: "netease", wordTimings }),
   );
 });
 

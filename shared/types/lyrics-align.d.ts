@@ -105,6 +105,7 @@ interface AlignRecognized {
   recognized: {
     lyrics: string;
     tLyrics: string | null;
+    wordTimings?: NativeLyricsTiming["lines"];
     // screen = 识别自视频画面（用 AI 字幕校对过），subtitle = B 站 AI 字幕原文；这两种只由服务端的画面识别任务写入
     from: "netease" | "lrclib" | "qq" | "kugou" | "amll" | "screen" | "subtitle";
     /** 只有 screen 有：画面文字和字幕读音吻合度够高；false 时提示「可能有错字」 */

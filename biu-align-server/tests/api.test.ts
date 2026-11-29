@@ -388,6 +388,24 @@ describe("识别结果：登录用户写，所有人读", () => {
     expect((await call("GET", `/lyrics/${BV2}/1/recognized`)).json.recognized.from).toBe("kugou");
   });
 
+  it("共享平台字幕时留住逐字时间，拒绝结束早于开始的词", async () => {
+    const body = { bvid: BV2, cid: 17, v: 3, lyrics: LRC, from: "netease" };
+    const wordTimings = [
+      { startMs: 1000, endMs: 1490, words: [{ startMs: 1030, endMs: 1490, text: "第一行" }] },
+      { startMs: 2000, endMs: 2500, words: [] },
+      { startMs: 3000, endMs: 3500, words: [] },
+    ];
+    const invalid = [{ startMs: 1000, endMs: 1490, words: [{ startMs: 1030, endMs: 1020, text: "第一行" }] }];
+    expect((await call("POST", "/lyrics/recognized", "1", { ...body, wordTimings: invalid })).status).toBe(400);
+    expect((await call("POST", "/lyrics/recognized", "1", { ...body, wordTimings })).json).toEqual({ stored: true });
+    expect((await call("GET", `/lyrics/${BV2}/17/recognized`)).json.recognized).toEqual({
+      lyrics: LRC,
+      tLyrics: null,
+      from: "netease",
+      wordTimings,
+    });
+  });
+
   it("「查无歌词」不会盖掉已有歌词；有效期内同版本不重复写", async () => {
     const BV3 = "BV1GJ411x7h7";
     const miss = await call("POST", "/lyrics/recognized", "1", { bvid: BV3, cid: 1, v: 3, missing: true });

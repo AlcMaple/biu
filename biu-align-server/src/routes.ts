@@ -17,7 +17,12 @@ import { FEEDBACK_KINDS, type FeedbackKind } from "./lib/feedbacks.js";
 import { localAudioUpload } from "./lib/local-audio.js";
 import { lyricsHash, MAX_CHARS, parseLyrics, parseTarget } from "./lib/lyrics.js";
 import { cacheKey } from "./lib/queue.js";
-import { RECOGNIZED_FROM, type RecognizedFrom, type RecognizedInput } from "./lib/recognized.js";
+import {
+  RECOGNIZED_FROM,
+  type RecognizedFrom,
+  type RecognizedInput,
+  type RecognizedWordTimings,
+} from "./lib/recognized.js";
 import { OTHER_TYPES, type OtherType, type Report, type ReportStore } from "./lib/reports.js";
 
 export interface RouteDeps {
@@ -104,6 +109,30 @@ const parseSubtitle = (value: unknown): SubtitleLine[] => {
     if (typeof content !== "string" || content.length > 200) throw new AlignError("BAD_REQUEST", "subtitle 内容不对");
     chars += content.length;
     return { from, to, content };
+  });
+  if (chars > MAX_CHARS) throw new AlignError("LYRICS_TOO_LONG");
+  return lines;
+};
+
+const parseWordTimings = (value: unknown): RecognizedWordTimings | undefined => {
+  if (value === undefined) return;
+  const stamp = (time: unknown): time is number => typeof time === "number" && Number.isSafeInteger(time) && time >= 0;
+  if (!Array.isArray(value)) throw new AlignError("BAD_REQUEST", "wordTimings 不对");
+  let chars = 0;
+  const lines = value.map(item => {
+    const { startMs, endMs, words } = (item ?? {}) as Record<string, unknown>;
+    if (!stamp(startMs) || !stamp(endMs) || endMs < startMs || !Array.isArray(words)) {
+      throw new AlignError("BAD_REQUEST", "逐字歌词的行时间不对");
+    }
+    const parsedWords = words.map(item => {
+      const { startMs, endMs, text } = (item ?? {}) as Record<string, unknown>;
+      if (!stamp(startMs) || !stamp(endMs) || endMs < startMs || typeof text !== "string" || /[\r\n]/.test(text)) {
+        throw new AlignError("BAD_REQUEST", "逐字歌词的词时间或文字不对");
+      }
+      chars += text.length;
+      return { startMs, endMs, text };
+    });
+    return { startMs, endMs, words: parsedWords };
   });
   if (chars > MAX_CHARS) throw new AlignError("LYRICS_TOO_LONG");
   return lines;
@@ -286,7 +315,8 @@ export function createRouter(deps: RouteDeps): Router {
         // 至少 3 行带时间的歌词才算识别成功，与客户端自动采用的门槛一致
         const timed = parseLyrics(lyrics).filter(line => line.t > 0);
         if (timed.length < 3) throw new AlignError("LYRICS_EMPTY");
-        input = { ...base, lyrics, tLyrics: tLyrics || undefined, from };
+        const wordTimings = parseWordTimings(req.body?.wordTimings);
+        input = { ...base, lyrics, tLyrics: tLyrics || undefined, from, wordTimings };
       }
       res.json({ stored: await recognized.put(input) });
     }),

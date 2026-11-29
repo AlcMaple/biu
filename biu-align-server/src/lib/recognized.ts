@@ -6,6 +6,12 @@ import { readJson, writeJsonAtomic } from "./json-file.js";
 export const RECOGNIZED_FROM = ["netease", "lrclib", "qq", "kugou", "amll"] as const;
 export type RecognizedFrom = (typeof RECOGNIZED_FROM)[number] | "screen" | "subtitle";
 
+export type RecognizedWordTimings = {
+  startMs: number;
+  endMs: number;
+  words: { startMs: number; endMs: number; text: string }[];
+}[];
+
 // 「查无歌词」只记几天：之后曲库可能收录了，也可能是上报那位用户的渠道恰好都失败了，不能永久占住这首歌
 export const MISSING_TTL_MS = 3 * 24 * 60 * 60_000;
 
@@ -17,6 +23,7 @@ export interface RecognizedRecord {
   v: number;
   lyrics?: string;
   tLyrics?: string;
+  wordTimings?: RecognizedWordTimings;
   from?: RecognizedFrom;
   // 只对 screen 有意义：画面文字和字幕读音的吻合度够高。不够高时客户端提示「可能有错字」
   confident?: boolean;
@@ -33,6 +40,7 @@ export type RecognizedInput =
       by: string;
       lyrics: string;
       tLyrics?: string;
+      wordTimings?: RecognizedWordTimings;
       from: RecognizedFrom;
       confident?: boolean;
     }
@@ -66,6 +74,7 @@ export class RecognizedStore {
         recognized: {
           lyrics: rec.lyrics,
           tLyrics: rec.tLyrics ?? null,
+          ...(rec.wordTimings ? { wordTimings: rec.wordTimings } : {}),
           from: rec.from!,
           ...(rec.confident !== undefined ? { confident: rec.confident } : {}),
         },
@@ -102,6 +111,7 @@ export class RecognizedStore {
         v: input.v,
         lyrics: input.lyrics,
         tLyrics: input.tLyrics,
+        wordTimings: input.wordTimings,
         from: input.from,
         confident: input.confident,
         by: input.by,
