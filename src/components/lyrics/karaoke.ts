@@ -42,8 +42,18 @@ export function splitUnits(text: string): string[] {
 export function karaokeTiming(line: LyricLine, nextTime?: number): KaraokeTiming {
   const limit = nextTime !== undefined && nextTime > line.time ? nextTime : Infinity;
   if (line.words?.length) {
-    const last = line.words.at(-1)!;
-    return { words: line.words, end: Math.min(limit, last.time + LAST_WORD_MAX_MS) };
+    // 促音、拗音等会共享音频起点，分开填色会把同起点的前几个字符挤进 1 ms。
+    const words: KaraokeWord[] = [];
+    for (const word of line.words) {
+      const previous = words.at(-1);
+      if (previous?.time === word.time) {
+        words[words.length - 1] = { text: previous.text + word.text, time: word.time };
+      } else {
+        words.push(word);
+      }
+    }
+    const last = words.at(-1)!;
+    return { words, end: Math.min(limit, last.time + LAST_WORD_MAX_MS) };
   }
   const units = splitUnits(line.text);
   if (!units.length) return { words: [], end: line.time };

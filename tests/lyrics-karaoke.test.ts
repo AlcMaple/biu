@@ -55,4 +55,24 @@ describe("timing for aligned lines", () => {
     expect(wordProgress(timing, 200)).toEqual([0.5, 0]);
     expect(wordProgress(timing, 400 + LAST_WORD_MAX_MS / 2)).toEqual([1, 0.5]);
   });
+
+  it("reveals text sharing an onset together, without jumping or moving the next onset", () => {
+    const words = [
+      { text: "(", time: 20_269 },
+      { text: "き", time: 20_269 },
+      { text: "っ", time: 20_269 },
+      { text: "と", time: 20_589 },
+    ];
+    const timing = karaokeTiming({ text: "(きっと", time: 20_269, words }, 21_000);
+
+    expect(timing.words).toEqual([
+      { text: "(きっ", time: 20_269 },
+      { text: "と", time: 20_589 },
+    ]);
+    expect(wordProgress(timing, 20_269)).toEqual([0, 0]);
+    expect(wordProgress(timing, 20_349)).toEqual([0.25, 0]);
+    expect(wordProgress(timing, 20_429)).toEqual([0.5, 0]);
+    expect(wordProgress(timing, 20_589)).toEqual([1, 0]);
+    expect(words.map(word => word.text)).toEqual(["(", "き", "っ", "と"]);
+  });
 });
