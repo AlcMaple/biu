@@ -1,7 +1,7 @@
 import type { LyricLine } from "@/store/lyrics-state";
 
 import { parseLrc } from "@/components/lyrics/parse-lrc";
-import { linesOfEntry } from "@/components/lyrics/provider-lyrics";
+import { nativeLinesOf } from "@/components/lyrics/provider-lyrics";
 
 import { emptySelectionOf, updateLyricsEntry } from "./cache";
 
@@ -25,6 +25,9 @@ export const alignmentToLines = (lines: AlignedLyricLine[]): LyricLine[] =>
     text: l.text,
     words: l.words.map(w => ({ text: w.text, time: Math.round(w.start * 1000) })),
   }));
+
+export const linesOfEntry = (entry?: MusicLyrics): LyricLine[] =>
+  entry?.alignment ? alignmentToLines(entry.alignment.lines) : (nativeLinesOf(entry) ?? parseLrc(entry?.lyrics));
 
 // 上传歌词里带的译文 / 罗马音随对齐结果走，按对齐后的行时间挂靠
 export const alignmentTrack = (lines: AlignedLyricLine[], field: "translation" | "romanization"): LyricLine[] =>

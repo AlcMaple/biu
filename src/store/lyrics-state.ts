@@ -6,9 +6,8 @@ export type LyricLine = {
   time: number; // milliseconds
   end?: number; // 最后一个音的结束时间（毫秒）
   text: string;
-  /** 逐字时间（毫秒），只有对齐过的歌词有 */
-  words?: { text: string; time: number }[];
-  /** words 来自歌词平台的原唱时间轴，不是按当前录音对齐出来的 */
+  words?: { text: string; time: number; end?: number }[];
+  /** words 使用歌词平台提供的时间轴 */
   nativeWords?: true;
 };
 

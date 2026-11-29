@@ -16,10 +16,9 @@ import clsx from "classnames";
 import { debounce } from "es-toolkit";
 import { motion, useReducedMotion } from "framer-motion";
 
-import { lyricsCacheKey, restorePreAlign } from "@/components/lyrics/alignment";
+import { linesOfEntry, lyricsCacheKey, restorePreAlign } from "@/components/lyrics/alignment";
 import { emptySelectionOf, updateLyricsEntry } from "@/components/lyrics/cache";
 import { parseLrc } from "@/components/lyrics/parse-lrc";
-import { linesOfEntry } from "@/components/lyrics/provider-lyrics";
 import platform, { isElectron } from "@/platform";
 import { useAlignReview } from "@/store/align-review";
 import { useFullScreenPlayerSettings } from "@/store/full-screen-player-settings";

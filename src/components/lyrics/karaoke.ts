@@ -1,6 +1,6 @@
 import type { LyricLine } from "@/store/lyrics-state";
 
-export type KaraokeWord = { text: string; time: number };
+type KaraokeWord = NonNullable<LyricLine["words"]>[number];
 
 export interface KaraokeTiming {
   words: KaraokeWord[];
@@ -9,7 +9,7 @@ export interface KaraokeTiming {
   accelerateLastWord?: true;
 }
 
-// 没对齐过的歌词只有行时间，按字数从本行时间匀速摊到下一行开始，和接入对齐前桌面歌词的整行填色同一口径：
+// 只有行时间时，从本行时间匀速摊到下一行开始，和接入对齐前桌面歌词的整行填色同一口径：
 // 填色和原歌词的行时间一一对应，下一行开始时本行正好填满。
 // 曾按 0.6 s/字封顶防长间奏前慢慢爬，结果约一半的行提前填满后整行亮着干等，看起来和原歌词对不上，已去掉。
 // 最后一行没有下一行可参照，沿用当时的 5 s
@@ -48,7 +48,12 @@ export function karaokeTiming(line: LyricLine, nextTime?: number): KaraokeTiming
     for (const word of line.words) {
       const previous = words.at(-1);
       if (previous?.time === word.time) {
-        words[words.length - 1] = { text: previous.text + word.text, time: word.time };
+        const end = Math.max(previous.end ?? word.time, word.end ?? word.time);
+        words[words.length - 1] = {
+          text: previous.text + word.text,
+          time: word.time,
+          ...(end > word.time ? { end } : {}),
+        };
       } else {
         words.push(word);
       }
@@ -78,11 +83,11 @@ export function karaokeTiming(line: LyricLine, nextTime?: number): KaraokeTiming
   };
 }
 
-// 每个单元在下一个单元开始时填满，最后一个在 end 填满。
+// 平台给出的词尾与下一词之间可以有停顿，不能把这段时间算成当前词的时长。
 export function wordProgress({ words, end, accelerateLastWord }: KaraokeTiming, ms: number): number[] {
   return words.map((word, i) => {
     const next = words[i + 1];
-    const until = next?.time ?? end;
+    const until = next ? Math.min(word.end ?? next.time, end) : end;
     const progress = Math.min(1, Math.max(0, (ms - word.time) / Math.max(1, until - word.time)));
     return !next && accelerateLastWord ? progress * (2 - progress) : progress;
   });

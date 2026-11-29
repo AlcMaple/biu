@@ -11,8 +11,9 @@ vi.mock("@/platform", () => ({
   },
 }));
 
-import { adoptAlignment, restorePreAlign } from "@/components/lyrics/alignment";
-import { buildProviderAdoption, linesOfEntry } from "@/components/lyrics/provider-lyrics";
+import { adoptAlignment, linesOfEntry, restorePreAlign } from "@/components/lyrics/alignment";
+import { karaokeTiming, wordProgress } from "@/components/lyrics/karaoke";
+import { buildProviderAdoption } from "@/components/lyrics/provider-lyrics";
 import { parseKrcText } from "@shared/lyrics-format";
 
 const KEY = "BV1xx411c7mD-1";
@@ -40,14 +41,28 @@ beforeEach(() => {
 });
 
 it("按当前录音对齐后优先显示对齐结果，来源元数据保留；还原后回到平台逐字时间", async () => {
+  expect(linesOfEntry(store.data[KEY])[0]).toMatchObject({ time: 1000, nativeWords: true });
   await adoptAlignment(KEY, alignment, "aligned");
   const aligned = store.data[KEY];
   expect(aligned.origin?.provider).toBe("kugou");
   expect(aligned.alignment).toBeDefined();
-  // 对齐结果改写了 lyrics，平台逐字时间自动作废，不会和对齐结果混用
-  expect(linesOfEntry(aligned)[0].nativeWords).toBeUndefined();
+  // 即使新旧 LRC 恰好相同，按当前录音对齐的字时间也优先。
+  const [line] = linesOfEntry({ ...aligned, lyrics: adoption.lyrics });
+  expect(line.nativeWords).toBeUndefined();
+  expect(line.time).toBe(1200);
+  expect(line.words?.map(word => word.time)).toEqual([1200, 1600]);
 
   const restored = await restorePreAlign(KEY);
   expect(restored?.lines[0]).toMatchObject({ time: 1000, nativeWords: true });
   expect(store.data[KEY].noAutoAlign).toBe(true);
+});
+
+it("只有行时间时，从本行起点匀速亮到下一行，沿用末行 5 秒", () => {
+  const [line, last] = linesOfEntry({ ...adoption, lyrics: "[00:05.000]你好\n[00:07.000]再见" });
+  expect(line.words).toBeUndefined();
+  const timing = karaokeTiming(line, last.time);
+  expect(wordProgress(timing, 5500)).toEqual([0.5, 0]);
+  expect(wordProgress(timing, last.time)).toEqual([1, 1]);
+  expect(karaokeTiming(last).end).toBe(12000);
+  expect(linesOfEntry({ lyrics: "用户上传的纯文本" })).toEqual([]);
 });

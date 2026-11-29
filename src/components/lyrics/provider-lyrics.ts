@@ -50,7 +50,9 @@ function nativeTimingOf(lyrics: NormalizedLyrics, lrc: string): NativeLyricsTimi
   };
 }
 
-// 平台逐字时间只在 lyrics 还是采用时那份时才用；之后自动匹配 / 对齐 / 还原改过 lyrics 就退回行级
+const normalizeSpaces = (text: string) => text.replace(/\s+/g, " ").trim();
+
+// 逐字时间只与同一份歌词配套，还原后也能重新使用。
 export function nativeLinesOf(
   entry: Pick<MusicLyrics, "lyrics" | "nativeTiming"> | undefined,
 ): LyricLine[] | undefined {
@@ -59,21 +61,19 @@ export function nativeLinesOf(
   const lines = parseLrc(entry.lyrics);
   if (lines.length !== timing.lines.length) return undefined;
   return lines.map((line, index) => {
-    const words = timing.lines[index].words;
+    const { startMs, words } = timing.lines[index];
     const last = words.at(-1);
-    return last
+    const matching =
+      startMs === line.time && normalizeSpaces(words.map(word => word.text).join("")) === normalizeSpaces(line.text);
+    return last && matching && words.every((word, i) => word.startMs >= (words[i - 1]?.startMs ?? 0))
       ? {
           ...line,
           end: last.endMs,
-          words: words.map(word => ({ text: word.text, time: word.startMs })),
+          words: words.map(word => ({ text: word.text, time: word.startMs, end: word.endMs })),
           nativeWords: true as const,
         }
       : line;
   });
-}
-
-export function linesOfEntry(entry: Pick<MusicLyrics, "lyrics" | "nativeTiming"> | undefined): LyricLine[] {
-  return nativeLinesOf(entry) ?? parseLrc(entry?.lyrics);
 }
 
 // 每类错误给能让用户判断「该不该再点」的话：限流 / 服务异常明说别连点，未收录建议换来源

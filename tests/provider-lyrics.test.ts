@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildProviderAdoption, linesOfEntry, nativeLinesOf } from "@/components/lyrics/provider-lyrics";
+import { buildProviderAdoption, nativeLinesOf } from "@/components/lyrics/provider-lyrics";
 import { parseKrcText, parseLrcText } from "@shared/lyrics-format";
 
 const candidate = { provider: "kugou" as const, id: "H", title: "晴天", artists: ["周杰伦"] };
@@ -59,8 +59,8 @@ describe("nativeLinesOf", () => {
         end: 1800,
         text: "晴天",
         words: [
-          { text: "晴", time: 1000 },
-          { text: "天", time: 1300 },
+          { text: "晴", time: 1000, end: 1300 },
+          { text: "天", time: 1300, end: 1800 },
         ],
         nativeWords: true,
       },
@@ -70,6 +70,5 @@ describe("nativeLinesOf", () => {
   it("lyrics 被换掉后不再套用旧的逐字时间", () => {
     const entry = { lyrics: "[00:05.000]别的歌", nativeTiming: adoption.nativeTiming };
     expect(nativeLinesOf(entry)).toBeUndefined();
-    expect(linesOfEntry(entry)).toEqual([{ time: 5000, text: "别的歌" }]);
   });
 });

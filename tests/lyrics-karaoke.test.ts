@@ -122,3 +122,24 @@ describe("timing for aligned lines", () => {
     expect(wordProgress(short, 370)).toEqual([1, 1, 1, 0.75]);
   });
 });
+
+it("uses platform word durations and leaves a pause before the next word", () => {
+  const timing = karaokeTiming(
+    {
+      time: 1000,
+      end: 2400,
+      text: "きっと",
+      nativeWords: true,
+      words: [
+        { text: "き", time: 1000, end: 1200 },
+        { text: "っ", time: 1000, end: 1300 },
+        { text: "と", time: 1500, end: 2400 },
+      ],
+    },
+    4000,
+  );
+  expect(wordProgress(timing, 1150)).toEqual([0.5, 0]);
+  expect(wordProgress(timing, 1400)).toEqual([1, 0]);
+  expect(wordProgress(timing, 1950)).toEqual([1, 0.5]);
+  expect(wordProgress(timing, 2400)).toEqual([1, 1]);
+});

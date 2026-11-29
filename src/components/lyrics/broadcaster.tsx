@@ -2,9 +2,9 @@ import { useCallback, useEffect, useMemo, useRef } from "react";
 
 import {
   adoptAlignment,
-  alignmentToLines,
   alignmentTrack,
   isUserChosen,
+  linesOfEntry,
   restorePreAlign,
 } from "@/components/lyrics/alignment";
 import {
@@ -16,7 +16,6 @@ import {
 import { emptySelectionOf, updateLyricsEntry } from "@/components/lyrics/cache";
 import { parseLrc } from "@/components/lyrics/parse-lrc";
 import { readPlaybackMs, useActiveLyricIndex } from "@/components/lyrics/playback-clock";
-import { linesOfEntry } from "@/components/lyrics/provider-lyrics";
 import { looksLikeTianci, recognizeFromScreen, screenOriginOf } from "@/components/lyrics/tianci";
 import { DESKTOP_LYRICS_CHANNEL } from "@/pages/desktop-lyrics";
 import platform, { log } from "@/platform";
@@ -125,14 +124,12 @@ const LyricsBroadcaster = () => {
         if (cached) {
           setOffset(typeof cached.offset === "number" ? cached.offset : DEFAULT_OFFSET);
           setScreenOrigin(cached.screenOrigin ?? null);
-          if (cached.alignment) {
+          if (cached.alignment || cached.lyrics || cached.tLyrics) {
             setLyrics(
-              alignmentToLines(cached.alignment.lines),
+              linesOfEntry(cached),
               parseLrc(cached.tLyrics),
-              alignmentTrack(cached.alignment.lines, "romanization"),
+              cached.alignment ? alignmentTrack(cached.alignment.lines, "romanization") : undefined,
             );
-          } else if (cached.lyrics || cached.tLyrics) {
-            setLyrics(linesOfEntry(cached), parseLrc(cached.tLyrics));
           }
         }
 
@@ -168,7 +165,7 @@ const LyricsBroadcaster = () => {
               setOffset(restored.offset);
             }
           }
-          // 有歌词、还没逐字时间：自动对齐。包括用户手动选的歌词；点过「还原」的不再自动对齐
+          // 平台时间也可能与当前录音有偏差；点过「还原」才跳过自动对齐。
           if (entry && !entry.alignment && !entry.noAutoAlign && entry.lyrics) {
             useLyricsAlignSession.getState().auto(alignInputOf(entry), { userChosen: isUserChosen(entry) });
           }
