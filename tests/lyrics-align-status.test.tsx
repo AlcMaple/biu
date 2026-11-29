@@ -4,8 +4,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 vi.mock("@heroui/react", () => ({
-  Button: ({ children, "aria-label": label }: any) => (
-    <button type="button" aria-label={label}>
+  Button: ({ children, "aria-label": label, onPress }: any) => (
+    <button type="button" aria-label={label} onClick={onPress}>
       {children}
     </button>
   ),
@@ -14,6 +14,10 @@ vi.mock("@heroui/react", () => ({
   PopoverContent: ({ children }: any) => <div data-testid="panel">{children}</div>,
 }));
 vi.mock("@/common/hooks/use-responsive", () => ({ useIsMobileLayout: () => false }));
+vi.mock("@/platform", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/platform")>()),
+  isElectron: true,
+}));
 vi.mock("@/store/play-list", async () => {
   const { create } = await import("zustand");
   const item = { id: "a", bvid: "BV1za41197Y9", cid: "813345505", title: "背对背拥抱" };
@@ -23,8 +27,10 @@ vi.mock("@/store/play-list", async () => {
 });
 
 import AlignChip from "@/components/lyrics/align-chip";
+import { useLocalLyricsAlign } from "@/store/local-lyrics-align";
 import { useLyricsAlignSession } from "@/store/lyrics-align-session";
 import { useLyricsState } from "@/store/lyrics-state";
+import { usePlayList } from "@/store/play-list";
 
 const bvid = "BV1za41197Y9";
 const cid = "813345505";
@@ -66,6 +72,31 @@ it("tells line-estimated lyrics apart from aligned ones", async () => {
     ]),
   );
   expect(text()).toContain("已对齐");
+});
+
+it("offers a private upload for local songs and starts it only on press", async () => {
+  const previous = usePlayList.getState();
+  const previousStart = useLocalLyricsAlign.getState().start;
+  const start = vi.fn(async () => undefined);
+  usePlayList.setState({
+    playId: "local",
+    list: [{ id: "local", title: "本地歌曲", type: "audio", source: "local", audioUrl: "file:///music/song.wav" }],
+  });
+  useLocalLyricsAlign.setState({ start });
+  try {
+    await act(async () => root.render(<AlignChip />));
+    expect(host).toHaveTextContent("结果只保存在本机");
+    expect(start).not.toHaveBeenCalled();
+    const upload = Array.from(host.querySelectorAll("button")).find(button => button.textContent === "上传音频并对齐");
+    expect(upload).toBeDefined();
+    await act(async () => upload?.click());
+    expect(start).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => {
+      usePlayList.setState(previous);
+      useLocalLyricsAlign.setState({ start: previousStart });
+    });
+  }
 });
 
 it("歌词平台自带的逐字时间不显示成「已对齐」", async () => {

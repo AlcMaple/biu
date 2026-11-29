@@ -8,6 +8,8 @@ import { motion } from "framer-motion";
 import { useIsMobileLayout } from "@/common/hooks/use-responsive";
 import { lyricsCacheKey } from "@/components/lyrics/alignment";
 import { matchesScreenOrigin } from "@/components/lyrics/tianci";
+import { isElectron } from "@/platform";
+import { useLocalLyricsAlign } from "@/store/local-lyrics-align";
 import { useLyricsAlignSession } from "@/store/lyrics-align-session";
 import { useDisplayedLyrics, useLyricsState } from "@/store/lyrics-state";
 import { usePlayList } from "@/store/play-list";
@@ -55,13 +57,18 @@ const Dot = ({ color, hollow }: { color?: string; hollow?: boolean }) => (
 // 标签只放不超过 8 个字的状态词，细节收进点开的小面板：Web 版没有悬停，不能靠 Tooltip 才看得到原因
 const AlignChip = ({ onSearchLyrics, onOpenChange }: Props) => {
   const { lyrics } = useDisplayedLyrics();
-  const { target, mode, phase } = useLyricsAlignSession();
-  const currentKey = usePlayList(s => lyricsCacheKey(s.list.find(i => i.id === s.playId)));
+  const { target, mode, phase: onlinePhase } = useLyricsAlignSession();
+  const item = usePlayList(s => s.list.find(i => i.id === s.playId));
+  const currentKey = lyricsCacheKey(item);
+  const local = Boolean(item?.source === "local" && item.audioUrl && currentKey && isElectron);
+  const localSession = useLocalLyricsAlign(s => (local && currentKey ? s.sessions[currentKey] : undefined));
+  const localAlign = useLocalLyricsAlign.getState();
+  const phase = localSession?.phase ?? onlinePhase;
   const isMobileLayout = useIsMobileLayout();
   const screenOrigin = useLyricsState(s => s.screenOrigin);
   const [busy, setBusy] = useState(false);
 
-  const isTarget = Boolean(target && target.cacheKey === currentKey);
+  const isTarget = local ? Boolean(localSession) : Boolean(target && target.cacheKey === currentKey);
   const active = isTarget && phase.kind !== "idle";
   if (!lyrics.length && !active) return null;
 
@@ -97,14 +104,14 @@ const AlignChip = ({ onSearchLyrics, onOpenChange }: Props) => {
     const downloading = job?.state === "running" && job.stage === "download";
     view = {
       dot: <Dot color={DOT_GREEN} hollow />,
-      label: queued ? "排队" : downloading ? "获取音频" : "对齐中",
+      label: local && !job ? "上传音频" : queued ? "排队" : downloading ? "获取音频" : "对齐中",
       hint: queued ? (job.position ? `前 ${job.position} 首` : undefined) : downloading ? undefined : "约 2 分钟",
       progress: true,
       title: queued ? "逐字歌词排队中" : "正在逐字对齐",
       body:
         (queued && job.position ? `前面还有 ${job.position} 首。` : "") +
         "好了之后歌词会自动变成逐字点亮，不用手动操作。" +
-        (mode === "manual" ? "这是管理员重跑，好了先试听再决定是否发布。" : ""),
+        (!local && mode === "manual" ? "这是管理员重跑，好了先试听再决定是否发布。" : ""),
     };
   } else if (active && phase.kind === "failed") {
     // 歌词配错时原样重试只会再配错一次，所以只给管理员「换一份歌词」；被下线的那份重跑也一样。
@@ -112,12 +119,14 @@ const AlignChip = ({ onSearchLyrics, onOpenChange }: Props) => {
     const mustReplace =
       phase.code === "LYRICS_MISMATCH" || phase.code === "AUDIO_TOO_SHORT" || phase.code === "ALIGNMENT_WITHDRAWN";
     const next = phase.jobId
-      ? act("继续查询", session.resume, true)
+      ? act("继续查询", local ? localAlign.resume : session.resume, true)
       : mustReplace
         ? onSearchLyrics
           ? act("换一份歌词", onSearchLyrics, true)
           : undefined
-        : act("重试", session.resume, true);
+        : local
+          ? act("重新上传并对齐", () => void localAlign.start(), true)
+          : act("重试", session.resume, true);
     view = {
       dot: <RiAlertLine size={14} style={{ color: DOT_AMBER }} />,
       label: "对齐失败",
@@ -178,8 +187,12 @@ const AlignChip = ({ onSearchLyrics, onOpenChange }: Props) => {
             label: "未对齐",
             hint: "估算",
             title: "逐字为估算",
-            body: "逐字点亮按每行的时长匀速估算，不是真实的演唱时间。登录后播放时会自动对齐；暂不支持的语种或歌词会一直保持估算。",
+            body: local
+              ? "逐字点亮目前按行时长估算。上传当前音频可校准，结果只保存在本机。"
+              : "逐字点亮按每行的时长匀速估算，不是真实的演唱时间。登录后播放时会自动对齐；暂不支持的语种或歌词会一直保持估算。",
+            actions: local ? act("上传音频并对齐", () => void localAlign.start(), true) : undefined,
           };
+    if (native && local) view.actions = act("上传音频并对齐", () => void localAlign.start(), true);
   }
 
   const source = matchesScreenOrigin(lyrics, screenOrigin) ? SCREEN_SOURCE[screenOrigin!.kind] : null;

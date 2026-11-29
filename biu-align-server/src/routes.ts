@@ -13,10 +13,11 @@ import type { SubmissionStore, Submission } from "./lib/submissions.js";
 
 import { type AuthedRequest, isAdmin, requireAdmin, requireAuth } from "./lib/auth.js";
 import { AlignError } from "./lib/errors.js";
+import { FEEDBACK_KINDS, type FeedbackKind } from "./lib/feedbacks.js";
+import { localAudioUpload } from "./lib/local-audio.js";
 import { lyricsHash, MAX_CHARS, parseLyrics, parseTarget } from "./lib/lyrics.js";
 import { cacheKey } from "./lib/queue.js";
 import { RECOGNIZED_FROM, type RecognizedFrom, type RecognizedInput } from "./lib/recognized.js";
-import { FEEDBACK_KINDS, type FeedbackKind } from "./lib/feedbacks.js";
 import { OTHER_TYPES, type OtherType, type Report, type ReportStore } from "./lib/reports.js";
 
 export interface RouteDeps {
@@ -178,7 +179,14 @@ export function createRouter(deps: RouteDeps): Router {
     "/align/jobs/:id",
     requireAuth,
     limiter,
-    wrap(async (req, res) => res.json(queue.get(String(req.params.id)))),
+    wrap(async (req, res) => res.json(queue.get(String(req.params.id), req.mid))),
+  );
+
+  router.post(
+    "/align/local-jobs",
+    requireAuth,
+    limiter,
+    wrap(async (req, res) => res.status(202).json(await queue.submitLocal(req.mid!, localAudioUpload(req)))),
   );
 
   // 歌词全员共用一份，换歌词只有管理员能做；普通用户走报错。管理员上传同样先排队对齐、再走审核
@@ -545,7 +553,9 @@ export function createRouter(deps: RouteDeps): Router {
 
   admin.post(
     "/feedback/:id/done",
-    wrap(async (req, res) => res.json(await feedbacks.close(String(req.params.id), req.mid!, text(req.body?.reply, 200)))),
+    wrap(async (req, res) =>
+      res.json(await feedbacks.close(String(req.params.id), req.mid!, text(req.body?.reply, 200))),
+    ),
   );
 
   router.use("/admin", admin);

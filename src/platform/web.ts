@@ -352,6 +352,7 @@ const platform: Platform = {
       : getWebProviderLyrics(params),
   getAiSubtitle: async url => (isOfflineDemo ? { ok: false, reason: "network" } : getWebAiSubtitle(url)),
   alignRequest: webAlignRequest,
+  alignLocalSong: async () => ({ status: 501, data: { error: { message: "请在桌面版对齐本地歌曲" } } }),
   getPlatform: getWebPlatform,
   setProxySettings: asyncNoop,
   updatePlaybackState: noop,

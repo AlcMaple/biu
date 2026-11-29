@@ -9,6 +9,7 @@ import type { LyricLine } from "./lyrics.js";
 import type { RunWorker } from "./worker.js";
 
 import { AlignError, type AlignErrorCode } from "./errors.js";
+import { lyricsHash } from "./lyrics.js";
 import { type Alignment, buildAlignment, looksMismatched } from "./result.js";
 
 type JobState = "queued" | "running" | "done" | "failed";
@@ -21,11 +22,12 @@ interface Job {
   id: string;
   key: string;
   mid: string;
-  origin: JobOrigin;
+  origin: JobOrigin | "local";
   bvid: string;
   cid: string;
   lyricsHash: string;
   lines: LyricLine[];
+  localFormat?: string;
   state: JobState;
   stage?: "download" | "align";
   error?: AlignError;
@@ -55,6 +57,7 @@ export interface QueueDeps {
   runWorker: RunWorker;
   getVideoPage: typeof getVideoPage;
   downloadAudio: typeof downloadAudio;
+  decodeLocalAudio?: (source: string, format: string, destination: string) => Promise<number>;
   workDir: string;
   // 对齐成功后的处理（自动对齐的结果直接对所有人生效）；出错只记日志，不影响任务本身已成功
   onAligned?: (job: { origin: JobOrigin; bvid: string; cid: string; lyricsHash: string }) => Promise<void>;
@@ -76,6 +79,7 @@ export class AlignQueue {
   private jobs = new Map<string, Job>();
   private waiting: Job[] = [];
   private running?: Job;
+  private receivingLocal = new Set<string>();
   // mid → 上次轮到他的时刻；越久没轮到越先
   private lastServed = new Map<string, number>();
 
@@ -113,16 +117,55 @@ export class AlignQueue {
     const same = [...this.jobs.values()].find(j => j.key === key && isActive(j) && (j.origin === "manual") === manual);
     if (same) return this.view(same);
 
-    const job: Job = { ...rest, id: randomUUID(), key, state: "queued", createdAt: Date.now() };
+    return this.enqueue({ ...rest, id: randomUUID(), key });
+  }
+
+  async submitLocal(mid: string, receive: (destination: string) => Promise<{ format: string; lines: LyricLine[] }>) {
+    if (!this.deps.decodeLocalAudio) throw new AlignError("LOCAL_AUDIO_UNAVAILABLE");
+    const active = [...this.jobs.values()].filter(job => job.origin === "local" && isActive(job));
+    if (
+      this.receivingLocal.has(mid) ||
+      active.some(job => job.mid === mid) ||
+      active.length + this.receivingLocal.size >= 8
+    ) {
+      throw new AlignError("LOCAL_AUDIO_BUSY");
+    }
+    this.receivingLocal.add(mid);
+    const id = randomUUID();
+    const dir = path.join(this.deps.workDir, "private-local-align", id);
+    try {
+      await mkdir(dir, { recursive: true, mode: 0o700 });
+      const { format, lines } = await receive(path.join(dir, "upload"));
+      return this.enqueue({
+        id,
+        key: id,
+        mid,
+        origin: "local",
+        bvid: "",
+        cid: "",
+        lyricsHash: lyricsHash(lines),
+        lines,
+        localFormat: format,
+      });
+    } catch (err) {
+      await this.removeWorkDir(dir);
+      throw err;
+    } finally {
+      this.receivingLocal.delete(mid);
+    }
+  }
+
+  private enqueue(input: Omit<Job, "state" | "createdAt">) {
+    const job: Job = { ...input, state: "queued", createdAt: Date.now() };
     this.jobs.set(job.id, job);
     this.waiting.push(job);
     void this.pump();
     return this.view(job);
   }
 
-  get(id: string): JobView {
+  get(id: string, mid?: string): JobView {
     const job = this.jobs.get(id);
-    if (!job) throw new AlignError("JOB_NOT_FOUND");
+    if (!job || (job.origin === "local" && mid !== job.mid)) throw new AlignError("JOB_NOT_FOUND");
     return this.view(job);
   }
 
@@ -162,13 +205,15 @@ export class AlignQueue {
     if (job.origin !== "manual") this.lastServed.set(job.mid, Date.now());
     this.running = job;
     job.state = "running";
-    const dir = path.join(this.deps.workDir, job.id);
+    const local = job.origin === "local";
+    const dir = local
+      ? path.join(this.deps.workDir, "private-local-align", job.id)
+      : path.join(this.deps.workDir, job.id);
     try {
       await mkdir(dir, { recursive: true });
       job.stage = "download";
-      const page = await this.deps.getVideoPage(job.bvid, job.cid);
-      const audio = path.join(dir, "audio.m4a");
-      await this.deps.downloadAudio(page, audio);
+      const audio = path.join(dir, local ? "audio.wav" : "audio.m4a");
+      const page = await this.prepareAudio(job, dir, audio);
       job.stage = "align";
       // 自动对齐的歌词来自五个渠道，时间可信，对不上就说明配错了歌；管理员给的歌词时间可能是估的
       const out = await this.deps.runWorker(audio, job.lines, dir, { looseTimes: job.origin !== "auto" });
@@ -180,6 +225,11 @@ export class AlignQueue {
         )
       )
         throw new AlignError("LYRICS_MISMATCH");
+      if (job.origin === "local") {
+        job.alignment = alignment;
+        job.state = "done";
+        return;
+      }
       if (job.origin === "manual") {
         await this.deps.drafts.put({
           bvid: job.bvid,
@@ -193,14 +243,17 @@ export class AlignQueue {
         await this.deps.cache.put(job.key, alignment);
       }
       await this.deps.inputs.put(job.key, job.lines).catch(err => console.error(`[job ${job.id}] 保存原歌词失败`, err));
+      const { origin, bvid, cid, lyricsHash } = job;
+      await this.deps
+        .onAligned?.({ origin, bvid, cid, lyricsHash })
+        .catch(err => console.error(`[job ${job.id}] 对齐后处理失败`, err));
       job.alignment = alignment;
       job.state = "done";
-      await this.deps.onAligned?.(job).catch(err => console.error(`[job ${job.id}] 对齐后处理失败`, err));
     } catch (err) {
       job.error = err instanceof AlignError ? err : new AlignError("ALIGN_FAILED", String(err));
       job.state = "failed";
       // 手动重跑的失败不记：它和成功结果一样只是给管理员看的，不该改变其他听众自动对齐时拿到的结果
-      if (job.origin !== "manual" && STICKY_FAILURES.has(job.error.code)) {
+      if (!local && job.origin !== "manual" && STICKY_FAILURES.has(job.error.code)) {
         await this.deps.failures
           .put(job.key, job.error.code)
           .catch(e => console.error(`[job ${job.id}] 记录失败结果出错`, e));
@@ -210,12 +263,27 @@ export class AlignQueue {
       job.finishedAt = Date.now();
       job.lines = [];
       this.running = undefined;
-      await rm(dir, { recursive: true, force: true }).catch(err =>
-        console.error(`[job ${job.id}] 清理工作目录失败`, err),
-      );
+      await this.removeWorkDir(dir);
       setTimeout(() => this.jobs.delete(job.id), FINISHED_JOB_TTL_MS).unref();
       void this.pump();
     }
+  }
+
+  private async prepareAudio(job: Job, dir: string, audio: string) {
+    if (job.origin === "local") {
+      if (!job.localFormat || !this.deps.decodeLocalAudio) throw new AlignError("LOCAL_AUDIO_UNAVAILABLE");
+      const upload = path.join(dir, "upload");
+      const durationSec = await this.deps.decodeLocalAudio(upload, job.localFormat, audio);
+      await rm(upload);
+      return { bvid: "", cid: "", title: "本地歌曲", part: "", durationSec };
+    }
+    const page = await this.deps.getVideoPage(job.bvid, job.cid);
+    await this.deps.downloadAudio(page, audio);
+    return page;
+  }
+
+  private async removeWorkDir(dir: string) {
+    await rm(dir, { recursive: true, force: true }).catch(err => console.error("[lyrics-align] 清理工作目录失败", err));
   }
 }
 

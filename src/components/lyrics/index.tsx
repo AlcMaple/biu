@@ -23,6 +23,7 @@ import { linesOfEntry } from "@/components/lyrics/provider-lyrics";
 import platform, { isElectron } from "@/platform";
 import { useAlignReview } from "@/store/align-review";
 import { useFullScreenPlayerSettings } from "@/store/full-screen-player-settings";
+import { useLocalLyricsAlign } from "@/store/local-lyrics-align";
 import { alignInputOf, useLyricsAlignSession } from "@/store/lyrics-align-session";
 import { type LyricLine, useDisplayedLyrics, useLyricsState } from "@/store/lyrics-state";
 import { usePlayList } from "@/store/play-list";
@@ -88,10 +89,10 @@ const Lyrics = ({
     const position = s.phase.view?.state === "queued" ? s.phase.view.position : undefined;
     return position ? `排队对齐中，前面还有 ${position} 首` : "正在对齐，约 2 分钟后自动校准";
   });
-  const canAlign = usePlayList(s => {
-    const item = s.list.find(i => i.id === s.playId);
-    return Boolean(item && item.source !== "local" && item.bvid && item.cid);
-  });
+  const playItem = usePlayList(s => s.list.find(i => i.id === s.playId));
+  const canAlign = Boolean(playItem && playItem.source !== "local" && playItem.bvid && playItem.cid);
+  const localKey = playItem?.source === "local" && playItem.audioUrl && isElectron ? lyricsCacheKey(playItem) : null;
+  const localPhase = useLocalLyricsAlign(s => (localKey ? s.sessions[localKey]?.phase : undefined));
   const [fontSize, setFontSize] = useState<number>(DEFAULT_FONT_SIZE);
 
   // Read lyrics state from shared store (owned by LyricsBroadcaster)
@@ -208,15 +209,18 @@ const Lyrics = ({
   const [report, setReport] = useState<ReportSubject | null>(null);
   const [menuEntry, setMenuEntry] = useState<MusicLyrics | undefined>(undefined);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const alignMenu = canAlign
-    ? ALIGN_MENU.filter(
-        item =>
-          (!item.admin || isAdmin) &&
-          (!emptySelection || item.key === "edit") &&
-          (item.key !== "restore" || Boolean(menuEntry?.alignment && menuEntry.preAlign)) &&
-          (item.key !== "report" || Boolean(menuEntry?.alignment)),
-      )
-    : [];
+  const canSearch = isAdmin || Boolean(localKey);
+  const canUploadLocal = Boolean(localKey && lyrics.length && !emptySelection);
+  const alignMenu =
+    canAlign || localKey
+      ? ALIGN_MENU.filter(
+          item =>
+            (localKey ? item.key === "restore" && localPhase?.kind !== "working" : !item.admin || isAdmin) &&
+            (!emptySelection || item.key === "edit") &&
+            (item.key !== "restore" || Boolean(menuEntry?.alignment && menuEntry.preAlign)) &&
+            (item.key !== "report" || Boolean(menuEntry?.alignment)),
+        )
+      : [];
 
   // 控件随播放器自动收起时浮层跟着卸载，开着的状态要一起清掉，否则再显示时第一下点击只是把它“关上”
   useEffect(() => {
@@ -229,6 +233,7 @@ const Lyrics = ({
       const state = useLyricsState.getState();
       const align = useLyricsAlignSession.getState();
       align.resetForLyricsChange();
+      useLocalLyricsAlign.getState().clearFailure();
       const selectedEmpty = emptySelectionOf(entry);
       state.setEmptySelection(selectedEmpty);
       if (selectedEmpty) {
@@ -252,13 +257,13 @@ const Lyrics = ({
 
   // 面板开着时对齐完成，歌词会被换掉；跟着重读缓存，否则「歌词报错」要关掉重开才出现
   useEffect(() => {
-    if (!settingsOpen || !canAlign) return;
+    if (!settingsOpen || (!canAlign && !localKey)) return;
     let canceled = false;
     void readCacheEntry().then(({ entry }) => !canceled && setMenuEntry(entry));
     return () => {
       canceled = true;
     };
-  }, [settingsOpen, canAlign, readCacheEntry, lyrics]);
+  }, [settingsOpen, canAlign, localKey, readCacheEntry, lyrics]);
 
   const handleAlignAction = useCallback(
     async (action: AlignAction) => {
@@ -481,8 +486,28 @@ const Lyrics = ({
                         />
                       </div>
                     )}
-                    {(isAdmin || alignMenu.length > 0) && <div className="bg-divider my-1 h-px" />}
-                    {isAdmin && (
+                    {(canSearch || canUploadLocal || alignMenu.length > 0) && <div className="bg-divider my-1 h-px" />}
+                    {canUploadLocal && (
+                      <Button
+                        variant="light"
+                        className="justify-start px-3 text-left text-sm"
+                        isDisabled={localPhase?.kind === "working"}
+                        onPress={() => {
+                          setSettingsOpen(false);
+                          onControlsOpenChange?.(false);
+                          const alignment = useLocalLyricsAlign.getState();
+                          if (localPhase?.kind === "failed" && localPhase.jobId) alignment.resume();
+                          else void alignment.start();
+                        }}
+                      >
+                        {localPhase?.kind === "working"
+                          ? "正在对齐本地歌曲"
+                          : localPhase?.kind === "failed" && localPhase.jobId
+                            ? "继续查询对齐进度"
+                            : "上传音频并对齐"}
+                      </Button>
+                    )}
+                    {canSearch && (
                       <Button
                         variant="light"
                         className="h-auto flex-col items-start gap-0.5 px-3 py-2 text-left"
@@ -524,11 +549,11 @@ const Lyrics = ({
       </div>
       {chipSlot
         ? createPortal(
-            <AlignChip onSearchLyrics={isAdmin ? onOpenSearch : undefined} onOpenChange={onControlsOpenChange} />,
+            <AlignChip onSearchLyrics={canSearch ? onOpenSearch : undefined} onOpenChange={onControlsOpenChange} />,
             chipSlot,
           )
         : null}
-      {isAdmin && (
+      {canSearch && (
         <LyricsSearchModal isOpen={isSearchOpen} onOpenChange={setIsSearchOpen} onLyricsAdopted={handleLyricsAdopted} />
       )}
       <LyricsAlignModal

@@ -4,6 +4,7 @@ import { create } from "zustand";
 const h = vi.hoisted(() => ({
   store: {} as Record<string, unknown>,
   createAlignJob: vi.fn(),
+  createLocalAlignJob: vi.fn(),
   getAlignJob: vi.fn(),
   getAlignDraft: vi.fn(),
   discardAlignDraft: vi.fn(),
@@ -29,6 +30,7 @@ vi.mock("@/platform", () => ({
 vi.mock("@/service/lyrics-align", () => ({
   AlignApiError: class extends Error {},
   createAlignJob: h.createAlignJob,
+  createLocalAlignJob: h.createLocalAlignJob,
   getAlignJob: h.getAlignJob,
   getAlignDraft: h.getAlignDraft,
   discardAlignDraft: h.discardAlignDraft,
@@ -48,18 +50,20 @@ vi.mock("@/store/user", () => ({
 }));
 
 vi.mock("@/store/play-list", () => {
-  type Item = { id: string; bvid: string; cid: string; title: string; source?: string };
+  type Item = { id: string; bvid?: string; cid?: string; title: string; source?: string; audioUrl?: string };
   const usePlayList = create<{ playId: string; list: Item[]; getPlayItem: () => Item | undefined }>((_set, get) => ({
     playId: "a",
     list: [
       { id: "a", bvid: "BV1aaaaaaaaa", cid: "1", title: "A" },
       { id: "b", bvid: "BV1bbbbbbbbb", cid: "2", title: "B" },
+      { id: "local-a", title: "本地歌曲", source: "local", audioUrl: "file:///music/song.wav" },
     ],
     getPlayItem: () => get().list.find(i => i.id === get().playId),
   }));
   return { usePlayList };
 });
 
+import { useLocalLyricsAlign } from "@/store/local-lyrics-align";
 import { useLyricsAlignSession } from "@/store/lyrics-align-session";
 import { useLyricsState } from "@/store/lyrics-state";
 import { usePlayList } from "@/store/play-list";
@@ -97,6 +101,68 @@ const cache = () => h.store[StoreNameMap.LyricsCache] as Record<string, MusicLyr
 const settle = async (ms: number) => {
   await vi.advanceTimersByTimeAsync(ms);
 };
+
+describe("private local audio alignment", () => {
+  const key = "local-local-a";
+  const lyrics = "[00:01.00]你好";
+  const translated = "[00:01.00]Hello";
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    h.isLogin = true;
+    h.store = { [StoreNameMap.LyricsCache]: { [key]: { lyrics, tLyrics: translated, offset: 150 } } };
+    h.createLocalAlignJob.mockReset();
+    h.getAlignJob.mockReset();
+    h.publishAlignment.mockReset();
+    useLocalLyricsAlign.setState({ sessions: {} });
+    usePlayList.setState({ playId: "local-a" });
+    useLyricsState.getState().reset();
+  });
+
+  afterEach(() => {
+    vi.clearAllTimers();
+    vi.useRealTimers();
+  });
+
+  it("uploads only after starting and keeps the aligned words and translation on this device", async () => {
+    expect(h.createLocalAlignJob).not.toHaveBeenCalled();
+    h.createLocalAlignJob.mockResolvedValue({ id: "private", state: "queued" });
+    h.getAlignJob.mockResolvedValue({ id: "private", state: "done", alignment });
+    await useLocalLyricsAlign.getState().start();
+    expect(h.createLocalAlignJob).toHaveBeenCalledExactlyOnceWith("file:///music/song.wav", lyrics);
+    await settle(3000);
+    expect(cache()[key]).toMatchObject({
+      source: "aligned",
+      preAlign: { lyrics, offset: 150 },
+      tLyrics: "[00:01.20]Hello",
+    });
+    expect(useLyricsState.getState().lyrics[0].words?.[1].time).toBe(1500);
+    expect(h.publishAlignment).not.toHaveBeenCalled();
+  });
+
+  it("saves a completed job without replacing the lyrics of the song now playing", async () => {
+    h.createLocalAlignJob.mockResolvedValue({ id: "private", state: "queued" });
+    h.getAlignJob.mockResolvedValue({ id: "private", state: "done", alignment });
+    await useLocalLyricsAlign.getState().start();
+    usePlayList.setState({ playId: "b" });
+    const other = [{ text: "正在播放另一首", time: 1000 }];
+    useLyricsState.getState().setLyrics(other);
+    await settle(3000);
+    expect(cache()[key].alignment?.lyricsHash).toBe("h1");
+    expect(useLyricsState.getState().lyrics).toEqual(other);
+  });
+
+  it("preserves replaced lyrics and leaves canceled uploads idle", async () => {
+    h.createLocalAlignJob.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: "private", state: "queued" });
+    await useLocalLyricsAlign.getState().start();
+    expect(useLocalLyricsAlign.getState().sessions[key]).toBeUndefined();
+    h.getAlignJob.mockResolvedValue({ id: "private", state: "done", alignment });
+    await useLocalLyricsAlign.getState().start();
+    cache()[key] = { lyrics: "[00:01]新歌词" };
+    await settle(3000);
+    expect(cache()[key]).toEqual({ lyrics: "[00:01]新歌词" });
+  });
+});
 
 describe("automatic alignment while listening", () => {
   beforeEach(() => {

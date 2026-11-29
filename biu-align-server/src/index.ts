@@ -1,12 +1,16 @@
 // Biu 歌词时间轴对齐服务入口。部署约束：
 //   - 单进程（任务队列、提交和报错写入的串行化都只在进程内有效）
 //   - 只监听 127.0.0.1，由反代暴露到公网
+import { rm } from "node:fs/promises";
+import path from "node:path";
+
 import { createApp } from "./app.js";
 import { AlignmentCache, FailureCache } from "./lib/alignment-cache.js";
 import { downloadAudio, downloadVideo, getVideoPage } from "./lib/bilibili.js";
 import { config } from "./lib/config.js";
-import { FeedbackStore } from "./lib/feedbacks.js";
 import { DraftStore, InputStore } from "./lib/drafts.js";
+import { FeedbackStore } from "./lib/feedbacks.js";
+import { decodeLocalAudio } from "./lib/local-audio.js";
 import { mockDownloadAudio, mockDownloadVideo, mockGetVideoPage, mockRunScreen, mockRunWorker } from "./lib/mock.js";
 import { AlignQueue } from "./lib/queue.js";
 import { RecognizedStore } from "./lib/recognized.js";
@@ -33,6 +37,8 @@ const queue = new AlignQueue({
   runWorker: mock ? mockRunWorker(config.mockDelayMs) : runWorker,
   getVideoPage: mock ? mockGetVideoPage : getVideoPage,
   downloadAudio: mock ? mockDownloadAudio : downloadAudio,
+  decodeLocalAudio: (source, format, destination) =>
+    decodeLocalAudio(source, format, destination, config.maxDurationSec),
   workDir: config.workDir,
   // 自动对齐成功就对所有人生效：用户是来听歌的，不会等审核；出错的由听众报错、管理员处理
   onAligned: async ({ origin, bvid, cid, lyricsHash }) => {
@@ -46,6 +52,9 @@ const screen = new ScreenQueue({
   downloadVideo: mock ? mockDownloadVideo : downloadVideo,
   workDir: config.workDir,
 });
+
+// 私有任务不会跨重启恢复，异常退出留下的原音频和临时文件随启动清理。
+await rm(path.join(config.workDir, "private-local-align"), { recursive: true, force: true });
 
 createApp({
   queue,

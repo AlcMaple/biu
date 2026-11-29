@@ -1,7 +1,7 @@
 import type { AddressInfo } from "node:net";
 
 import jwt from "jsonwebtoken";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, readFile, readdir } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -21,6 +21,7 @@ const token = (mid: string) => jwt.sign({ mid }, "test-secret", { expiresIn: 600
 
 let base = "";
 let close: () => void;
+let workDir: string;
 
 beforeAll(async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "biu-align-api-"));
@@ -29,6 +30,7 @@ beforeAll(async () => {
   const submissions = new SubmissionStore(dir);
   const drafts = new DraftStore(dir);
   const inputs = new InputStore(dir);
+  workDir = path.join(dir, "work");
   const queue = new AlignQueue({
     cache,
     failures,
@@ -48,7 +50,12 @@ beforeAll(async () => {
     }),
     getVideoPage: async (bvid, cid) => ({ bvid, cid, title: "测试投稿", part: "P1", durationSec: 200 }),
     downloadAudio: async () => {},
-    workDir: path.join(dir, "work"),
+    decodeLocalAudio: async (file, format) => {
+      expect(format).toBe("wav");
+      expect(await readFile(file, "utf8")).toBe("fixture audio bytes");
+      return 60;
+    },
+    workDir,
     onAligned: async ({ origin, bvid, cid, lyricsHash }) => {
       if (origin === "auto") await submissions.publishIfEmpty({ bvid, cid, lyricsHash, source: "auto" });
     },
@@ -105,6 +112,31 @@ const waitDone = async (id: string, mid: string) => {
   }
   throw new Error("job did not finish");
 };
+
+it("keeps uploaded local audio jobs account-private and removes their working files", async () => {
+  const lyrics = Buffer.from("[00:01.00]专用于本地对齐\n[00:03.00]不会公开的歌词", "utf8");
+  const response = await fetch(`${base}/align/local-jobs`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${token("201")}`,
+      "content-type": "application/octet-stream",
+      "x-biu-audio-format": "wav",
+      "x-biu-lyrics-bytes": String(lyrics.length),
+    },
+    body: new Uint8Array(Buffer.concat([lyrics, Buffer.from("fixture audio bytes")])),
+  });
+  expect(response.status).toBe(202);
+  const { id } = (await response.json()) as { id: string };
+  const ownerResult = await waitDone(id, "201");
+  expect(ownerResult.json).toMatchObject({
+    state: "done",
+    alignment: { bvid: "", cid: "", video: { durationSec: 60 } },
+  });
+  expect(ownerResult.json.alignment.lines[0].words[0].text).toBe("专");
+  expect((await call("GET", `/align/jobs/${id}`, "202")).status).toBe(404);
+  expect((await call("GET", `/align/jobs/${id}`, "900")).status).toBe(404);
+  await expect.poll(() => readdir(path.join(workDir, "private-local-align"))).toEqual([]);
+});
 
 const PUBLIC_KEYS = [
   "alignerVersion",

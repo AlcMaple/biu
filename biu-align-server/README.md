@@ -17,7 +17,7 @@ venv/bin/python -m pip install -r worker/requirements.txt   # 国内可加 -i ht
 venv/bin/python worker/align.py <音频> <歌词.json> /tmp/out.json /tmp/work   # 歌词.json 格式见 align.py 顶部注释
 ```
 
-**音频解码**：worker 先把音频转成 wav 再分离人声。有 `ffmpeg` 用 ffmpeg（Linux 部署需要装）；没有就用 macOS 自带的 `afconvert`，它能直接读 B 站 DASH 音频，所以 macOS 上不用装 ffmpeg。
+**音频解码**：worker 先把音频转成 WAV 再分离人声。macOS 可用 `afconvert` 处理 B 站 DASH 音频。桌面版的本地歌曲对齐还需要在对齐服务的 `PATH` 里提供 `ffmpeg` 和 `ffprobe`，包括 macOS 部署。
 
 **进程优先级**：macOS 上用 launchd 跑时，`ProcessType` 不要设成 `Background`。系统会对后台进程大幅限 CPU，一首 2 分钟的任务会被拖长很多。用 `Standard` 加 `Nice 5`，既不拖慢对齐，也不挤占同机其他服务。
 
@@ -174,7 +174,15 @@ location /align/ {
   proxy_pass http://127.0.0.1:3003/api/;
   proxy_read_timeout 30s;
 }
+
+location = /align/align/local-jobs {
+  client_max_body_size 61m;
+  proxy_pass http://127.0.0.1:3003/api/align/local-jobs;
+  proxy_read_timeout 180s;
+}
 ```
+
+本地歌曲从桌面版确认后才上传。该路由接收最多 60 MiB 音频和 256 KiB 歌词，任务结果只供提交者查询。处理结束会清理工作目录，服务重启会清理遗留的私有任务文件。播放器把采用的结果保存到设备的歌词缓存。
 
 ```bash
 curl https://<你的域名>/align/health

@@ -11,13 +11,21 @@ export class AlignApiError extends Error {
   }
 }
 
-async function call<T>(req: AlignRequest): Promise<T> {
-  const { status, data } = await platform.alignRequest(req);
+function readResponse<T>({ status, data }: AlignResponse): T {
   if (status >= 200 && status < 300) return data as T;
   const error = (data as { error?: { code?: unknown; message?: unknown } } | null)?.error;
   const message = typeof error?.message === "string" ? error.message : `歌词对齐服务出错（HTTP ${status}）`;
   throw new AlignApiError(message, typeof error?.code === "string" ? error.code : "UNKNOWN", status);
 }
+
+async function call<T>(req: AlignRequest): Promise<T> {
+  return readResponse<T>(await platform.alignRequest(req));
+}
+
+export const createLocalAlignJob = async (audioUrl: string, lyrics: string) => {
+  const res = await platform.alignLocalSong({ audioUrl, lyrics });
+  return res.status === 204 ? null : readResponse<AlignJobView>(res);
+};
 
 export const getAlignMe = () => call<{ mid: string; isAdmin: boolean }>({ method: "GET", path: "/me" });
 

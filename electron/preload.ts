@@ -30,6 +30,7 @@ const api: ElectronAPI = {
   getProviderLyrics: params => ipcRenderer.invoke(channel.lyrics.getProvider, params),
   getAiSubtitle: url => ipcRenderer.invoke(channel.lyrics.aiSubtitle, url),
   alignRequest: req => ipcRenderer.invoke(channel.lyrics.alignRequest, req),
+  alignLocalSong: req => ipcRenderer.invoke(channel.lyrics.alignLocalSong, req),
   setProxySettings: proxySettings => ipcRenderer.invoke(channel.app.setProxySettings, proxySettings),
   scanLocalMusic: dirs => ipcRenderer.invoke(channel.localMusic.scan, dirs),
   deleteLocalMusicFile: filePath => ipcRenderer.invoke(channel.localMusic.deleteFile, filePath),

@@ -8,6 +8,7 @@ import path from "node:path";
 import { channel } from "./channel";
 
 const exts = new Set([".mp3", ".flac", ".wav", ".m4a", ".aac", ".ogg", ".wma", ".aiff"]);
+export const isLocalMusicFile = (filePath: string) => exts.has(path.extname(filePath).toLowerCase());
 
 async function walk(dir: string, list: string[]) {
   try {
@@ -15,8 +16,7 @@ async function walk(dir: string, list: string[]) {
     for (const entry of entries) {
       if (entry.isDirectory()) continue;
       const full = path.join(dir, entry.name);
-      const ext = path.extname(entry.name).toLowerCase();
-      if (exts.has(ext)) {
+      if (isLocalMusicFile(entry.name)) {
         list.push(full);
       }
     }

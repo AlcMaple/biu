@@ -45,6 +45,7 @@ export const channel = {
     getProvider: "lyrics:provider-get",
     aiSubtitle: "lyrics:ai-subtitle",
     alignRequest: "lyrics:align-request",
+    alignLocalSong: "lyrics:align-local-song",
     syncWithWhisperXStart: "lyrics:sync-whisperx-start",
     syncWithWhisperXProgress: "lyrics:sync-whisperx-progress",
     syncWithWhisperXDone: "lyrics:sync-whisperx-done",
