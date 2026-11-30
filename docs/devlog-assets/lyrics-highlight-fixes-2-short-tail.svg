@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:lang="zh-CN" width="920" height="434" viewBox="0 0 920 434" role="img" aria-labelledby="title desc">
+  <title id="title">让短尾音更快点亮（2/2）</title>
+  <desc id="desc">比较同一首歌的短尾音「る」和长尾音「よう」实播横向时间轴，说明两种尾音时长如何决定。</desc>
+  <g font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif">
+    <rect x="1" y="1" width="918" height="432" rx="14" fill="#fbfafb" stroke="#e2dcdf"/>
+    <text x="27" y="35" font-size="19" font-weight="700" fill="#282529" text-anchor="start">让短尾音更快点亮（2/2）</text>
+    <text x="27" y="59" font-size="12.5" font-weight="400" fill="#756f73" text-anchor="start">短尾音起唱后更快看见亮色，长尾音随演唱逐渐填满。</text>
+    <rect x="25" y="79" width="870" height="228" rx="10" fill="#fff" stroke="#e2dcdf"/>
+    <text x="42" y="103" font-size="14" font-weight="700" fill="#282529" text-anchor="start">尾音开始亮以后，填色花了多久</text>
+    <text x="875" y="103" font-size="11" font-weight="400" fill="#756f73" text-anchor="end">两行使用同一时间刻度</text>
+    <line x1="222.0" y1="119" x2="222.0" y2="255" stroke="#ebe7e9" stroke-width="1" stroke-linecap="round" stroke-dasharray="3 4"/>
+    <text x="222.0" y="272" font-size="11" font-weight="400" fill="#756f73" text-anchor="middle">0</text>
+    <line x1="377.0" y1="119" x2="377.0" y2="255" stroke="#ebe7e9" stroke-width="1" stroke-linecap="round" stroke-dasharray="3 4"/>
+    <text x="377.0" y="272" font-size="11" font-weight="400" fill="#756f73" text-anchor="middle">250</text>
+    <line x1="532.0" y1="119" x2="532.0" y2="255" stroke="#ebe7e9" stroke-width="1" stroke-linecap="round" stroke-dasharray="3 4"/>
+    <text x="532.0" y="272" font-size="11" font-weight="400" fill="#756f73" text-anchor="middle">500</text>
+    <line x1="687.0" y1="119" x2="687.0" y2="255" stroke="#ebe7e9" stroke-width="1" stroke-linecap="round" stroke-dasharray="3 4"/>
+    <text x="687.0" y="272" font-size="11" font-weight="400" fill="#756f73" text-anchor="middle">750</text>
+    <line x1="842.0" y1="119" x2="842.0" y2="255" stroke="#ebe7e9" stroke-width="1" stroke-linecap="round" stroke-dasharray="3 4"/>
+    <text x="842.0" y="272" font-size="11" font-weight="400" fill="#756f73" text-anchor="middle">1000</text>
+    <text x="877" y="272" font-size="11" font-weight="400" fill="#756f73" text-anchor="end">毫秒</text>
+    <text x="42" y="154" font-size="12.5" font-weight="700" fill="#316247" text-anchor="start">短尾音「る」</text>
+    <text x="42" y="173" font-size="11" font-weight="400" fill="#756f73" text-anchor="start">首次见亮 1:38.363</text>
+    <line x1="222" y1="158" x2="842.0" y2="158" stroke="#e6dedf" stroke-width="6" stroke-linecap="round"/>
+    <line x1="222" y1="158" x2="344.14" y2="158" stroke="#7fad91" stroke-width="6" stroke-linecap="round"/>
+    <circle cx="222" cy="158" r="4" fill="#316247"/>
+    <circle cx="261.68" cy="158" r="5" fill="#edf7f1" stroke="#316247" stroke-width="2"/>
+    <circle cx="344.14" cy="158" r="5" fill="#316247"/>
+    <text x="261.68" y="142" font-size="11" font-weight="700" fill="#316247" text-anchor="middle">64 毫秒 · 半亮</text>
+    <text x="344.14" y="181" font-size="11" font-weight="400" fill="#316247" text-anchor="middle">197 毫秒 · 近满</text>
+    <text x="42" y="221" font-size="12.5" font-weight="700" fill="#316247" text-anchor="start">长尾音「よう)」</text>
+    <text x="42" y="240" font-size="11" font-weight="400" fill="#756f73" text-anchor="start">首次见亮 1:23.527</text>
+    <line x1="222" y1="225" x2="842.0" y2="225" stroke="#e6dedf" stroke-width="6" stroke-linecap="round"/>
+    <line x1="222" y1="225" x2="817.82" y2="225" stroke="#7fad91" stroke-width="6" stroke-linecap="round"/>
+    <circle cx="222" cy="225" r="4" fill="#316247"/>
+    <circle cx="518.98" cy="225" r="5" fill="#edf7f1" stroke="#316247" stroke-width="2"/>
+    <circle cx="817.82" cy="225" r="5" fill="#316247"/>
+    <text x="518.98" y="209" font-size="11" font-weight="700" fill="#316247" text-anchor="middle">479 毫秒 · 半亮</text>
+    <text x="817.82" y="248" font-size="11" font-weight="400" fill="#316247" text-anchor="middle">961 毫秒 · 近满</text>
+    <text x="42" y="291" font-size="11" font-weight="400" fill="#756f73" text-anchor="start">《はじまるウェルカム》同一份本地音频的实播帧 · 从首次见亮计时 · 半亮 ≥50%，近满 ≥99%。</text>
+    <rect x="25" y="325" width="427" height="84" rx="9" fill="#eef4f8" stroke="#91adc1"/><text x="39" y="348" font-size="12.5" font-weight="700" fill="#36566d" text-anchor="start">只有字的起点</text><text x="39" y="369" font-size="11" font-weight="400" fill="#36566d" text-anchor="start">旧版用固定时长，尾音唱完时可能还在填色。</text><text x="39" y="385" font-size="11" font-weight="400" fill="#36566d" text-anchor="start">现在参考句尾几字的速度，短尾音的前半段更快显色。</text>
+    <rect x="468" y="325" width="427" height="84" rx="9" fill="#fff8e8" stroke="#d9bd85"/><text x="482" y="348" font-size="12.5" font-weight="700" fill="#7a6234" text-anchor="start">有明确的尾音结束时间</text><text x="482" y="369" font-size="11" font-weight="400" fill="#7a6234" text-anchor="start">长音按标记的结束时间逐渐填满。</text><text x="482" y="385" font-size="11" font-weight="400" fill="#7a6234" text-anchor="start">常见的句中歌词照各自的演唱节奏点亮。</text>
+  </g>
+</svg>
