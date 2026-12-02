@@ -908,6 +908,50 @@ describe("play-list store", () => {
   });
 });
 
+describe("分享单曲已加载的详情", () => {
+  const bvid = "BV1xx411c7mD";
+  const item = { type: "mv", bvid, cid: "12", title: "分享歌曲", cover: "https://cover.test/share.png" } as const;
+
+  test("已加载分享详情时只播放目标分集，沿用第一次详情请求", async () => {
+    const { getWebInterfaceView } = await import("@/service/web-interface-view");
+    const store = usePlayList.getState();
+    await store.init();
+    const { data } = await getWebInterfaceView({ bvid });
+
+    await store.play(item, { ...data, bvid });
+    await vi.waitFor(() => expect(usePlayList.getState().isPlaying).toBe(true));
+
+    expect(getWebInterfaceView).toHaveBeenCalledTimes(1);
+    expect(usePlayList.getState().list).toHaveLength(1);
+    expect(usePlayList.getState().getPlayItem()).toMatchObject({
+      bvid,
+      cid: "12",
+      pageIndex: 2,
+      totalPage: 2,
+      hasMultiPart: true,
+      pageTitle: item.title,
+      pageCover: item.cover,
+      duration: 60,
+    });
+  });
+
+  test.each(["视频", "分集"] as const)("已加载详情的%s不匹配时走正常详情查询", async mismatch => {
+    const { getWebInterfaceView } = await import("@/service/web-interface-view");
+    const store = usePlayList.getState();
+    await store.init();
+    const { data } = await getWebInterfaceView({ bvid });
+    const loaded = {
+      ...data,
+      bvid: mismatch === "视频" ? "BV1ab411c7mD" : bvid,
+      pages: mismatch === "分集" ? data.pages.filter(page => page.cid !== 12) : data.pages,
+    };
+
+    await store.play(item, loaded);
+    expect(getWebInterfaceView).toHaveBeenCalledTimes(2);
+    expect(usePlayList.getState().getPlayItem()?.cid).toBe("12");
+  });
+});
+
 describe("播放加载失败后的手动恢复", () => {
   test("首次缺少 cid 且元数据返回空，点击播放补全信息并保持队列 id", async () => {
     const s = usePlayList.getState();

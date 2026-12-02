@@ -46,17 +46,20 @@ const Share = () => {
     usePlayProgress.getState().setCurrentTime(0);
     void usePlayList
       .getState()
-      .play({
-        type: "mv",
-        bvid: data.bvid,
-        cid,
-        title: data.title,
-        cover: formatUrlProtocol(data.pic),
-        ownerName: data.owner?.name,
-        ownerMid: data.owner?.mid,
-        playCount: data.stat?.view,
-        duration: page?.duration ?? data.duration,
-      })
+      .play(
+        {
+          type: "mv",
+          bvid: data.bvid,
+          cid,
+          title: data.title,
+          cover: formatUrlProtocol(data.pic),
+          ownerName: data.owner?.name,
+          ownerMid: data.owner?.mid,
+          playCount: data.stat?.view,
+          duration: page?.duration ?? data.duration,
+        },
+        data,
+      )
       .then(() => {
         // 同一首已在本机播放器里时 play() 只会恢复播放，进度要显式拨回开头
         if (usePlayList.getState().getAudio().currentTime > 1) usePlayList.getState().seek(0);
@@ -147,7 +150,10 @@ const Share = () => {
         <span className="text-default-500 text-sm">{data.owner?.name}</span>
       </div>
       <div className="flex gap-3">
-        <Button color="primary" startContent={<RiPlayFill size={18} />} onPress={() => {
+        <Button
+          color="primary"
+          startContent={<RiPlayFill size={18} />}
+          onPress={() => {
             start(data, cid);
             useModalStore.getState().openFullScreenPlayer();
           }}
