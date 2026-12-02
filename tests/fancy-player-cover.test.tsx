@@ -82,7 +82,7 @@ beforeEach(() => {
   });
   vi.spyOn(Math, "random").mockReturnValue(0);
   usePlayList.setState({ playId: "one" });
-  useFancyPlayerImages.setState({ images: [first, chosen], thumbs: { [chosen]: thumbnail } });
+  useFancyPlayerImages.setState({ images: [first, chosen], thumbs: { [chosen]: thumbnail }, coverCrops: {} });
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -166,6 +166,54 @@ it("keeps the current cover when an image is missing or a new song supersedes th
   expectArtwork(firstUrl);
   await finishImage();
   expectArtwork(chosenUrl);
+});
+
+it("saves the crop from the album preview for that cover without changing the background framing", async () => {
+  await renderPlayer();
+  await finishImage();
+  const openCrop = async () => {
+    await openPicker();
+    await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="裁切 初始.png"]')!.click());
+    const image = document.querySelector<HTMLImageElement>(".fancy-player-crop-source")!;
+    vi.spyOn(image, "naturalWidth", "get").mockReturnValue(640);
+    vi.spyOn(image, "naturalHeight", "get").mockReturnValue(360);
+    await finishImage(image);
+  };
+  const preview = () => document.querySelector<HTMLImageElement>(".fancy-player-crop-preview img")!;
+  const moveRight = () =>
+    act(async () => {
+      document
+        .querySelector(".fancy-player-crop-board")!
+        .dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    });
+
+  await openCrop();
+  await moveRight();
+  await act(async () => {
+    const zoom = document.querySelector<HTMLInputElement>(".fancy-player-crop-zoom")!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(zoom, "1.5");
+    zoom.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const position = preview().style.objectPosition;
+  expect(position).not.toBe("center");
+  expect(preview().style.transform).toBe("scale(1.5)");
+  expect(useFancyPlayerImages.getState().coverCrops[first]).toBeUndefined();
+  await choose("使用封面");
+  const applied = useFancyPlayerImages.getState().coverCrops[first];
+  expect(applied.zoom).toBe(1.5);
+  expect(requests).toHaveLength(1);
+  expect(coverButton().querySelector("img")?.style.objectPosition).toBe(position);
+  const background = document.querySelector<HTMLElement>(".fancy-player-background")!;
+  expect(background.style.backgroundImage).toContain(firstUrl);
+  expect(background.style.transform).toBe("");
+
+  await openCrop();
+  expect(preview().style.objectPosition).toBe(position);
+  await moveRight();
+  expect(preview().style.objectPosition).not.toBe(position);
+  await choose("返回图片册");
+  expect(useFancyPlayerImages.getState().coverCrops[first]).toEqual(applied);
+  expect(option("初始.png")).toHaveAttribute("aria-pressed", "true");
 });
 
 it("imports images from the empty picker into the same album", async () => {

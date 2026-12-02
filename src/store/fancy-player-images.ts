@@ -1,6 +1,8 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
+import type { FancyCoverCrop } from "@/common/utils/fancy-player-crop";
+
 import platform from "@/platform";
 
 /** 缩略图最长边（px） */
@@ -15,6 +17,8 @@ interface FancyPlayerImagesState {
   images: string[];
   /** 原图路径 → 缩略图路径 的映射（设置页网格展示使用） */
   thumbs: Record<string, string>;
+  coverCrops: Record<string, FancyCoverCrop>;
+  setCoverCrop: (path: string, crop: FancyCoverCrop | null) => void;
   addImages: (paths: string[]) => Promise<void>;
   removeImage: (path: string) => Promise<void>;
   /** 为缺失缩略图的存量图片补齐（启动/首次挂载时调用） */
@@ -92,6 +96,16 @@ export const useFancyPlayerImages = create<FancyPlayerImagesState>()(
     (set, get) => ({
       images: [],
       thumbs: {},
+      coverCrops: {},
+      setCoverCrop: (path, crop) => {
+        if (!get().images.includes(path)) return;
+        set(state => {
+          const coverCrops = { ...state.coverCrops };
+          if (crop) coverCrops[path] = crop;
+          else delete coverCrops[path];
+          return { coverCrops };
+        });
+      },
       addImages: async (paths: string[]) => {
         const existing = new Set(get().images);
         const newOnes = paths.filter(p => !existing.has(p));
@@ -104,10 +118,13 @@ export const useFancyPlayerImages = create<FancyPlayerImagesState>()(
       removeImage: async (path: string) => {
         set(state => {
           const nextThumbs = { ...state.thumbs };
+          const coverCrops = { ...state.coverCrops };
           delete nextThumbs[path];
+          delete coverCrops[path];
           return {
             images: state.images.filter(img => img !== path),
             thumbs: nextThumbs,
+            coverCrops,
           };
         });
         try {
@@ -133,7 +150,7 @@ export const useFancyPlayerImages = create<FancyPlayerImagesState>()(
     }),
     {
       name: "fancy-player-images",
-      partialize: state => ({ images: state.images, thumbs: state.thumbs }),
+      partialize: state => ({ images: state.images, thumbs: state.thumbs, coverCrops: state.coverCrops }),
     },
   ),
 );

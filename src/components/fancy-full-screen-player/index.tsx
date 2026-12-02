@@ -1,10 +1,11 @@
-import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { Drawer, DrawerBody, DrawerContent, Popover, PopoverContent, PopoverTrigger, addToast } from "@heroui/react";
 import { RiArrowDownSLine, RiImageEditLine, RiMusic2Line, RiPencilLine, RiSettings3Line } from "@remixicon/react";
 import { useShallow } from "zustand/shallow";
 
 import { hexToHsl, isHex } from "@/common/utils/color";
+import { type FancyCoverCrop, coverCropStyle, defaultCoverAspect } from "@/common/utils/fancy-player-crop";
 import { fancyPlayerImageSrc } from "@/common/utils/fancy-player-image";
 import { parseDuration } from "@/common/utils/time";
 import Empty from "@/components/empty";
@@ -20,6 +21,7 @@ import { useLocalFavItemsStore } from "@/store/local-fav-items";
 import { useModalStore } from "@/store/modal";
 import { usePlayList } from "@/store/play-list";
 
+import ArtworkBackground from "./artwork-background";
 import { type ArtworkPalette, artworkScrim, defaultArtworkPalette, readArtworkPalette } from "./artwork-palette";
 import PlayerSpectrum from "./cinematic-stage";
 import CoverPicker from "./cover-picker";
@@ -33,7 +35,7 @@ type CoverLayer = (typeof coverLayers)[number];
 
 interface CoverImage {
   path: string;
-  position: string;
+  aspect: number;
   palette: ArtworkPalette;
 }
 
@@ -79,6 +81,7 @@ const FancyFullScreenPlayer = () => {
     })),
   );
   const images = useFancyPlayerImages(s => s.images);
+  const coverCrops = useFancyPlayerImages(s => s.coverCrops);
   const getRandomImage = useFancyPlayerImages(s => s.getRandomImage);
   const [isPageVisible, setIsPageVisible] = useState(!document.hidden);
   const isStageRunning = isPlaying && isPageVisible;
@@ -91,6 +94,7 @@ const FancyFullScreenPlayer = () => {
   const activeImage = activeCover?.path || "";
   const palette = activeCover?.palette ?? defaultArtworkPalette;
   const themeStyle = {
+    "--fancy-cover-aspect": defaultCoverAspect,
     "--fancy-surface": palette.surface,
     "--fancy-text": palette.text,
     "--fancy-muted": palette.muted,
@@ -112,6 +116,8 @@ const FancyFullScreenPlayer = () => {
 
   const [isUiVisible, setIsUiVisible] = useState(true);
   const [panel, setPanel] = useState<HTMLDivElement | null>(null);
+  const [coverFrame, setCoverFrame] = useState<HTMLDivElement | null>(null);
+  const [coverAspect, setCoverAspect] = useState(defaultCoverAspect);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isCoverPickerOpen, setIsCoverPickerOpen] = useState(false);
   const [isLyricsControlOpen, setIsLyricsControlOpen] = useState(false);
@@ -130,7 +136,10 @@ const FancyFullScreenPlayer = () => {
   }, []);
 
   const changeCover = useCallback(
-    (candidates: (string | null | undefined)[], onError?: () => void) => {
+    (
+      candidates: (string | null | undefined)[],
+      { onError, onReady }: { onError?: () => void; onReady?: (path: string) => void } = {},
+    ) => {
       cancelCoverLoad();
       const paths = [...new Set(candidates.filter((path): path is string => Boolean(path)))];
       const load = (index: number) => {
@@ -139,26 +148,30 @@ const FancyFullScreenPlayer = () => {
           onError?.();
           return;
         }
-        if (path === activeImageRef.current) return;
+        if (path === activeImageRef.current) {
+          onReady?.(path);
+          return;
+        }
         const image = new window.Image();
         image.referrerPolicy = "no-referrer";
         image.onload = async () => {
           const palette = await readArtworkPalette(image, path);
           if (preloaderRef.current !== image) return;
           preloaderRef.current = null;
-          if (!useFancyPlayerImages.getState().images.includes(path)) {
+          const aspect = image.naturalWidth / image.naturalHeight;
+          if (!Number.isFinite(aspect) || aspect <= 0 || !useFancyPlayerImages.getState().images.includes(path)) {
             load(index + 1);
             return;
           }
           // 卡片和背景只在同一张原图可用后一起切换。
-          const position = image.naturalHeight > image.naturalWidth * 1.2 ? "50% 40%" : "center";
           setArtwork(artwork => {
             const nextLayer = artwork.activeLayer === "a" ? "b" : "a";
             return {
-              covers: { ...artwork.covers, [nextLayer]: { path, position, palette } },
+              covers: { ...artwork.covers, [nextLayer]: { path, aspect, palette } },
               activeLayer: nextLayer,
             };
           });
+          onReady?.(path);
         };
         image.onerror = () => {
           preloaderRef.current = null;
@@ -180,16 +193,31 @@ const FancyFullScreenPlayer = () => {
     if (!changedTrack && images.includes(activePath)) return;
     const first = getRandomImage(activePath || undefined);
     const remaining = images.filter(path => path !== first && path !== activePath);
-    changeCover([first, ...remaining, images.includes(activePath) ? activePath : null], () => {
-      if (!activeImageRef.current) return;
-      setArtwork(artwork => {
-        const nextLayer = artwork.activeLayer === "a" ? "b" : "a";
-        return { covers: { ...artwork.covers, [nextLayer]: null }, activeLayer: nextLayer };
-      });
+    changeCover([first, ...remaining, images.includes(activePath) ? activePath : null], {
+      onError: () => {
+        if (!activeImageRef.current) return;
+        setArtwork(artwork => {
+          const nextLayer = artwork.activeLayer === "a" ? "b" : "a";
+          return { covers: { ...artwork.covers, [nextLayer]: null }, activeLayer: nextLayer };
+        });
+      },
     });
   }, [playId, images, isOpen, getRandomImage, changeCover]);
 
   useEffect(() => cancelCoverLoad, [cancelCoverLoad]);
+
+  useLayoutEffect(() => {
+    if (!coverFrame) return;
+    const measure = (width: number, height: number) => {
+      if (width > 0 && height > 0) setCoverAspect(width / height);
+    };
+    const { width, height } = coverFrame.getBoundingClientRect();
+    measure(width, height);
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => measure(entry.contentRect.width, entry.contentRect.height));
+    observer.observe(coverFrame);
+    return () => observer.disconnect();
+  }, [coverFrame]);
 
   useEffect(() => {
     const updateVisibility = () => setIsPageVisible(!document.hidden);
@@ -245,11 +273,14 @@ const FancyFullScreenPlayer = () => {
     setIsCoverPickerOpen(true);
   };
 
-  const selectCover = (path: string) => {
+  const selectCover = (path: string, crop?: FancyCoverCrop | null) => {
     if (!playId) return;
     setIsCoverPickerOpen(false);
-    changeCover([path], () => {
-      addToast({ title: "无法打开这张图片，请检查原文件或选另一张", color: "warning" });
+    changeCover([path], {
+      onError: () => addToast({ title: "无法打开这张图片，请检查原文件或选另一张", color: "warning" }),
+      onReady: loaded => {
+        if (crop !== undefined) useFancyPlayerImages.getState().setCoverCrop(loaded, crop);
+      },
     });
   };
 
@@ -317,11 +348,16 @@ const FancyFullScreenPlayer = () => {
                         {
                           "--fancy-surface": artwork.palette.surface,
                           "--fancy-scrim": artwork.palette.scrim,
+                          "--fancy-image-aspect": artwork.aspect,
                           opacity: activeLayer === layer ? 1 : 0,
                         } as CSSProperties
                       }
                     >
-                      <div className="fancy-player-background" style={{ backgroundImage }} />
+                      <ArtworkBackground
+                        key={artwork.path}
+                        backgroundImage={backgroundImage}
+                        running={isStageRunning && activeLayer === layer}
+                      />
                       <div className="fancy-player-shade" />
                     </div>
                   );
@@ -362,7 +398,7 @@ const FancyFullScreenPlayer = () => {
 
               <div className="fancy-player-layout">
                 <main className="fancy-player-stage" style={{ "--fancy-title-fit": fitTitle(title) } as CSSProperties}>
-                  <div className="fancy-player-artwork">
+                  <div ref={setCoverFrame} className="fancy-player-artwork">
                     <button
                       type="button"
                       aria-label="更换封面"
@@ -386,7 +422,7 @@ const FancyFullScreenPlayer = () => {
                                 src={fancyPlayerImageSrc(cover.path)}
                                 referrerPolicy="no-referrer"
                                 className="size-full object-cover"
-                                style={{ objectPosition: cover.position }}
+                                style={coverCropStyle(coverCrops[cover.path], cover.aspect, coverAspect)}
                                 draggable={false}
                               />
                             )}
@@ -475,6 +511,7 @@ const FancyFullScreenPlayer = () => {
               </footer>
               <CoverPicker
                 current={activeImage}
+                coverAspect={coverAspect}
                 themeStyle={themeStyle}
                 isOpen={isCoverPickerOpen}
                 onClose={() => setIsCoverPickerOpen(false)}
