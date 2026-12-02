@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "react-router";
 
-import { isValidShareCode } from "@/common/utils/share";
+import { describeShareFailure, isValidShareCode } from "@/common/utils/share";
 import { parseDuration } from "@/common/utils/time";
 import { getSharedFolder, type SharedFolderItem } from "@/service/shared-folder";
 import { usePlayList, type PlayItem } from "@/store/play-list";
 import { usePlayProgress } from "@/store/play-progress";
 
-import FolderLanding, { describeShareFailure, type FolderLandingState } from "./folder-landing";
+import FolderLanding, { type FolderLandingState } from "./folder-landing";
 
 const toPlayItem = (item: SharedFolderItem): PlayItem => {
   const common = {

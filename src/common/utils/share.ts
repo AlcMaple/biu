@@ -1,5 +1,6 @@
 import { addToast } from "@heroui/react";
 
+import { isBiliRateLimitStatus } from "@/common/utils/bili-rate-limit";
 import { isElectron } from "@/platform/detect";
 import { publishFolderShare } from "@/service/sync/client";
 import { useFavoritesStore } from "@/store/favorite";
@@ -98,6 +99,15 @@ export const shareFolder = async (folderId?: string | number) => {
     return;
   }
   await copyShareUrl(url);
+};
+
+export const SHARE_RATE_LIMIT_MESSAGE = "请求过于频繁被限流，请等一两分钟后再打开链接，不要连续刷新";
+
+export const describeShareFailure = (error: unknown) => {
+  const status = (error as { response?: { status?: number } })?.response?.status;
+  if (isBiliRateLimitStatus(status)) return SHARE_RATE_LIMIT_MESSAGE;
+  if (status && status >= 500) return "服务暂时不可用，稍后再打开链接试试";
+  return "没能连上服务，请检查网络后重新打开链接";
 };
 
 const describePublishFailure = (error: unknown) => {
