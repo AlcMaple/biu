@@ -268,6 +268,37 @@ describe("play-list store", () => {
     expect(usePlayList.getState().list.find(item => item.id === "second")?.audioUrl).toContain("second.m4s");
   });
 
+  test("切走再切回同一队列项，第一次选择的迟到地址不能覆盖新地址", async () => {
+    const { getDashUrl } = await import("@/common/utils/audio");
+    const store = usePlayList.getState();
+    const latest = "https://audio.test/b-2.m4s";
+    let finishOld!: (source: Awaited<ReturnType<typeof getDashUrl>>) => void;
+    const old = new Promise<Awaited<ReturnType<typeof getDashUrl>>>(resolve => {
+      finishOld = resolve;
+    });
+    vi.mocked(getDashUrl)
+      .mockReturnValueOnce(old)
+      .mockResolvedValueOnce({ audioUrl: "https://audio.test/c.m4s", isLossless: false })
+      .mockResolvedValueOnce({ audioUrl: latest, isLossless: false });
+
+    usePlayList.setState({
+      list: [
+        { id: "b", type: "mv", bvid: "BV_b", cid: "1", title: "B" },
+        { id: "c", type: "mv", bvid: "BV_c", cid: "2", title: "C" },
+      ],
+      playId: undefined,
+    });
+    await store.playListItem("b");
+    await store.playListItem("c");
+    await store.playListItem("b");
+
+    await vi.waitFor(() => expect(store.getAudio().src).toBe(latest));
+    finishOld({ audioUrl: "https://audio.test/b-1.m4s", isLossless: false });
+    await old;
+    expect(store.getAudio().src).toBe(latest);
+    expect(usePlayList.getState().getPlayItem()?.audioUrl).toBe(latest);
+  });
+
   test("concurrent playback failures single-flight source refresh by play id", async () => {
     const { getDashUrl } = await import("@/common/utils/audio");
     usePlayList.setState({

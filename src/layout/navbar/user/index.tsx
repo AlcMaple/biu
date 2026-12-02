@@ -21,8 +21,8 @@ import {
 import { twMerge } from "tailwind-merge";
 
 import { isTestAccount, isTestAccountEnabled } from "@/common/constants/test-account";
-import FeedbackModal from "@/components/feedback-modal";
 import { useIsMobileLayout } from "@/common/hooks/use-responsive";
+import FeedbackModal from "@/components/feedback-modal";
 import platform, { isWeb, log } from "@/platform";
 import { postPassportLoginExit } from "@/service/passport-login-exit";
 import { logoutWebAuthSession, refreshWebAuthSession } from "@/service/web-auth";
@@ -138,7 +138,7 @@ const UserCard = ({ onDropdownOpenChange }: UserCardProps) => {
             const response = await refreshWebAuthSession();
             if (response.code !== 0) throw new Error(response.message || "Web 会话刷新失败");
           }
-          await useUser.getState().updateUser();
+          await useUser.getState().updateUser({ sessionChanged: isWeb });
           const mid = useUser.getState().user?.mid;
           if (mid) {
             await useFavoritesStore.getState().updateCreatedFavorites(mid);

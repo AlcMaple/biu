@@ -12,7 +12,7 @@ interface UserState {
 }
 
 interface Action {
-  updateUser: () => Promise<void>;
+  updateUser: (options?: { sessionChanged?: boolean }) => Promise<void>;
   loginAsTestAccount: () => void;
   clear: () => void;
 }
@@ -30,12 +30,22 @@ const updateBrowserMonitoringUser = (user: UserInfo | null) => {
 };
 
 let userRequest = 0;
+let userSession = new AbortController();
+
+export const getUserSessionSignal = () => userSession.signal;
+
+function renewUserSession() {
+  const previous = userSession;
+  userSession = new AbortController();
+  previous.abort();
+}
 
 export const useUser = create<UserState & Action>()(
   persist(
     (set, get) => ({
       user: null,
-      updateUser: async () => {
+      updateUser: async options => {
+        if (options?.sessionChanged) renewUserSession();
         // 测试账号没有 B 站登录态，启动时的刷新会把它当成未登录清掉
         if (isTestAccount(get().user)) return;
         const request = ++userRequest;
@@ -52,6 +62,7 @@ export const useUser = create<UserState & Action>()(
         set(() => ({ user }));
       },
       clear: () => {
+        renewUserSession();
         userRequest++;
         set(() => ({
           user: null,
@@ -87,3 +98,9 @@ export const useUser = create<UserState & Action>()(
     },
   ),
 );
+
+useUser.subscribe(({ user }, previous) => {
+  if (user?.mid !== previous.user?.mid || user?.vipStatus !== previous.user?.vipStatus) {
+    renewUserSession();
+  }
+});

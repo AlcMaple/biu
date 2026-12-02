@@ -3,7 +3,7 @@ import moment from "moment";
 import { log } from "@/platform";
 import { getAudioWebStreamUrl } from "@/service/audio-web-url";
 import { getPlayerPlayurl, type DashAudio } from "@/service/player-playurl";
-import { useUser } from "@/store/user";
+import { getUserSessionSignal, useUser } from "@/store/user";
 import { collectStreamUrls } from "@shared/bilibili-stream";
 import { getBilibiliMediaProxyExpiry, isBilibiliMediaProxyUrl } from "@shared/bilibili-web-proxy";
 
@@ -23,6 +23,82 @@ const RESOURCE_GONE_CODES = new Set([-404, 62002, 62012, 7201006]);
 
 /** 判断 B 站接口返回码是否表示资源已永久失效（被删除 / 下架 / 不可见）。 */
 export const isResourceGoneCode = (code?: number): boolean => typeof code === "number" && RESOURCE_GONE_CODES.has(code);
+
+interface AudioSource {
+  audioUrl?: string;
+  audioUrlCandidates?: string[];
+  audioCodecs?: string;
+  audioBandwidth?: number;
+  videoUrl?: string;
+  videoResolution?: string;
+  isLossless: boolean;
+  isDolby?: boolean;
+}
+
+interface AudioSourceFlight {
+  controller: AbortController;
+  session: AbortSignal;
+  promise: Promise<AudioSource>;
+  consumers: number;
+}
+
+const audioSourceFlights = new Map<string, AudioSourceFlight>();
+const sourceAbortError = () => new DOMException("播放地址请求已取消", "AbortError");
+
+function shareAudioSource(
+  resource: readonly (string | number)[],
+  signal: AbortSignal | undefined,
+  load: (signal: AbortSignal) => Promise<AudioSource>,
+): Promise<AudioSource> {
+  const session = getUserSessionSignal();
+  if (signal?.aborted) return Promise.reject(sourceAbortError());
+
+  const key = JSON.stringify(resource);
+  let flight = audioSourceFlights.get(key);
+  if (!flight || flight.session !== session) {
+    const controller = new AbortController();
+    const pending = { controller, session, promise: load(controller.signal), consumers: 0 };
+    audioSourceFlights.set(key, pending);
+    const clear = () => {
+      if (audioSourceFlights.get(key) === pending) audioSourceFlights.delete(key);
+    };
+    void pending.promise.then(clear, clear);
+    flight = pending;
+  }
+
+  const pending = flight;
+  pending.consumers++;
+  return new Promise((resolve, reject) => {
+    let detached = false;
+    const detach = () => {
+      if (detached) return false;
+      detached = true;
+      signal?.removeEventListener("abort", abort);
+      session.removeEventListener("abort", abort);
+      pending.consumers--;
+      return true;
+    };
+    const abort = () => {
+      if (!detach()) return;
+      // 预取仍需要地址时，切走只撤回本次播放的等待。
+      if (pending.consumers === 0) {
+        if (audioSourceFlights.get(key) === pending) audioSourceFlights.delete(key);
+        pending.controller.abort();
+      }
+      reject(sourceAbortError());
+    };
+    signal?.addEventListener("abort", abort, { once: true });
+    session.addEventListener("abort", abort, { once: true });
+    void pending.promise.then(
+      source => {
+        if (detach()) resolve(source);
+      },
+      error => {
+        if (detach()) reject(error);
+      },
+    );
+  });
+}
 
 function sortAudio(audio: DashAudio[]) {
   return audio.toSorted((a, b) => {
@@ -57,12 +133,23 @@ function selectAudioByQuality(audioList: DashAudio[], quality: AudioQuality): Da
   }
 }
 
-export async function getDashUrl(
+export function getDashUrl(
   bvid: string,
   cid: string | number,
   audioQuality: AudioQuality = "auto",
   config?: { signal?: AbortSignal },
 ) {
+  return shareAudioSource(["dash", bvid, String(cid), audioQuality], config?.signal, signal =>
+    loadDashUrl(bvid, cid, audioQuality, signal),
+  );
+}
+
+async function loadDashUrl(
+  bvid: string,
+  cid: string | number,
+  audioQuality: AudioQuality,
+  signal: AbortSignal,
+): Promise<AudioSource> {
   try {
     const getUrlInfoRes = await getPlayerPlayurl(
       {
@@ -70,7 +157,7 @@ export async function getDashUrl(
         cid,
         fnval: VideoFnval.AllDash,
       },
-      config,
+      { signal },
     );
     assertNotRateLimitedResponse(getUrlInfoRes, "playurl");
 
@@ -122,6 +209,7 @@ export async function getDashUrl(
       videoResolution,
     };
   } catch (error) {
+    if (signal.aborted) throw sourceAbortError();
     // 限流必须让调用方知道并停手；其余失败沿用「拿不到地址」的旧语义
     const rateLimited = toBiliRateLimitError(error, "playurl");
     if (rateLimited) throw rateLimited;
@@ -135,19 +223,24 @@ export async function getDashUrl(
 /**
  * 登录情况下获取音乐播放链接
  */
-export const getAudioUrl = async (sid: number | string, config?: { signal?: AbortSignal }) => {
+export const getAudioUrl = (sid: number | string, config?: { signal?: AbortSignal }) => {
+  const user = useUser.getState().user;
+  const quality = user?.vipStatus ? 3 : 2;
+  const mid = user?.mid || 0;
+  return shareAudioSource(["audio", String(sid), quality, mid], config?.signal, signal =>
+    loadAudioUrl(sid, quality, mid, signal),
+  );
+};
+
+async function loadAudioUrl(
+  sid: number | string,
+  quality: number,
+  mid: number,
+  signal: AbortSignal,
+): Promise<AudioSource> {
   let res: Awaited<ReturnType<typeof getAudioWebStreamUrl>>;
   try {
-    res = await getAudioWebStreamUrl(
-      {
-        songid: sid,
-        quality: useUser.getState().user?.vipStatus ? 3 : 2,
-        privilege: 2,
-        mid: useUser.getState().user?.mid || 0,
-        platform: "web",
-      },
-      config,
-    );
+    res = await getAudioWebStreamUrl({ songid: sid, quality, privilege: 2, mid, platform: "web" }, { signal });
   } catch (error) {
     throw toBiliRateLimitError(error, "audio-url") ?? error;
   }
@@ -162,7 +255,7 @@ export const getAudioUrl = async (sid: number | string, config?: { signal?: Abor
     audioCodecs: isFlac ? "flac" : "",
     isLossless: isFlac,
   };
-};
+}
 
 /** 到期前预留的余量：暂停很久后回来点播放，地址可能在加载途中过期，提前换新更稳 */
 const URL_EXPIRY_MARGIN_SECONDS = 120;
