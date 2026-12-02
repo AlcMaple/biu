@@ -82,7 +82,11 @@ const baseEnv = { ...process.env, NODE_ENV: "development", BIU_SANDBOX_UPSTREAM_
 // 借同步服务装好的 tsx 跑假 B 站，cwd 用仓库根目录，tsconfig 的路径别名才认得
 run("假 B 站", join(ROOT, "biu-sync-server", "node_modules", ".bin", "tsx"), ["scripts/sandbox-bilibili/server.ts"], {
   cwd: ROOT,
-  env: { ...baseEnv, PORT: String(BILIBILI_PORT) },
+  env: {
+    ...baseEnv,
+    PORT: String(BILIBILI_PORT),
+    BIU_SANDBOX_MUSIC_MANIFEST: options.musicManifest ?? "",
+  },
 });
 
 run("同步服务", "npx", ["tsx", "src/index.ts"], {
