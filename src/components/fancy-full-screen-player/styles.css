@@ -57,7 +57,7 @@
 }
 
 .fancy-player-stage {
-  --cover-width: min(34.1vw, 60.7dvh);
+  --cover-width: min(32.5vw, 60.7dvh);
   --cover-height: calc(var(--cover-width) / var(--fancy-cover-aspect));
   --cover-offset: 0px;
   --cover-radius: clamp(14px, 1.65vw, 30px);
@@ -71,12 +71,12 @@
 
   position: relative;
   display: grid;
-  width: 86.24%;
+  width: 88%;
   flex: none;
   grid-template:
     "art info" minmax(var(--cover-height), auto)
-    "seek info" calc(var(--wave-gap) + var(--wave-height)) / 39.55% minmax(0, 1fr);
-  column-gap: 8.5%;
+    "seek info" calc(var(--wave-gap) + var(--wave-height)) / 37.5% minmax(0, 1fr);
+  column-gap: 6%;
   margin: auto;
 }
 
@@ -253,6 +253,7 @@
   line-height: 1.15;
   text-shadow: 0 3px 8px var(--fancy-surface);
   text-wrap: balance;
+  word-break: keep-all;
 }
 
 .fancy-player-artist-row {
@@ -321,16 +322,12 @@
 .fancy-player-current-lyric {
   min-height: 0;
   padding-block: 0.1em;
-  overflow: auto;
+  overflow: hidden auto;
   overflow-wrap: anywhere;
-  font-size: clamp(17px, calc(min(2.72vw, 5.2dvh) * var(--fancy-lyric-scale) * var(--fancy-lyric-density, 1)), 70px);
+  font-size: clamp(17px, calc(min(2.72vw, 5.2dvh) * var(--fancy-lyric-scale)), 70px);
   line-height: 1.25;
   scrollbar-width: thin;
   white-space: pre-wrap;
-}
-
-.fancy-player-current-lyric[data-lyric-tracks="3"] {
-  --fancy-lyric-density: 0.9;
 }
 
 .fancy-player-lyric-main {
@@ -384,6 +381,26 @@
 
 .fancy-player-chrome {
   transition: opacity 200ms ease;
+}
+
+.fancy-player-download {
+  display: inline-flex;
+  min-height: 40px;
+  align-items: center;
+  gap: 7px;
+  padding-inline: 12px;
+  border-radius: 999px;
+  background: var(--fancy-control);
+  color: var(--fancy-text);
+  text-shadow: none;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.fancy-player-download:focus-visible {
+  outline: 2px solid var(--fancy-focus);
+  outline-offset: 3px;
 }
 
 .fancy-player[data-controls-visible="false"] .fancy-player-chrome:not(:focus-within) {
@@ -595,7 +612,7 @@
   }
 
   .fancy-player-current-lyric {
-    font-size: clamp(15px, calc(min(5.1vw, 30px) * var(--fancy-lyric-scale) * var(--fancy-lyric-density, 1)), 56px);
+    font-size: clamp(15px, calc(min(5.1vw, 30px) * var(--fancy-lyric-scale)), 56px);
   }
 
   .fancy-player-spectrum-vertical {

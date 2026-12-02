@@ -106,6 +106,12 @@ export const channel = {
     saveThumb: "fancy-player:save-thumb",
     removeThumb: "fancy-player:remove-thumb",
   },
+  fancyVideo: {
+    prepare: "fancy-video:prepare",
+    write: "fancy-video:write",
+    finish: "fancy-video:finish",
+    cancel: "fancy-video:cancel",
+  },
   window: {
     toggleMini: "window:toggle-mini",
     minimize: "window:minimize",

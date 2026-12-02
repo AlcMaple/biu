@@ -2,6 +2,8 @@ import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 
 import { useAnimate } from "framer-motion/mini";
 
+import { artworkRoamDuration, artworkRoamStops } from "./artwork-motion";
+
 const center = "translate3d(0px, 0px, 0px) scale(1.012)";
 const firstEdge = "translate3d(var(--fancy-image-pan-x), var(--fancy-image-pan-y), 0px) scale(1)";
 const lastEdge = "translate3d(calc(-1 * var(--fancy-image-pan-x)), calc(-1 * var(--fancy-image-pan-y)), 0px) scale(1)";
@@ -25,9 +27,9 @@ export default function ArtworkBackground({ backgroundImage, running }: { backgr
       { transform: [center, firstEdge, firstEdge, lastEdge, lastEdge, center] },
       {
         autoplay: false,
-        duration: 72,
+        duration: artworkRoamDuration,
         ease: ["easeInOut", "linear", "easeInOut", "linear", "easeInOut"],
-        times: [0, 0.22, 0.27, 0.73, 0.78, 1],
+        times: artworkRoamStops,
         repeat: Infinity,
       },
     );

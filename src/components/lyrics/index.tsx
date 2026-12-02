@@ -34,6 +34,8 @@ import LyricsSearchModal from "../lyrics-search-modal";
 import AlignChip from "./align-chip";
 import { AlignChipSlotContext } from "./align-chip-slot";
 import DesktopLyricsButton from "./desktop-lyrics-button";
+import FancyLyricLine from "./fancy-lyric-line";
+import { splitFancyLyrics } from "./fancy-lyrics";
 import FontSizeControl from "./font-size-control";
 import { lyricTransition, useFollowLyric } from "./lyric-motion";
 import OffsetControl from "./offset-control";
@@ -43,7 +45,6 @@ import TimedLyricText from "./timed-lyric-text";
 type PlayItem = ReturnType<ReturnType<typeof usePlayList.getState>["getPlayItem"]>;
 
 const DEFAULT_FONT_SIZE = 20;
-const lyricCredit = /^(?:作[词詞曲]|[词詞]曲|[编編]曲|lyricist|composer|arranger)(?:\s*\/\s*作[词詞曲])?\s*[:：]\s*\S/i;
 
 // 给放大后的字保留横向空间，换行宽度始终取同一个值。
 const ACTIVE_SCALE = 1.08;
@@ -102,12 +103,7 @@ const Lyrics = ({
   const { lyrics, translatedLyrics, romanizedLyrics, offset } = useDisplayedLyrics();
   const { lines, credits } = useMemo(() => {
     if (!currentLineOnly) return { lines: lyrics, credits: [] };
-    const firstLine = lyrics.findIndex(line => !lyricCredit.test(line.text.trim()));
-    const creditCount = firstLine < 0 ? lyrics.length : firstLine;
-    return {
-      lines: lyrics.slice(creditCount),
-      credits: [...new Set(lyrics.slice(0, creditCount).map(line => line.text.trim()))],
-    };
+    return splitFancyLyrics(lyrics);
   }, [currentLineOnly, lyrics]);
   const showTranslation = useFullScreenPlayerSettings(s => s.showTranslation);
   const showRomanization = useFullScreenPlayerSettings(s => s.showRomanization);
@@ -390,9 +386,13 @@ const Lyrics = ({
               data-lyric-tracks={1 + Number(Boolean(translation)) + Number(Boolean(romanization))}
               style={{ color, "--fancy-lyric-scale": fontSize / DEFAULT_FONT_SIZE } as CSSProperties}
             >
-              {romanization && <p className="fancy-player-lyric-romanization">{romanization}</p>}
-              <p className="fancy-player-lyric-main">{activeText}</p>
-              {translation && <p className="fancy-player-lyric-translation">{translation}</p>}
+              {romanization && (
+                <FancyLyricLine text={romanization} scale={fontSize / DEFAULT_FONT_SIZE} track="romanization" />
+              )}
+              <FancyLyricLine text={activeText || ""} scale={fontSize / DEFAULT_FONT_SIZE} track="main" />
+              {translation && (
+                <FancyLyricLine text={translation} scale={fontSize / DEFAULT_FONT_SIZE} track="translation" />
+              )}
             </div>
           ) : (
             <p className="fancy-player-lyric-status">{emptyLabel}</p>

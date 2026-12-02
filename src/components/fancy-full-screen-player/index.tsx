@@ -4,6 +4,8 @@ import { Drawer, DrawerBody, DrawerContent, Popover, PopoverContent, PopoverTrig
 import { RiArrowDownSLine, RiImageEditLine, RiMusic2Line, RiPencilLine, RiSettings3Line } from "@remixicon/react";
 import { useShallow } from "zustand/shallow";
 
+import type { FancyVideoSource } from "@shared/fancy-video";
+
 import { hexToHsl, isHex } from "@/common/utils/color";
 import { type FancyCoverCrop, coverCropStyle, defaultCoverAspect } from "@/common/utils/fancy-player-crop";
 import { fancyPlayerImageSrc } from "@/common/utils/fancy-player-image";
@@ -12,6 +14,7 @@ import Empty from "@/components/empty";
 import FullScreenPlayerSettingsPanel from "@/components/full-screen-player/settings-panel";
 import IconButton from "@/components/icon-button";
 import Lyrics from "@/components/lyrics";
+import { lyricsCacheKey } from "@/components/lyrics/alignment";
 import MusicPlayControl from "@/components/music-play-control";
 import WindowAction from "@/components/window-action";
 import platform, { isElectron } from "@/platform";
@@ -19,13 +22,14 @@ import { useFancyPlayerImages } from "@/store/fancy-player-images";
 import { useFullScreenPlayerSettings } from "@/store/full-screen-player-settings";
 import { useLocalFavItemsStore } from "@/store/local-fav-items";
 import { useModalStore } from "@/store/modal";
-import { usePlayList } from "@/store/play-list";
+import { type PlayData, usePlayList } from "@/store/play-list";
 
 import ArtworkBackground from "./artwork-background";
 import { type ArtworkPalette, artworkScrim, defaultArtworkPalette, readArtworkPalette } from "./artwork-palette";
 import PlayerSpectrum from "./cinematic-stage";
 import CoverPicker from "./cover-picker";
 import { FancyPlaybackSeek, FancyPlaybackTime } from "./playback-position";
+import FancyVideoExport from "./video-export";
 
 import "./styles.css";
 
@@ -46,6 +50,14 @@ const fitTitle = (title: string) => {
   );
   return `${100 / Math.max(7.1, ems * 0.58)}cqw`;
 };
+
+function videoSource(item: PlayData): FancyVideoSource | undefined {
+  if (item.source === "local") return item.audioUrl ? { kind: "local", audioUrl: item.audioUrl } : undefined;
+  if (item.type === "audio" && item.sid) return { kind: "music", sid: item.sid };
+  if (item.bvid && item.cid)
+    return { kind: "video", bvid: item.bvid, cid: String(item.cid), bandwidth: item.audioBandwidth };
+  return undefined;
+}
 
 const FancyFullScreenPlayer = () => {
   const isOpen = useModalStore(s => s.isFullScreenPlayerOpen);
@@ -369,6 +381,27 @@ const FancyFullScreenPlayer = () => {
                   <RiArrowDownSLine size={28} />
                 </IconButton>
                 <div className="flex items-center gap-2">
+                  {isElectron && (
+                    <FancyVideoExport
+                      source={videoSource(playItem)}
+                      lyricsKey={lyricsCacheKey(playItem) ?? undefined}
+                      showLyrics={showLyrics}
+                      theme={themeStyle}
+                      cover={{
+                        title,
+                        artist: displayArtist,
+                        artworkPath: activeImage || undefined,
+                        crop: coverCrops[activeImage],
+                        palette: activeCover?.palette ?? defaultArtworkPalette,
+                        backgroundColor: solidBackground,
+                        showBackground: showBlurredBackground,
+                        showCover: showCover || playItem.source === "local",
+                        showSpectrum: showFancySpectrum,
+                        spectrumColor: spectrumColor === "currentColor" ? undefined : spectrumColor,
+                        lyricsColor: displayedLyricColor,
+                      }}
+                    />
+                  )}
                   <Popover
                     isOpen={isSettingsOpen}
                     portalContainer={panel ?? undefined}

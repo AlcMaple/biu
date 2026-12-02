@@ -38,6 +38,10 @@ const api: ElectronAPI = {
   readFancyPlayerSourceFile: sourcePath => ipcRenderer.invoke(channel.fancyPlayer.readSourceFile, sourcePath),
   saveFancyPlayerThumb: (sourcePath, data) => ipcRenderer.invoke(channel.fancyPlayer.saveThumb, sourcePath, data),
   removeFancyPlayerThumb: sourcePath => ipcRenderer.invoke(channel.fancyPlayer.removeThumb, sourcePath),
+  prepareFancyVideo: request => ipcRenderer.invoke(channel.fancyVideo.prepare, request),
+  writeFancyVideo: (id, frames, count) => ipcRenderer.invoke(channel.fancyVideo.write, id, frames, count),
+  finishFancyVideo: id => ipcRenderer.invoke(channel.fancyVideo.finish, id),
+  cancelFancyVideo: id => ipcRenderer.invoke(channel.fancyVideo.cancel, id),
   // 监听来自主进程的导航事件，并将路径回调给渲染端
   navigate: cb => {
     const navigateHandler = (_: Electron.IpcRendererEvent, path: string) => {

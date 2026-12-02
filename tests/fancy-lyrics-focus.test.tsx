@@ -25,6 +25,7 @@ vi.mock("@/components/lyrics/font-size-control", () => ({ default: () => null })
 vi.mock("@/components/lyrics/offset-control", () => ({ default: () => null }));
 
 import Lyrics from "@/components/lyrics";
+import { wrapFancyLyric } from "@/components/lyrics/fancy-lyrics";
 import { areAdjacentLyricLines } from "@/components/lyrics/lyric-motion";
 import { useLyricsState } from "@/store/lyrics-state";
 import { usePlayProgress } from "@/store/play-progress";
@@ -99,6 +100,22 @@ it("switches complete lyric groups with their translations and keeps credits abo
 
   await act(async () => usePlayProgress.setState({ currentTime: 1.5 }));
   expect(current()).toHaveTextContent("第一句歌词");
+});
+
+it("keeps short lyrics together and wraps a long Japanese cue at a phrase boundary", () => {
+  const measure = (row: string) =>
+    [...row].reduce((width, character) => width + (character.charCodeAt(0) > 127 ? 1 : 0.54), 0);
+  const short = "泣いて笑って輝いて";
+  const long = "（きっとAll right 悩むはGo サインキチンとやりましょう）";
+  expect(wrapFancyLyric(short, 17, measure)).toEqual([short]);
+  expect(wrapFancyLyric(long, 17, measure)).toEqual(["（きっとAll right 悩むはGo", "サインキチンとやりましょう）"]);
+  expect(wrapFancyLyric(long, 40, measure)).toEqual([long]);
+});
+
+it("preserves manual lyric rows and wraps an oversized word without losing graphemes", () => {
+  const measure = (row: string) => [...row].length;
+  expect(wrapFancyLyric("第一行\n第二行", 10, measure)).toEqual(["第一行", "第二行"]);
+  expect(wrapFancyLyric("arigatou", 4, measure)).toEqual(["arig", "atou"]);
 });
 
 it("preserves ordinary player color and lyric layout while switching karaoke lines", async () => {
