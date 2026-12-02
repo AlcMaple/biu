@@ -22,8 +22,7 @@ import { beginPlayReport, endPlayReport, reportHeartbeat } from "@/common/utils/
 import { isSamePlaybackUrl, normalizePlaybackUrl, sanitizePersistedPlaybackUrls } from "@/common/utils/playback-url";
 import { stripHtml } from "@/common/utils/str";
 import { formatUrlProtocol } from "@/common/utils/url";
-import platform from "@/platform";
-import { log } from "@/platform";
+import platform, { isElectron, log } from "@/platform";
 import { getAudioSongInfo } from "@/service/audio-song-info";
 import { getPlayerPagelist } from "@/service/player-pagelist";
 import { getWebInterfaceView } from "@/service/web-interface-view";
@@ -812,7 +811,7 @@ export const usePlayList = create<State & Action>()(
       // 快速连续切歌时，上一首还在途的取址请求已经没用了：直接中止，免得十几个请求排队
       // 抢连接、把最后一首也拖到超时
       let sourceResolveAbort: AbortController | undefined;
-      const resolveAudioSrc = async (): Promise<boolean> => {
+      const resolveAudioSrc = async (request: { playRequested: boolean }): Promise<boolean> => {
         const { playId, list } = get();
         sourceResolveAbort?.abort();
         const resolveController = new AbortController();
@@ -860,7 +859,7 @@ export const usePlayList = create<State & Action>()(
           const [first, ...rest] = await getMVData(currentPlayItem.bvid, currentPlayItem, signal);
           if (get().playId !== playId) return false;
           if (!first?.cid) {
-            if (!(await dropCurrentIfInvalid(currentPlayItem.id, currentPlayItem))) {
+            if (request.playRequested && !(await dropCurrentIfInvalid(currentPlayItem.id, currentPlayItem))) {
               toastError("获取播放信息失败，请点击播放重试");
             }
             return false;
@@ -909,7 +908,7 @@ export const usePlayList = create<State & Action>()(
               title: currentPlayItem.title,
               mvPlayData,
             });
-            if (!(await dropCurrentIfInvalid(currentPlayItem.id, currentPlayItem))) {
+            if (request.playRequested && !(await dropCurrentIfInvalid(currentPlayItem.id, currentPlayItem))) {
               toastError("无法获取音频播放链接");
             }
           }
@@ -945,7 +944,7 @@ export const usePlayList = create<State & Action>()(
               title: currentPlayItem.title,
               musicPlayData,
             });
-            if (!(await dropCurrentIfInvalid(currentPlayItem.id, currentPlayItem))) {
+            if (request.playRequested && !(await dropCurrentIfInvalid(currentPlayItem.id, currentPlayItem))) {
               toastError("无法获取音频播放链接");
             }
           }
@@ -954,13 +953,17 @@ export const usePlayList = create<State & Action>()(
       };
 
       // 同一曲目的连续点击复用加载；失败后释放，下一次手动点击重新请求。
-      const sourceFlights = new Map<string, Promise<boolean>>();
-      const ensureAudioSrcValid = (): Promise<boolean> => {
+      const sourceFlights = new Map<string, { request: { playRequested: boolean }; result: Promise<boolean> }>();
+      const ensureAudioSrcValid = (preload = false): Promise<boolean> => {
         const playId = get().playId;
         if (!playId) return Promise.resolve(false);
         const existing = sourceFlights.get(playId);
-        if (existing) return existing;
-        const flight = resolveAudioSrc()
+        if (existing) {
+          if (!preload) existing.request.playRequested = true;
+          return existing.result;
+        }
+        const request = { playRequested: !preload };
+        const result = resolveAudioSrc(request)
           .catch(error => {
             if (get().playId === playId) handlePlayError(error);
             return false;
@@ -970,8 +973,8 @@ export const usePlayList = create<State & Action>()(
             return ready && get().playId === playId;
           })
           .finally(() => sourceFlights.delete(playId));
-        sourceFlights.set(playId, flight);
-        return flight;
+        sourceFlights.set(playId, { request, result });
+        return result;
       };
 
       return {
@@ -1306,6 +1309,11 @@ export const usePlayList = create<State & Action>()(
               // ABORTED(1) 是用户主动中止（切歌时旧请求被打断），不算播放失败
               if (!err || err.code === MediaError.MEDIA_ERR_ABORTED) return;
 
+              if (isElectron && audio.paused && !get().isPlaying) {
+                pauseInterruptedSource(interruptedPosition());
+                return;
+              }
+
               resetStallWatchdog?.();
               const erroredSrc = currentSourceUrl || audio.src;
               void handlePlaybackFailure(playId, erroredSrc, { code: err.code, message: err.message });
@@ -1337,19 +1345,14 @@ export const usePlayList = create<State & Action>()(
             if (get().playId) {
               const playItem = get().list.find(item => item.id === get().playId);
               if (playItem) {
-                // 顺序很重要：进度必须**先**从 localStorage 恢复到 store，再挂载音频源。
-                // 否则 ensureAudioSrcValid 读到的 currentTime 还是初始值 0，会当成「从头播」
-                // 挂上 MSE，紧接着的定位又把播放头推到几十秒外 —— 播放头落在缓冲区之外，
-                // 无声且救不回来（见 seekAudioTo 的注释）。这条路每次带进度刷新都会走到。
+                if (isElectron && audio.getAttribute("src")) return;
                 const localCurrentTime = usePlayProgress.getState().initCurrentTime();
-                await ensureAudioSrcValid();
-                if (localCurrentTime) {
-                  seekAudioTo(localCurrentTime);
+                if (!isElectron) {
+                  // MSE 挂载前已恢复目标进度，才能从对应字节区间开始缓冲。
+                  await ensureAudioSrcValid();
+                  if (localCurrentTime) seekAudioTo(localCurrentTime);
+                  if (!audio.paused) audio.pause();
                 }
-
-                // 刷新/冷启动只「恢复」上次的歌与进度，绝不自动开播：底部状态栏照常显示、
-                // 进度保留，但保持暂停，等用户主动点播放。（否则一刷新就自动出声，很突兀。）
-                if (!audio.paused) audio.pause();
                 set({ isPlaying: false });
 
                 updateMediaSession({
@@ -1357,6 +1360,8 @@ export const usePlayList = create<State & Action>()(
                   artist: playItem.ownerName,
                   cover: playItem.pageCover,
                 });
+                // 桌面只预加载。用户在加载期间点了播放时，让这个手势接着用同一次取流。
+                if (isElectron) await ensureAudioSrcValid(true);
               }
             }
           }

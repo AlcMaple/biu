@@ -142,14 +142,12 @@ const gotTheLock = app.requestSingleInstanceLock();
 if (!gotTheLock) {
   app.quit();
 } else {
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     try {
       const settings = appSettingsStore.get("appSettings");
-      applyProxySettings(settings?.proxySettings).catch(error => {
-        log.error("[main] Failed to apply proxy settings on startup:", error);
-      });
+      await applyProxySettings(settings?.proxySettings);
     } catch (error) {
-      log.error("[main] Failed to read proxy settings from store:", error);
+      log.error("[main] Failed to initialize proxy settings:", error);
     }
 
     // 启动即快照本地数据，独立于网盘同步兜底（防双向同步把收藏夹冲掉无法找回）
