@@ -1,145 +1,171 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { getAnalyser, resumeAudioGraph } from "@/common/utils/audio-graph";
-import { isElectron } from "@/platform";
-import { usePlayList } from "@/store/play-list";
-import { usePlayProgress } from "@/store/play-progress";
+import { readPlaybackMs } from "@/components/lyrics/playback-clock";
+import { audio } from "@/store/play-list";
 
-import { getBassEnergy, getStageProgress } from "./stage-signal";
+import { createSpectrumSignal, horizontalRest, verticalRest } from "./stage-signal";
 
-/** Decorative drawing only: one shared analyser, no new media source or playback clock. */
-export default function CinematicStage({ running }: { running: boolean }) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const elapsedRef = useRef(0);
+export default function PlayerSpectrum({ running, color }: { running: boolean; color?: string }) {
+  const [signal] = useState(createSpectrumSignal);
+  const inkId = useId();
+  const washId = useId();
+  const horizontalRef = useRef<SVGPathElement>(null);
+  const fillRef = useRef<SVGPathElement>(null);
+  const verticalRef = useRef<SVGPathElement>(null);
+  const shadowRef = useRef<SVGPathElement>(null);
+  const glowRef = useRef<SVGPathElement>(null);
+  const echoRef = useRef<SVGPathElement>(null);
+  const customInk = color === "currentColor" ? undefined : color;
+  const ink = customInk ?? "var(--fancy-spectrum, #fff0de)";
+  const highlight = customInk ?? "var(--fancy-text, #fff9ee)";
+  const softInk = customInk ?? "var(--fancy-focus, #ffd4ba)";
 
   useEffect(() => {
-    const canvas = canvasRef.current;
-    const ctx = canvas?.getContext("2d");
-    if (!canvas || !ctx) return;
-    const root = canvas.closest<HTMLElement>(".fancy-player");
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
     let frame = 0;
-    let last = 0;
-    let width = 1;
-    let height = 1;
-    let energy = 0;
-    let average = 0;
-    let pulse = 0;
-    let lastBeat = -1000;
-    let analyser: AnalyserNode | null = null;
-    let bins = new Uint8Array(0);
 
-    const resize = () => {
-      const rect = canvas.getBoundingClientRect();
-      width = rect.width;
-      height = rect.height;
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-      canvas.width = Math.round(width * dpr);
-      canvas.height = Math.round(height * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const draw = () => {
+      const { horizontal, vertical, echo, glowOpacity } = signal.paths();
+      horizontalRef.current?.setAttribute("d", horizontal);
+      fillRef.current?.setAttribute("d", horizontal);
+      verticalRef.current?.setAttribute("d", vertical);
+      shadowRef.current?.setAttribute("d", vertical);
+      glowRef.current?.setAttribute("d", vertical);
+      glowRef.current?.setAttribute("opacity", String(glowOpacity));
+      echoRef.current?.setAttribute("d", echo);
     };
-    const draw = (now: number) => {
-      frame = 0;
-      const animate = running && !reduced.matches;
-      if (animate && last && now - last < 1000 / 30) {
-        frame = requestAnimationFrame(draw);
-        return;
-      }
-      const dt = last ? Math.min((now - last) / 1000, 0.1) : 0;
-      last = now;
-      if (animate) elapsedRef.current += dt;
-      const t = elapsedRef.current;
-      const progress = getStageProgress(usePlayProgress.getState().currentTime, usePlayList.getState().duration ?? 0);
-      if (analyser && animate) analyser.getByteFrequencyData(bins);
-      const raw = animate ? getBassEnergy(bins) : 0;
-      energy += (raw - energy) * 0.18;
-      average += (raw - average) * 0.035;
-      if (raw > 0.18 && raw > average * 1.22 && t - lastBeat > 0.7) {
-        pulse = 1;
-        lastBeat = t;
-      }
-      pulse *= 0.9;
-      const hue = 35 + 170 * Math.sin(progress * Math.PI);
-      root?.style.setProperty("--stage-energy", energy.toFixed(3));
-      root?.style.setProperty("--stage-hue", `${hue.toFixed(1)}deg`);
-      ctx.clearRect(0, 0, width, height);
-      const x = width * 0.24;
-      const y = height * 0.49;
-      const radius = Math.min(width * 0.25, height * 0.42);
 
-      // Sweeping spotlights stay on the artwork side, away from the lyric baseline.
-      ctx.globalCompositeOperation = "screen";
-      for (let i = 0; i < 3; i++) {
-        ctx.save();
-        ctx.translate(x, height * 1.15);
-        ctx.rotate(Math.sin(t * 0.17 + i * 2) * 0.32 + (i - 1) * 0.42);
-        const light = ctx.createLinearGradient(0, 0, 0, -height * 1.5);
-        light.addColorStop(0, `hsla(${hue + i * 25},80%,70%,0)`);
-        light.addColorStop(0.6, `hsla(${hue + i * 25},80%,70%,${0.035 + energy * 0.08})`);
-        light.addColorStop(1, "transparent");
-        ctx.fillStyle = light;
-        ctx.beginPath();
-        ctx.moveTo(-10, 0);
-        ctx.lineTo(-width * 0.13, -height * 1.5);
-        ctx.lineTo(width * 0.13, -height * 1.5);
-        ctx.lineTo(10, 0);
-        ctx.fill();
-        ctx.restore();
-      }
-      // Perspective dust: density and travel increase gradually through the track.
-      for (let i = 0; i < 64; i++) {
-        const z = (((i * 0.618 + t * (0.035 + progress * 0.035)) % 1) + 1) % 1;
-        const angle = i * 2.399 + t * 0.018;
-        const distance = radius * (0.4 + z * 1.8);
-        const px = x + Math.cos(angle) * distance;
-        const py = y + Math.sin(angle) * distance * 0.75;
-        const alpha = Math.sin(z * Math.PI) * 0.5;
-        ctx.fillStyle = `hsla(${hue + (i % 30)},75%,80%,${alpha})`;
-        ctx.beginPath();
-        ctx.arc(px, py, 0.6 + z * 1.5, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      // Segmented halo combines real spectrum energy with a progress-driven orbit.
-      for (let i = 0; i < 90; i++) {
-        const angle = (i / 90) * Math.PI * 2 + t * 0.055;
-        const sample = bins.length && animate ? bins[1 + (i % Math.min(90, bins.length - 1))] / 255 : 0;
-        const r = radius * (0.85 + pulse * 0.035);
-        ctx.strokeStyle = `hsla(${hue},85%,78%,${0.18 + sample * 0.45})`;
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.moveTo(x + Math.cos(angle) * r, y + Math.sin(angle) * r);
-        ctx.lineTo(x + Math.cos(angle) * (r + 4 + sample * 35), y + Math.sin(angle) * (r + 4 + sample * 35));
-        ctx.stroke();
-      }
-      ctx.globalCompositeOperation = "source-over";
-      if (animate) frame = requestAnimationFrame(draw);
-    };
     const restart = () => {
       cancelAnimationFrame(frame);
-      last = 0;
-      if (running && !reduced.matches && isElectron && !analyser) {
-        analyser = getAnalyser();
-        if (analyser) bins = new Uint8Array(analyser.frequencyBinCount);
-        resumeAudioGraph();
+      if (reducedMotion.matches) {
+        signal.reset();
+        draw();
+        return;
       }
-      frame = requestAnimationFrame(draw);
+      if (!running) return;
+      const analyser = getAnalyser();
+      if (!analyser) return;
+      resumeAudioGraph();
+
+      const frequencies = new Float32Array(analyser.frequencyBinCount);
+      const waveform = new Float32Array(analyser.fftSize);
+      const maxBin = Math.min(
+        frequencies.length - 2,
+        Math.round((11_000 * waveform.length) / analyser.context.sampleRate),
+      );
+      let previousMs: number | undefined;
+      let resumedFor = 0;
+
+      const tick = () => {
+        frame = requestAnimationFrame(tick);
+        if (audio.paused || audio.seeking) {
+          previousMs = undefined;
+          resumedFor = 0;
+          return;
+        }
+        const ms = readPlaybackMs();
+        const delta = previousMs === undefined ? 0 : (ms - previousMs) / 1000;
+        previousMs = ms;
+        // 续播或跳转后的第一帧只对齐播放时钟，避免轮廓突然跳到另一个形状。
+        if (delta <= 0 || delta > 0.2) {
+          if (delta < 0 || delta > 0.2) resumedFor = 0;
+          return;
+        }
+        if (audio.muted || audio.volume === 0) {
+          frequencies.fill(-Infinity);
+          waveform.fill(0);
+        } else {
+          analyser.getFloatFrequencyData(frequencies);
+          analyser.getFloatTimeDomainData(waveform);
+        }
+        resumedFor += delta;
+        signal.update(frequencies, waveform, maxBin, delta, resumedFor);
+        draw();
+      };
+      frame = requestAnimationFrame(tick);
     };
-    const observer = new ResizeObserver(() => {
-      resize();
-      restart();
-    });
-    observer.observe(canvas);
-    reduced.addEventListener("change", restart);
-    resize();
+
+    reducedMotion.addEventListener("change", restart);
     restart();
     return () => {
       cancelAnimationFrame(frame);
-      observer.disconnect();
-      reduced.removeEventListener("change", restart);
-      root?.style.removeProperty("--stage-energy");
-      root?.style.removeProperty("--stage-hue");
+      reducedMotion.removeEventListener("change", restart);
     };
-  }, [running]);
+  }, [running, signal]);
 
-  return <canvas ref={canvasRef} className="fancy-player-cinema" aria-hidden />;
+  return (
+    <>
+      <svg
+        className="fancy-player-spectrum-horizontal"
+        viewBox="0 0 600 52"
+        preserveAspectRatio="none"
+        aria-hidden="true"
+      >
+        <defs>
+          <linearGradient id={inkId} gradientUnits="userSpaceOnUse" x1="0" x2="600" y1="0" y2="0">
+            <stop stopColor={ink} stopOpacity={0} />
+            <stop offset="8%" stopColor={highlight} />
+            <stop offset="60%" stopColor={ink} />
+            <stop offset="92%" stopColor={softInk} />
+            <stop offset="100%" stopColor={softInk} stopOpacity={0} />
+          </linearGradient>
+          <linearGradient id={washId} gradientUnits="userSpaceOnUse" x1="0" y1="7" x2="0" y2="41">
+            <stop stopColor={softInk} stopOpacity={0.66} />
+            <stop offset="65%" stopColor={softInk} stopOpacity={0.32} />
+            <stop offset="100%" stopColor={softInk} stopOpacity={0} />
+          </linearGradient>
+        </defs>
+        <path ref={fillRef} d={horizontalRest} fill={`url(#${washId})`} />
+        <path
+          ref={horizontalRef}
+          className="fancy-player-spectrum-contour"
+          d={horizontalRest}
+          fill="none"
+          stroke={`url(#${inkId})`}
+          strokeWidth={2.8}
+          strokeLinecap="round"
+          vectorEffect="non-scaling-stroke"
+        />
+      </svg>
+      <svg className="fancy-player-spectrum-vertical" viewBox="0 0 40 210" fill="none" aria-hidden="true">
+        <g strokeLinecap="round" strokeLinejoin="round">
+          <path
+            ref={shadowRef}
+            d={verticalRest}
+            stroke="var(--fancy-surface, #32151e)"
+            strokeWidth={7.6}
+            opacity={0.78}
+            vectorEffect="non-scaling-stroke"
+          />
+          <path
+            ref={glowRef}
+            className="fancy-player-spectrum-glow"
+            d={verticalRest}
+            stroke={ink}
+            strokeWidth={8}
+            opacity={0.34}
+            vectorEffect="non-scaling-stroke"
+          />
+          <path
+            ref={echoRef}
+            d={verticalRest}
+            stroke={ink}
+            strokeWidth={1.7}
+            opacity={0.85}
+            strokeDasharray=".7 9.3"
+            vectorEffect="non-scaling-stroke"
+          />
+          <path
+            ref={verticalRef}
+            className="fancy-player-spectrum-line"
+            d={verticalRest}
+            stroke={highlight}
+            strokeWidth={3.8}
+            vectorEffect="non-scaling-stroke"
+          />
+        </g>
+      </svg>
+    </>
+  );
 }

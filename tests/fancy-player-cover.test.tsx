@@ -44,10 +44,13 @@ vi.mock("@/store/modal", () => ({
 }));
 vi.mock("@/store/local-fav-items", () => ({ useLocalFavItemsStore: {} }));
 vi.mock("@/components/fancy-full-screen-player/cinematic-stage", () => ({ default: () => null }));
+vi.mock("@/components/fancy-full-screen-player/artwork-palette", async importOriginal => {
+  const palette = await importOriginal<typeof import("@/components/fancy-full-screen-player/artwork-palette")>();
+  return { ...palette, readArtworkPalette: async () => palette.defaultArtworkPalette };
+});
 vi.mock("@/components/full-screen-player/settings-panel", () => ({ default: () => null }));
 vi.mock("@/components/lyrics", () => ({ default: () => null }));
 vi.mock("@/components/music-play-control", () => ({ default: () => null }));
-vi.mock("@/components/music-play-progress", () => ({ default: () => null }));
 vi.mock("@/components/window-action", () => ({ default: () => null }));
 
 import FancyFullScreenPlayer from "@/components/fancy-full-screen-player";
@@ -110,11 +113,7 @@ function expectArtwork(src: string) {
     image => image.parentElement?.style.opacity === "1",
   );
   expect(cover).toHaveAttribute("src", src);
-  const ratio = String(src === firstUrl ? 640 / 360 : 360 / 640);
-  expect(cover?.parentElement?.style.getPropertyValue("--cover-ratio")).toBe(ratio);
-  expect(coverButton().closest<HTMLElement>(".fancy-player-artwork")?.style.getPropertyValue("--cover-ratio")).toBe(
-    ratio,
-  );
+  expect(cover?.style.objectPosition).toBe(src === firstUrl ? "center" : "50% 40%");
   expect(background?.style.backgroundImage).toContain(src);
 }
 
@@ -136,7 +135,7 @@ it("selects an imported image from the cover and switches both layers after the 
   await finishImage();
   expectArtwork(chosenUrl);
   const previousCover = Array.from(coverButton().querySelectorAll("img")).find(image => image.src === firstUrl);
-  expect(previousCover?.parentElement?.style.getPropertyValue("--cover-ratio")).toBe(String(640 / 360));
+  expect(previousCover?.style.objectPosition).toBe("center");
   await openPicker();
   expect(option("海边 #1.png")).toHaveAttribute("aria-pressed", "true");
   await act(async () =>
@@ -194,4 +193,47 @@ it("keeps preparing the next cover while the player is closed", async () => {
   await renderPlayer();
   expectArtwork(chosenUrl);
   expect(requests).toHaveLength(2);
+});
+
+it("uses a neutral frame when the album is empty even if the track has a cover", async () => {
+  useFancyPlayerImages.setState({ images: [] });
+  const initialList = usePlayList.getState().list;
+  usePlayList.setState({ list: initialList.map(item => ({ ...item, cover: first })) });
+  try {
+    await renderPlayer();
+    expect(requests).toHaveLength(0);
+    expect(coverButton().querySelector(".fancy-player-cover-placeholder")).not.toBeNull();
+    expect(document.querySelector(".fancy-player-background")).toBeNull();
+  } finally {
+    await act(async () => usePlayList.setState({ list: initialList }));
+  }
+});
+
+it("tries the next album image after a missing original", async () => {
+  const initialList = usePlayList.getState().list;
+  usePlayList.setState({ list: initialList.map(item => ({ ...item, cover: "https://example.invalid/cover.png" })) });
+  try {
+    await renderPlayer();
+    await finishImage(requests.at(-1), "error");
+    expect(requests.map(image => image.src)).toEqual([firstUrl, chosenUrl]);
+    await finishImage();
+    expectArtwork(chosenUrl);
+  } finally {
+    await act(async () => usePlayList.setState({ list: initialList }));
+  }
+});
+
+it("shows the selected track duration while the audio element is switching tracks", async () => {
+  const initial = usePlayList.getState();
+  usePlayList.setState({
+    duration: 225,
+    list: initial.list.map(item => (item.id === "two" ? { ...item, duration: 8 } : item)),
+    playId: "two",
+  });
+  try {
+    await renderPlayer();
+    expect(document.querySelector(".fancy-player-time-total")).toHaveTextContent("00:08");
+  } finally {
+    await act(async () => usePlayList.setState({ list: initial.list, duration: initial.duration }));
+  }
 });

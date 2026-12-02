@@ -1,8 +1,7 @@
-import { useState } from "react";
+import { type CSSProperties, useState } from "react";
 
 import { Button, Modal, ModalBody, ModalContent, ModalHeader, addToast } from "@heroui/react";
 import { RiAddLine, RiCheckLine, RiImageLine } from "@remixicon/react";
-import clsx from "classnames";
 
 import { fancyPlayerImageSrc } from "@/common/utils/fancy-player-image";
 import platform from "@/platform";
@@ -10,12 +9,13 @@ import { useFancyPlayerImages } from "@/store/fancy-player-images";
 
 interface Props {
   current: string;
+  themeStyle: CSSProperties;
   isOpen: boolean;
   onClose: () => void;
   onSelect: (path: string) => void;
 }
 
-export default function CoverPicker({ current, isOpen, onClose, onSelect }: Props) {
+export default function CoverPicker({ current, themeStyle, isOpen, onClose, onSelect }: Props) {
   const images = useFancyPlayerImages(s => s.images);
   const thumbs = useFancyPlayerImages(s => s.thumbs);
   const [isAdding, setIsAdding] = useState(false);
@@ -34,7 +34,7 @@ export default function CoverPicker({ current, isOpen, onClose, onSelect }: Prop
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} scrollBehavior="inside" placement="center" size="2xl">
-      <ModalContent className="dark border border-white/10 bg-zinc-900 text-white">
+      <ModalContent className="fancy-player-cover-picker dark" style={themeStyle}>
         <ModalHeader>更换封面</ModalHeader>
         <ModalBody className="pb-5">
           {images.length ? (
@@ -50,10 +50,7 @@ export default function CoverPicker({ current, isOpen, onClose, onSelect }: Prop
                     type="button"
                     aria-pressed={selected}
                     onClick={() => onSelect(path)}
-                    className={clsx(
-                      "min-w-0 cursor-pointer rounded-xl border bg-white/5 p-1.5 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-100",
-                      selected ? "border-amber-200/80" : "border-transparent hover:border-white/30",
-                    )}
+                    className="fancy-player-cover-choice min-w-0 cursor-pointer rounded-xl border p-1.5 text-left"
                   >
                     <span className="relative block aspect-square overflow-hidden rounded-lg bg-black/20">
                       <img
@@ -70,18 +67,18 @@ export default function CoverPicker({ current, isOpen, onClose, onSelect }: Prop
                         draggable={false}
                       />
                       {selected && (
-                        <span className="absolute right-1.5 bottom-1.5 rounded-full bg-amber-100 p-0.5 text-zinc-900">
+                        <span className="fancy-player-cover-check absolute right-1.5 bottom-1.5 rounded-full p-0.5">
                           <RiCheckLine size={16} aria-hidden />
                         </span>
                       )}
                     </span>
-                    <span className="block truncate px-0.5 pt-1.5 pb-0.5 text-xs text-zinc-300">{name}</span>
+                    <span className="block truncate px-0.5 pt-1.5 pb-0.5 text-xs">{name}</span>
                   </button>
                 );
               })}
             </div>
           ) : (
-            <div className="flex flex-col items-center gap-3 py-8 text-sm text-zinc-400">
+            <div className="flex flex-col items-center gap-3 py-8 text-sm">
               <RiImageLine size={28} aria-hidden />
               <p>图片册还是空的</p>
               <Button

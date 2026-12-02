@@ -1,11 +1,19 @@
 import React from "react";
 
-import { RiPauseCircleFill, RiPlayCircleFill, RiSkipBackFill, RiSkipForwardFill } from "@remixicon/react";
+import {
+  RiPauseCircleFill,
+  RiPauseFill,
+  RiPlayCircleFill,
+  RiPlayFill,
+  RiSkipBackFill,
+  RiSkipForwardFill,
+} from "@remixicon/react";
+import clsx from "classnames";
 
 import IconButton from "@/components/icon-button";
 import { usePlayList } from "@/store/play-list";
 
-const MusicPlayControl = () => {
+const MusicPlayControl = ({ appearance = "default" }: { appearance?: "default" | "fancy" }) => {
   const prev = usePlayList(state => state.prev);
   const next = usePlayList(state => state.next);
   const list = usePlayList(state => state.list);
@@ -14,9 +22,12 @@ const MusicPlayControl = () => {
 
   const isEmptyPlayList = list.length === 0;
   const isSingle = list.length === 1;
+  const fancy = appearance === "fancy";
+  const PlayIcon = fancy ? RiPlayFill : RiPlayCircleFill;
+  const PauseIcon = fancy ? RiPauseFill : RiPauseCircleFill;
 
   return (
-    <div className="flex items-center justify-center space-x-6">
+    <div className={clsx("flex items-center justify-center", fancy ? "fancy-player-controls" : "space-x-6")}>
       <IconButton radius="md" onPress={prev} isDisabled={isEmptyPlayList || isSingle} aria-label="上一首">
         <RiSkipBackFill size={22} />
       </IconButton>
@@ -24,10 +35,10 @@ const MusicPlayControl = () => {
         isDisabled={isEmptyPlayList}
         radius="full"
         onPress={togglePlay}
-        className="size-12 min-w-12"
+        className={fancy ? "fancy-player-control-play" : "size-12 min-w-12"}
         aria-label={isPlaying ? "暂停" : "播放"}
       >
-        {isPlaying ? <RiPauseCircleFill size={48} /> : <RiPlayCircleFill size={48} />}
+        {isPlaying ? <PauseIcon size={fancy ? 28 : 48} /> : <PlayIcon size={fancy ? 28 : 48} />}
       </IconButton>
       <IconButton radius="md" onPress={next} isDisabled={isEmptyPlayList || isSingle} aria-label="下一首">
         <RiSkipForwardFill size={22} />

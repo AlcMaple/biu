@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 
 import { Switch } from "@heroui/react";
@@ -11,8 +11,20 @@ import { isWeb } from "@/platform";
 import { useFullScreenPlayerSettings } from "@/store/full-screen-player-settings";
 import { usePlayList } from "@/store/play-list";
 
-const FullScreenPlayerSettingsPanel = ({ isUiVisible = true }: { isUiVisible?: boolean }) => {
+const FullScreenPlayerSettingsPanel = ({
+  isUiVisible = true,
+  fancy = false,
+  fancyColors,
+}: {
+  isUiVisible?: boolean;
+  fancy?: boolean;
+  fancyColors?: { lyrics: string; spectrum: string };
+}) => {
   const isMobileLayout = useIsMobileLayout();
+  const labels = useId();
+  const switchClasses = fancy
+    ? { wrapper: "fancy-player-switch-track", thumb: "fancy-player-switch-thumb" }
+    : undefined;
   const { playId, list } = usePlayList(
     useShallow(state => ({
       playId: state.playId,
@@ -24,6 +36,7 @@ const FullScreenPlayerSettingsPanel = ({ isUiVisible = true }: { isUiVisible?: b
   const {
     showLyrics,
     showSpectrum,
+    showFancySpectrum,
     showCover,
     showBlurredBackground,
     backgroundColor,
@@ -35,6 +48,7 @@ const FullScreenPlayerSettingsPanel = ({ isUiVisible = true }: { isUiVisible?: b
     useShallow(s => ({
       showLyrics: s.showLyrics,
       showSpectrum: s.showSpectrum,
+      showFancySpectrum: s.showFancySpectrum,
       showCover: s.showCover,
       showBlurredBackground: s.showBlurredBackground,
       backgroundColor: s.backgroundColor,
@@ -49,6 +63,7 @@ const FullScreenPlayerSettingsPanel = ({ isUiVisible = true }: { isUiVisible?: b
     defaultValues: {
       showLyrics,
       showSpectrum,
+      showFancySpectrum,
       showCover,
       showBlurredBackground,
       backgroundColor,
@@ -74,6 +89,7 @@ const FullScreenPlayerSettingsPanel = ({ isUiVisible = true }: { isUiVisible?: b
   useEffect(() => {
     setValue("showLyrics", showLyrics);
     setValue("showSpectrum", showSpectrum);
+    setValue("showFancySpectrum", showFancySpectrum);
     setValue("showCover", showCover);
     setValue("showBlurredBackground", showBlurredBackground);
     setValue("backgroundColor", backgroundColor);
@@ -84,6 +100,7 @@ const FullScreenPlayerSettingsPanel = ({ isUiVisible = true }: { isUiVisible?: b
     setValue,
     showLyrics,
     showSpectrum,
+    showFancySpectrum,
     showCover,
     showBlurredBackground,
     backgroundColor,
@@ -99,6 +116,7 @@ const FullScreenPlayerSettingsPanel = ({ isUiVisible = true }: { isUiVisible?: b
     update({
       showLyrics: values.showLyrics,
       showSpectrum: values.showSpectrum,
+      showFancySpectrum: values.showFancySpectrum,
       showCover: values.showCover,
       showBlurredBackground: values.showBlurredBackground,
       useFancyPlayer: values.useFancyPlayer,
@@ -107,6 +125,7 @@ const FullScreenPlayerSettingsPanel = ({ isUiVisible = true }: { isUiVisible?: b
   }, [
     values?.showLyrics,
     values?.showSpectrum,
+    values?.showFancySpectrum,
     values?.showCover,
     values?.showBlurredBackground,
     values?.useFancyPlayer,
@@ -134,23 +153,41 @@ const FullScreenPlayerSettingsPanel = ({ isUiVisible = true }: { isUiVisible?: b
       {!isWeb && (
         <div className="flex items-center justify-between">
           <div className="mr-6 space-y-0.5">
-            <div className="text-medium">精美全屏播放器</div>
+            <div id={`${labels}-fancy`} className="text-medium">
+              精美全屏播放器
+            </div>
             <div className="text-xs text-zinc-500">使用艺术风格的沉浸式界面</div>
           </div>
           <Controller
             control={control}
             name="useFancyPlayer"
-            render={({ field }) => <Switch isSelected={field.value} onValueChange={field.onChange} />}
+            render={({ field }) => (
+              <Switch
+                aria-labelledby={`${labels}-fancy`}
+                classNames={switchClasses}
+                isSelected={field.value}
+                onValueChange={field.onChange}
+              />
+            )}
           />
         </div>
       )}
 
       <div className="flex items-center justify-between">
-        <div className="text-medium mr-6">显示歌词</div>
+        <div id={`${labels}-lyrics`} className="text-medium mr-6">
+          显示歌词
+        </div>
         <Controller
           control={control}
           name="showLyrics"
-          render={({ field }) => <Switch isSelected={field.value} onValueChange={field.onChange} />}
+          render={({ field }) => (
+            <Switch
+              aria-labelledby={`${labels}-lyrics`}
+              classNames={switchClasses}
+              isSelected={field.value}
+              onValueChange={field.onChange}
+            />
+          )}
         />
       </div>
       {values?.showLyrics && (
@@ -161,7 +198,7 @@ const FullScreenPlayerSettingsPanel = ({ isUiVisible = true }: { isUiVisible?: b
             name="lyricsColor"
             render={({ field }) => {
               const v = field.value;
-              const pickerValue = isHex(v) ? v : "#ffffff";
+              const pickerValue = fancyColors?.lyrics ?? (isHex(v) ? v : "#ffffff");
               return (
                 <ColorPicker
                   value={pickerValue}
@@ -171,7 +208,7 @@ const FullScreenPlayerSettingsPanel = ({ isUiVisible = true }: { isUiVisible?: b
                 >
                   <div
                     className="border-default h-8 w-12 rounded-full border"
-                    style={{ backgroundColor: field.value || undefined }}
+                    style={{ backgroundColor: fancyColors ? pickerValue : field.value || undefined }}
                   />
                 </ColorPicker>
               );
@@ -181,14 +218,23 @@ const FullScreenPlayerSettingsPanel = ({ isUiVisible = true }: { isUiVisible?: b
       )}
 
       <div className="flex items-center justify-between">
-        <div className="text-medium mr-6">显示频谱图</div>
+        <div id={`${labels}-spectrum`} className="text-medium mr-6">
+          显示频谱图
+        </div>
         <Controller
           control={control}
-          name="showSpectrum"
-          render={({ field }) => <Switch isSelected={field.value} onValueChange={field.onChange} />}
+          name={fancy ? "showFancySpectrum" : "showSpectrum"}
+          render={({ field }) => (
+            <Switch
+              aria-labelledby={`${labels}-spectrum`}
+              classNames={switchClasses}
+              isSelected={field.value}
+              onValueChange={field.onChange}
+            />
+          )}
         />
       </div>
-      {values?.showSpectrum && (
+      {(fancy ? values?.showFancySpectrum : values?.showSpectrum) && (
         <div className="flex items-center justify-between">
           <div className="text-medium mr-6">频谱图颜色</div>
           <Controller
@@ -196,7 +242,7 @@ const FullScreenPlayerSettingsPanel = ({ isUiVisible = true }: { isUiVisible?: b
             name="spectrumColor"
             render={({ field }) => {
               const v = field.value;
-              const pickerValue = isHex(v) ? v : "#ffffff";
+              const pickerValue = isHex(v) ? v : (fancyColors?.spectrum ?? "#ffffff");
               return (
                 <ColorPicker
                   value={pickerValue}
@@ -206,7 +252,7 @@ const FullScreenPlayerSettingsPanel = ({ isUiVisible = true }: { isUiVisible?: b
                 >
                   <div
                     className="border-default h-8 w-12 rounded-full border"
-                    style={{ backgroundColor: isHex(v) ? v : undefined }}
+                    style={{ backgroundColor: isHex(v) || fancyColors ? pickerValue : undefined }}
                   />
                 </ColorPicker>
               );
@@ -216,22 +262,39 @@ const FullScreenPlayerSettingsPanel = ({ isUiVisible = true }: { isUiVisible?: b
       )}
 
       <div className="flex items-center justify-between">
-        <div className="text-medium mr-6">显示封面</div>
+        <div id={`${labels}-cover`} className="text-medium mr-6">
+          显示封面
+        </div>
         <Controller
           control={control}
           name="showCover"
           render={({ field }) => (
-            <Switch isSelected={field.value} onValueChange={field.onChange} isDisabled={isLocal} />
+            <Switch
+              aria-labelledby={`${labels}-cover`}
+              classNames={switchClasses}
+              isSelected={field.value}
+              onValueChange={field.onChange}
+              isDisabled={isLocal}
+            />
           )}
         />
       </div>
 
       <div className="flex items-center justify-between">
-        <div className="text-medium mr-6">显示虚化背景</div>
+        <div id={`${labels}-background`} className="text-medium mr-6">
+          {fancy ? "显示封面背景" : "显示虚化背景"}
+        </div>
         <Controller
           control={control}
           name="showBlurredBackground"
-          render={({ field }) => <Switch isSelected={field.value} onValueChange={field.onChange} />}
+          render={({ field }) => (
+            <Switch
+              aria-labelledby={`${labels}-background`}
+              classNames={switchClasses}
+              isSelected={field.value}
+              onValueChange={field.onChange}
+            />
+          )}
         />
       </div>
       {!values?.showBlurredBackground && (

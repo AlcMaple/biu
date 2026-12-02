@@ -1,4 +1,4 @@
-import { useCallback, use, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, useCallback, use, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import {
@@ -35,7 +35,7 @@ import AlignChip from "./align-chip";
 import { AlignChipSlotContext } from "./align-chip-slot";
 import DesktopLyricsButton from "./desktop-lyrics-button";
 import FontSizeControl from "./font-size-control";
-import { fancyLyricTransition, lyricTransition, useFollowLyric } from "./lyric-motion";
+import { lyricTransition, useFollowLyric } from "./lyric-motion";
 import OffsetControl from "./offset-control";
 import { subscribePlaybackClock, useActiveLyricIndex } from "./playback-clock";
 import TimedLyricText from "./timed-lyric-text";
@@ -43,6 +43,7 @@ import TimedLyricText from "./timed-lyric-text";
 type PlayItem = ReturnType<ReturnType<typeof usePlayList.getState>["getPlayItem"]>;
 
 const DEFAULT_FONT_SIZE = 20;
+const lyricCredit = /^(?:作[词詞曲]|[词詞]曲|[编編]曲|lyricist|composer|arranger)(?:\s*\/\s*作[词詞曲])?\s*[:：]\s*\S/i;
 
 // 给放大后的字保留横向空间，换行宽度始终取同一个值。
 const ACTIVE_SCALE = 1.08;
@@ -67,17 +68,20 @@ const Lyrics = ({
   color,
   centered,
   showControls,
-  stableTypography = false,
+  currentLineOnly = false,
+  controlsPortalContainer,
   onControlsOpenChange,
 }: {
   color?: string;
   centered?: boolean;
   showControls?: boolean;
-  stableTypography?: boolean;
+  currentLineOnly?: boolean;
+  controlsPortalContainer?: HTMLElement;
   // 字号 / 偏移 / 对齐的浮层渲染在播放器外层，鼠标移上去会被播放器当成离开而 3 秒后收起控件；打开时通知播放器别收
   onControlsOpenChange?: (open: boolean) => void;
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const controlsLabels = useId();
   const reduceMotion = useReducedMotion();
   const getViewport = useCallback(() => containerRef.current, []);
   const playId = usePlayList(s => s.playId);
@@ -96,6 +100,15 @@ const Lyrics = ({
 
   // Read lyrics state from shared store (owned by LyricsBroadcaster)
   const { lyrics, translatedLyrics, romanizedLyrics, offset } = useDisplayedLyrics();
+  const { lines, credits } = useMemo(() => {
+    if (!currentLineOnly) return { lines: lyrics, credits: [] };
+    const firstLine = lyrics.findIndex(line => !lyricCredit.test(line.text.trim()));
+    const creditCount = firstLine < 0 ? lyrics.length : firstLine;
+    return {
+      lines: lyrics.slice(creditCount),
+      credits: [...new Set(lyrics.slice(0, creditCount).map(line => line.text.trim()))],
+    };
+  }, [currentLineOnly, lyrics]);
   const showTranslation = useFullScreenPlayerSettings(s => s.showTranslation);
   const showRomanization = useFullScreenPlayerSettings(s => s.showRomanization);
   const isLoading = useLyricsState(s => s.isLoading);
@@ -148,10 +161,8 @@ const Lyrics = ({
     [romanizedLyrics, showRomanization],
   );
 
-  const activeIndex = useActiveLyricIndex(lyrics, offset);
-  useFollowLyric(getViewport, lyrics, activeIndex, reduceMotion, {
-    transition: stableTypography ? fancyLyricTransition : undefined,
-  });
+  const activeIndex = useActiveLyricIndex(lines, offset);
+  useFollowLyric(getViewport, lines, activeIndex, reduceMotion, { enabled: !currentLineOnly });
   const subscribeClock = useCallback(
     (onTick: (ms: number) => void) => subscribePlaybackClock(ms => onTick(ms + offset)),
     [offset],
@@ -308,130 +319,122 @@ const Lyrics = ({
     const translation = translationMap.get(line.time);
     const romanization = romanizationMap.get(line.time);
 
-    if (!stableTypography) {
-      return (
-        <motion.div
-          key={`${line.time}-${index}`}
-          aria-current={isActive ? "true" : undefined}
-          data-lyric-index={index}
-          data-lyric-state={state}
-          className={clsx("w-full py-3 text-white", centered ? "text-center" : "text-left")}
-          style={{ fontSize, color, overflowWrap: "anywhere" }}
-          initial={false}
-          animate={{ opacity: isActive ? 1 : state === "past" ? 0.55 : 0.65 }}
-          transition={reduceMotion ? { duration: 0 } : lyricTransition}
-        >
-          <motion.div
-            className={centered ? "mx-auto origin-center" : "origin-left"}
-            style={{ width: `${100 / ACTIVE_SCALE}%` }}
-            initial={false}
-            animate={{ scale: isActive && !reduceMotion ? ACTIVE_SCALE : 1 }}
-            transition={reduceMotion ? { duration: 0 } : lyricTransition}
-          >
-            {romanization && <div className="mb-1 text-sm whitespace-pre-wrap text-white/60">{romanization}</div>}
-            <div className="leading-snug font-semibold whitespace-pre-wrap [text-shadow:0_2px_12px_rgba(0,0,0,0.25)]">
-              <TimedLyricText line={line} nextTime={lyrics[index + 1]?.time} state={state} subscribe={subscribeClock} />
-            </div>
-            {translation && <div className="mt-1 text-sm whitespace-pre-wrap text-white/80">{translation}</div>}
-          </motion.div>
-        </motion.div>
-      );
-    }
-
     return (
-      <div
+      <motion.div
         key={`${line.time}-${index}`}
         aria-current={isActive ? "true" : undefined}
         data-lyric-index={index}
         data-lyric-state={state}
-        className={clsx("fancy-lyric-line w-full py-3", centered ? "text-center" : "text-left")}
-        style={{
-          fontSize,
-          overflowWrap: "anywhere",
-        }}
+        className={clsx("w-full py-3 text-white", centered ? "text-center" : "text-left")}
+        style={{ fontSize, color, overflowWrap: "anywhere" }}
+        initial={false}
+        animate={{ opacity: isActive ? 1 : state === "past" ? 0.55 : 0.65 }}
+        transition={reduceMotion ? { duration: 0 } : lyricTransition}
       >
-        <div>
-          {romanization ? (
-            <div
-              className="mb-1 text-sm break-words whitespace-pre-wrap text-white/60"
-              style={{ overflowWrap: "anywhere" }}
-            >
-              {romanization}
-            </div>
-          ) : null}
-          <div
-            className="leading-snug font-medium break-words whitespace-pre-wrap"
-            style={{ overflowWrap: "anywhere" }}
-          >
+        <motion.div
+          className={centered ? "mx-auto origin-center" : "origin-left"}
+          style={{ width: `${100 / ACTIVE_SCALE}%` }}
+          initial={false}
+          animate={{ scale: isActive && !reduceMotion ? ACTIVE_SCALE : 1 }}
+          transition={reduceMotion ? { duration: 0 } : lyricTransition}
+        >
+          {romanization && <div className="mb-1 text-sm whitespace-pre-wrap text-white/60">{romanization}</div>}
+          <div className="leading-snug font-semibold whitespace-pre-wrap [text-shadow:0_2px_12px_rgba(0,0,0,0.25)]">
             <TimedLyricText line={line} nextTime={lyrics[index + 1]?.time} state={state} subscribe={subscribeClock} />
           </div>
-          {translation ? (
-            <div
-              className="mt-1 text-sm break-words whitespace-pre-wrap text-white/80"
-              style={{ overflowWrap: "anywhere" }}
-            >
-              {translation}
-            </div>
-          ) : null}
-        </div>
-        {isActive && (
-          <motion.span
-            aria-hidden="true"
-            className="fancy-lyric-underline"
-            initial={reduceMotion ? false : { scaleX: 0 }}
-            animate={{ scaleX: 1 }}
-            transition={fancyLyricTransition}
-          />
-        )}
-      </div>
+          {translation && <div className="mt-1 text-sm whitespace-pre-wrap text-white/80">{translation}</div>}
+        </motion.div>
+      </motion.div>
     );
   };
 
+  const activeLine = currentLineOnly ? lines[activeIndex] : undefined;
+  const activeText =
+    activeLine &&
+    lines
+      .filter(line => line.time === activeLine.time)
+      .map(line => line.text)
+      .join("\n");
+  const translation = activeLine && translationMap.get(activeLine.time);
+  const romanization = activeLine && romanizationMap.get(activeLine.time);
+  const emptyLabel =
+    emptySelection === "instrumental"
+      ? "纯音乐"
+      : emptySelection === "missing"
+        ? "暂无歌词"
+        : screenStatus?.kind === "working"
+          ? "正在从视频画面识别歌词…"
+          : screenStatus?.kind === "failed"
+            ? screenStatus.message
+            : isLoading
+              ? "歌词加载中..."
+              : "暂无歌词";
+
   return (
     <>
-      <div className="group/lyrics relative flex h-full w-full items-center justify-center overflow-hidden">
-        <div
-          ref={containerRef}
-          className="no-scrollbar [container-type:size] relative h-full w-full max-w-4xl overflow-y-auto [overflow-anchor:none]"
-          style={{
-            WebkitMaskImage:
-              "linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.15) 6%, rgba(0,0,0,0.5) 12%, black 24%, black 76%, rgba(0,0,0,0.5) 88%, rgba(0,0,0,0.15) 94%, transparent 100%)",
-            maskImage:
-              "linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.15) 6%, rgba(0,0,0,0.5) 12%, black 24%, black 76%, rgba(0,0,0,0.5) 88%, rgba(0,0,0,0.15) 94%, transparent 100%)",
-          }}
-        >
-          {lyrics.length ? (
-            <div className={clsx("space-y-2", stableTypography && "pr-16")} style={{ paddingBlock: "50cqh" }}>
-              {lyrics.map((line, index) => renderLine(line, index))}
+      {credits.length > 0 && <p className="fancy-player-credit">{credits.join("　")}</p>}
+      <div
+        className={clsx(
+          "group/lyrics relative",
+          currentLineOnly
+            ? "fancy-player-lyric-block"
+            : "flex h-full w-full items-center justify-center overflow-hidden",
+        )}
+      >
+        {currentLineOnly ? (
+          activeLine ? (
+            <div
+              key={`${playId}-${activeLine.time}`}
+              className="fancy-player-current-lyric"
+              aria-current="true"
+              data-lyric-tracks={1 + Number(Boolean(translation)) + Number(Boolean(romanization))}
+              style={{ color, "--fancy-lyric-scale": fontSize / DEFAULT_FONT_SIZE } as CSSProperties}
+            >
+              {romanization && <p className="fancy-player-lyric-romanization">{romanization}</p>}
+              <p className="fancy-player-lyric-main">{activeText}</p>
+              {translation && <p className="fancy-player-lyric-translation">{translation}</p>}
             </div>
           ) : (
-            <div className="text-foreground/70 flex h-full items-center justify-center">
-              {emptySelection === "instrumental"
-                ? "纯音乐"
-                : emptySelection === "missing"
-                  ? "暂无歌词"
-                  : screenStatus?.kind === "working"
-                    ? "正在从视频画面识别歌词…"
-                    : screenStatus?.kind === "failed"
-                      ? screenStatus.message
-                      : isLoading
-                        ? "歌词加载中..."
-                        : "暂无歌词"}
-            </div>
-          )}
-        </div>
+            <p className="fancy-player-lyric-status">{emptyLabel}</p>
+          )
+        ) : (
+          <div
+            ref={containerRef}
+            className="no-scrollbar [container-type:size] relative h-full w-full max-w-4xl overflow-y-auto [overflow-anchor:none]"
+            style={{
+              WebkitMaskImage:
+                "linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.15) 6%, rgba(0,0,0,0.5) 12%, black 24%, black 76%, rgba(0,0,0,0.5) 88%, rgba(0,0,0,0.15) 94%, transparent 100%)",
+              maskImage:
+                "linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.15) 6%, rgba(0,0,0,0.5) 12%, black 24%, black 76%, rgba(0,0,0,0.5) 88%, rgba(0,0,0,0.15) 94%, transparent 100%)",
+            }}
+          >
+            {lines.length ? (
+              <div className="space-y-2" style={{ paddingBlock: "50cqh" }}>
+                {lines.map(renderLine)}
+              </div>
+            ) : (
+              <div className="text-foreground/70 flex h-full items-center justify-center">{emptyLabel}</div>
+            )}
+          </div>
+        )}
 
         {showControls && (
-          <div className="pointer-events-none absolute top-4 right-6 flex items-center gap-2 transition-opacity duration-200">
+          <div
+            className={clsx(
+              "absolute flex items-center gap-2 transition-opacity duration-200",
+              currentLineOnly ? "fancy-player-lyric-controls fancy-player-chrome" : "pointer-events-none top-4 right-6",
+            )}
+          >
             {isElectron && (
-              <div className="pointer-events-auto">
+              <div className={currentLineOnly ? undefined : "pointer-events-auto"}>
                 <DesktopLyricsButton />
               </div>
             )}
-            <div className="pointer-events-auto">
+            <div className={currentLineOnly ? undefined : "pointer-events-auto"}>
               {/* 全屏播放器是抽屉，会把焦点拉回自己身上；失焦即关的话浮层一打开就被关掉 */}
               <Popover
                 placement="bottom-end"
+                portalContainer={controlsPortalContainer}
                 showArrow={false}
                 shouldCloseOnBlur={false}
                 disableAnimation
@@ -453,7 +456,7 @@ const Lyrics = ({
                     歌词设置
                   </Button>
                 </PopoverTrigger>
-                <PopoverContent className="w-72 p-1">
+                <PopoverContent className={clsx("w-72 p-1", currentLineOnly && "fancy-player-popup")}>
                   <div className="flex w-full flex-col">
                     {aligningNote && (
                       <div className="bg-foreground/5 m-1 flex items-center gap-2 rounded-lg px-2.5 py-2 text-sm">
@@ -461,14 +464,18 @@ const Lyrics = ({
                         {aligningNote}
                       </div>
                     )}
-                    <FontSizeControl value={fontSize} onChange={handleFontSizeChange} />
+                    <FontSizeControl
+                      value={fontSize}
+                      valueLabel={currentLineOnly ? `${Math.round((fontSize / DEFAULT_FONT_SIZE) * 100)}%` : undefined}
+                      onChange={handleFontSizeChange}
+                    />
                     {!emptySelection && <OffsetControl value={offset} onChange={handleOffsetChange} />}
                     {translatedLyrics.length > 0 && (
                       <div className="flex items-center justify-between px-3 py-2 text-sm">
-                        <span>显示译文</span>
+                        <span id={`${controlsLabels}-translation`}>显示译文</span>
                         <Switch
                           size="sm"
-                          aria-label="显示译文"
+                          aria-labelledby={`${controlsLabels}-translation`}
                           isSelected={showTranslation}
                           onValueChange={v => useFullScreenPlayerSettings.getState().update({ showTranslation: v })}
                         />
@@ -476,10 +483,10 @@ const Lyrics = ({
                     )}
                     {romanizedLyrics.length > 0 && (
                       <div className="flex items-center justify-between px-3 py-2 text-sm">
-                        <span>显示罗马音</span>
+                        <span id={`${controlsLabels}-romanization`}>显示罗马音</span>
                         <Switch
                           size="sm"
-                          aria-label="显示罗马音"
+                          aria-labelledby={`${controlsLabels}-romanization`}
                           isSelected={showRomanization}
                           onValueChange={v => useFullScreenPlayerSettings.getState().update({ showRomanization: v })}
                         />

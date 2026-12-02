@@ -68,28 +68,37 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it("moves the sole lyric focus without changing font size or weight", async () => {
-  await act(async () => root.render(<Lyrics stableTypography color="#ffffff" />));
-  const lines = Array.from(host.querySelectorAll<HTMLElement>("[data-lyric-state]"));
-  const sizes = lines.map(line => line.style.fontSize);
-  const weights = lines.map(line => line.firstElementChild?.className);
-  expect(host.querySelectorAll('[aria-current="true"]')).toHaveLength(1);
-  expect(lines[0].dataset.lyricState).toBe("active");
-  const previousUnderline = lines[0].querySelector(".fancy-lyric-underline");
-  expect(previousUnderline).not.toBeNull();
-  const upcomingWords = lines[1].firstElementChild?.querySelector('[aria-hidden="true"]');
+it("switches complete lyric groups with their translations and keeps credits above the lyrics", async () => {
+  useLyricsState.getState().setLyrics(
+    [
+      { time: 0, text: "作词 / 作曲：测试" },
+      { time: 1000, text: "第一句歌词", words: [{ time: 1000, text: "第一句歌词" }] },
+      { time: 5000, text: "第二句上半行" },
+      { time: 5000, text: "第二句下半行" },
+      { time: 10000, text: "第三句歌词" },
+    ],
+    [
+      { time: 1000, text: "第一句译文" },
+      { time: 5000, text: "第二句译文" },
+    ],
+  );
+  await act(async () => root.render(<Lyrics currentLineOnly />));
+  const current = () => host.querySelector('[aria-current="true"]');
+  expect(host.querySelector(".fancy-player-credit")).toHaveTextContent("作词 / 作曲：测试");
+  expect(current()).toHaveTextContent("第一句歌词");
+  expect(current()).toHaveTextContent("第一句译文");
+  expect(host).not.toHaveTextContent("第二句译文");
+  expect(host.querySelector(".karaoke-fill")).toBeNull();
+
   await act(async () => usePlayProgress.setState({ currentTime: 6 }));
-  expect(lines[0].dataset.lyricState).toBe("past");
-  expect(lines[1].dataset.lyricState).toBe("active");
-  expect(lines[2].dataset.lyricState).toBe("upcoming");
-  expect(host.querySelectorAll('[aria-current="true"]')).toHaveLength(1);
-  expect(host.contains(previousUnderline)).toBe(false);
-  expect(lines[1].querySelector(".fancy-lyric-underline")).not.toBeNull();
-  expect(host.querySelectorAll(".fancy-lyric-underline")).toHaveLength(1);
-  expect(lines[1].firstElementChild?.querySelector('[aria-hidden="true"]')).toBe(upcomingWords);
-  expect(lines.map(line => line.style.fontSize)).toEqual(sizes);
-  expect(lines.map(line => line.firstElementChild?.className)).toEqual(weights);
-  expect((lines[1].firstElementChild as HTMLElement).style.color).toBe("");
+  expect(current()).toHaveTextContent("第二句上半行 第二句下半行");
+  expect(current()).toHaveTextContent("第二句译文");
+  expect((current() as HTMLElement).style.opacity).toBe("");
+  expect(host).not.toHaveTextContent("第一句歌词");
+  expect(host).not.toHaveTextContent("第三句歌词");
+
+  await act(async () => usePlayProgress.setState({ currentTime: 1.5 }));
+  expect(current()).toHaveTextContent("第一句歌词");
 });
 
 it("preserves ordinary player color and lyric layout while switching karaoke lines", async () => {
