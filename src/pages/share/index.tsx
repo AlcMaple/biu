@@ -83,7 +83,14 @@ const Share = () => {
         }
         const pages = res.data.pages;
         const page =
-          pages.find(item => String(item.cid) === wantedCid) ?? pages.find(item => item.page === pageIndex) ?? pages[0];
+          wantedCid || pageIndex
+            ? (pages.find(item => String(item.cid) === wantedCid) ??
+              pages.find(item => pageIndex !== undefined && item.page === pageIndex))
+            : pages[0];
+        if (!page) {
+          setState({ status: "error", message: "找不到链接指定的分集，请向分享的人确认链接" });
+          return;
+        }
         const cid = String(page.cid);
         setState({ status: "ready", data: res.data, cid });
         const key = `${bvid}:${cid}`;
@@ -147,7 +154,10 @@ const Share = () => {
         <span className="text-default-500 text-sm">{data.owner?.name}</span>
       </div>
       <div className="flex gap-3">
-        <Button color="primary" startContent={<RiPlayFill size={18} />} onPress={() => {
+        <Button
+          color="primary"
+          startContent={<RiPlayFill size={18} />}
+          onPress={() => {
             start(data, cid);
             useModalStore.getState().openFullScreenPlayer();
           }}
