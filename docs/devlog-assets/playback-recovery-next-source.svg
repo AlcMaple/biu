@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:lang="zh-CN" width="920" height="636" viewBox="0 0 920 636" role="img" aria-labelledby="title desc">
+  <title id="title">切歌共用取址，断流从原处续播</title>
+  <desc id="desc">Windows Chrome 经本地同源代理实测。下一首地址尚未返回时点击切歌，取址由两次减为一次。另有断流恢复和收到限流后暂停的两组独立测试。</desc>
+  <defs>
+    <style>
+      text { font-family: -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif; }
+      .heading { font-size: 19px; font-weight: 700; fill: #282529; }
+      .sub { font-size: 12.5px; fill: #756f73; }
+      .section { font-size: 14px; font-weight: 700; fill: #282529; }
+      .label { font-size: 12.5px; font-weight: 700; }
+      .body { font-size: 11px; }
+      .neutral { fill: #4a4450; }
+      .blue { fill: #36566d; }
+      .green { fill: #316247; }
+      .red { fill: #96434f; }
+      .yellow { fill: #7a6234; }
+      .muted { fill: #756f73; }
+      .strong { font-weight: 700; }
+    </style>
+  </defs>
+  <rect x="1" y="1" width="918" height="634" rx="14" fill="#fbfafb" stroke="#e2dcdf"/>
+  <text x="24" y="36" class="heading">切歌共用取址，断流从原处续播</text>
+  <text x="24" y="59" class="sub">Windows Chrome 经本地同源代理实测。下一首的地址还在等响应时点切歌，取址由 2 次降到 1 次。</text>
+  <path d="M24 77H896" stroke="#e2dcdf"/>
+
+  <text x="24" y="101" class="section">第一首快播完时点「下一首」</text>
+  <text x="38" y="152" class="label neutral">用户看到的</text>
+  <rect x="152" y="118" width="236" height="61" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+  <rect x="406" y="118" width="236" height="61" rx="10" fill="#fff8e8" stroke="#d9bd85"/>
+  <rect x="660" y="118" width="236" height="61" rx="10" fill="#edf7f1" stroke="#7fad91"/>
+  <path d="M392 149h10m-4-4 4 4-4 4M646 149h10m-4-4 4 4-4 4" fill="none" stroke="#8f8792" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="166" y="142" class="label blue">第一首还在播</text>
+  <text x="166" y="162" class="body blue">播放进度接近歌尾。</text>
+  <text x="420" y="142" class="label yellow">点「下一首」</text>
+  <text x="420" y="162" class="body yellow">切到第二首，等待起播。</text>
+  <text x="674" y="142" class="label green">第二首正常起播</text>
+  <text x="674" y="162" class="body green">播放进度开始推进。</text>
+
+  <rect x="24" y="194" width="872" height="52" rx="10" fill="#f4f2f5" stroke="#c3bcc6"/>
+  <rect x="406" y="200" width="236" height="40" rx="9" fill="#fdeef0" stroke="#d99aa5"/>
+  <path d="M138 205v30" stroke="#c3bcc6"/>
+  <text x="38" y="214" class="label neutral">修复前</text>
+  <text x="38" y="233" class="label red">取址 2 次</text>
+  <text x="166" y="214" class="label neutral">提前请求地址</text>
+  <text x="166" y="232" class="body neutral">第一笔取址等待响应。</text>
+  <text x="420" y="215" class="label red">点击后又发一笔</text>
+  <text x="420" y="231" class="body red">两笔都在取第二首地址。</text>
+  <text x="674" y="214" class="label neutral">各等各的响应</text>
+  <text x="674" y="232" class="body neutral">切歌收到地址后起播。</text>
+
+  <rect x="24" y="256" width="872" height="52" rx="10" fill="#edf7f1" stroke="#7fad91"/>
+  <rect x="406" y="262" width="236" height="40" rx="9" fill="#eef4f8" stroke="#91adc1"/>
+  <path d="M138 267v30" stroke="#7fad91"/>
+  <text x="38" y="276" class="label green">修复后</text>
+  <text x="38" y="295" class="label green">取址 1 次</text>
+  <text x="166" y="276" class="label green">提前请求地址</text>
+  <text x="166" y="294" class="body green">第一笔取址等待响应。</text>
+  <text x="420" y="277" class="label blue">继续等这一笔</text>
+  <text x="420" y="293" class="body blue">切歌接着等已经发出的请求。</text>
+  <text x="674" y="276" class="label green">共用同一个结果</text>
+  <text x="674" y="294" class="body green">收到地址后加载音频。</text>
+
+  <rect x="24" y="323" width="872" height="33" rx="9" fill="#eef4f8" stroke="#91adc1"/>
+  <text x="38" y="344" class="label blue">共用条件</text>
+  <text x="118" y="344" class="body blue">同一首歌、同一分集、同一登录会话。登录会话更换后，旧请求的结果作废。</text>
+  <path d="M24 373H896" stroke="#e2dcdf"/>
+
+  <text x="24" y="398" class="section">开播后断流，或开播前取址限流</text>
+  <rect x="24" y="414" width="425" height="180" rx="10" fill="#edf7f1" stroke="#7fad91"/>
+  <rect x="471" y="414" width="425" height="180" rx="10" fill="#fdeef0" stroke="#d99aa5"/>
+  <text x="38" y="438" class="label green">第二首已开播，随后断流</text>
+  <text x="485" y="438" class="label red">第二首取址收到 HTTP 429</text>
+  <text x="38" y="463" class="body strong green">用户看到的</text>
+  <text x="125" y="463" class="body green">「播放卡顿，正在重新获取播放源…」</text>
+  <text x="125" y="484" class="body green">同一首从 <tspan class="strong">2.619 秒</tspan>继续播放。</text>
+  <text x="485" y="463" class="body strong red">用户看到的</text>
+  <text x="572" y="463" class="body red">「被 B 站限流了，已暂停播放，</text>
+  <text x="572" y="480" class="body red">请过几分钟再点播放」</text>
+  <text x="572" y="501" class="body red">播放暂停，留在第二首。</text>
+  <path d="M38 520H435" stroke="#7fad91" opacity="0.55"/>
+  <path d="M485 520H882" stroke="#d99aa5" opacity="0.65"/>
+  <text x="38" y="544" class="body strong green">播放器在做的</text>
+  <text x="125" y="544" class="body green">先记住断点。旧地址可能失效，需要时重新取址。</text>
+  <text x="125" y="564" class="body green">本例另外取址 <tspan class="strong">1 次</tspan>，拿到新地址后回到断点。</text>
+  <text x="485" y="544" class="body strong red">播放器在做的</text>
+  <text x="572" y="544" class="body red">收到限流后，停止自动请求。</text>
+  <text x="572" y="564" class="body red">本曲取址 <tspan class="strong">1 次</tspan>。观察 4 秒，下一首取址 <tspan class="strong">0 次</tspan>。</text>
+
+  <text x="24" y="618" class="body muted">正常切歌只经过上半部分。断流和限流是两次独立的本地验证。</text>
+</svg>
