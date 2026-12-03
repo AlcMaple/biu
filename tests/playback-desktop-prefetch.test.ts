@@ -2,6 +2,8 @@ import { addToast } from "@heroui/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { getDashUrl } from "@/common/utils/audio";
+import { log } from "@/platform";
+import { getPlayerPagelist } from "@/service/player-pagelist";
 import { audio, usePlayList, type PlayData } from "@/store/play-list";
 import { useUser } from "@/store/user";
 
@@ -14,11 +16,14 @@ vi.mock("@/platform", async importOriginal => {
   return {
     ...actual,
     default: { ...actual.default, probePlaybackSource: probe },
+    log: { ...actual.log, error: vi.fn() },
     isElectron: true,
     isWeb: false,
   };
 });
 vi.mock("@heroui/react", () => ({ addToast: vi.fn() }));
+vi.mock("@/service/player-pagelist", () => ({ getPlayerPagelist: vi.fn() }));
+vi.mock("@/service/web-interface-view", () => ({ getWebInterfaceView: vi.fn(async () => ({ code: 0, data: {} })) }));
 vi.mock("@/store/play-ranking", () => ({ recordPlayCount: vi.fn() }));
 vi.mock("@/common/utils/audio", async importOriginal => {
   const { isUrlValid } = await importOriginal<typeof import("@/common/utils/audio")>();
@@ -69,6 +74,7 @@ beforeEach(async () => {
   vi.spyOn(Math, "random").mockReturnValue(0.25);
   probe.mockReset();
   vi.mocked(getDashUrl).mockReset();
+  vi.mocked(getPlayerPagelist).mockReset();
   useUser.getState().clear();
   usePlayList.getState().clear();
   usePlayList.setState({ desktopPlaybackHosts: {}, desktopPreparationSamples: [] });
@@ -218,6 +224,52 @@ it("手动切歌后，等待中的下一笔探测不会发出", async () => {
   expect(audio.src).toBe(primary);
 });
 
+it("歌尾暂停再继续时接着检查还没试过的候选地址", async () => {
+  probe.mockResolvedValueOnce(undefined).mockResolvedValueOnce(healthy);
+  await startQueue();
+  reachPrefetchWindow();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(probe).toHaveBeenCalledExactlyOnceWith(primary);
+
+  await usePlayList.getState().togglePlay();
+  expect(audio.paused).toBe(true);
+  await vi.advanceTimersByTimeAsync(defaultProbeGapMs);
+  reachPrefetchWindow();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(probe).toHaveBeenCalledExactlyOnceWith(primary);
+
+  await usePlayList.getState().togglePlay();
+  reachPrefetchWindow();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(probe.mock.calls.map(([url]) => url)).toEqual([primary, firstBackup]);
+  expect(getDashUrl).not.toHaveBeenCalled();
+
+  audio.onended?.(new Event("ended"));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(audio.src).toBe(firstBackup);
+  expect(audio.paused).toBe(false);
+});
+
+it("暂停期间返回的成功检查在继续播放时复用", async () => {
+  const checked = Promise.withResolvers<PlaybackSourceProbe | undefined>();
+  probe.mockResolvedValueOnce(undefined).mockReturnValueOnce(checked.promise);
+  await startQueue();
+  reachPrefetchWindow();
+  await vi.advanceTimersByTimeAsync(defaultProbeGapMs);
+  expect(probe.mock.calls.map(([url]) => url)).toEqual([primary, firstBackup]);
+
+  await usePlayList.getState().togglePlay();
+  checked.resolve(healthy);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(usePlayList.getState().list[1].audioUrl).toBe(primary);
+
+  await usePlayList.getState().togglePlay();
+  reachPrefetchWindow();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(usePlayList.getState().list[1].audioUrl).toBe(firstBackup);
+  expect(probe).toHaveBeenCalledTimes(2);
+});
+
 it("同一曲目只在实际起播后记住主机，下次取址优先用新签名的同一路线", async () => {
   const played = good + "&sign=old";
   await startQueue(track("b", { ...nextSource, audioUrl: played }));
@@ -305,6 +357,121 @@ it("同会话收到迟到的 429 时，让手动切换后的曲目播完再停",
   expect(usePlayList.getState().playId).toBe("b");
   expect(audio.paused).toBe(true);
   expect(probe).toHaveBeenCalledTimes(1);
+});
+
+it.each([412, 429, 503])("自动切歌取址期间收到迟到的 HTTP %i 时不加载媒体，手动播放后恢复", async httpStatus => {
+  const oldProbe = Promise.withResolvers<PlaybackSourceProbe | undefined>();
+  const nextUrl = Promise.withResolvers<Awaited<ReturnType<typeof getDashUrl>>>();
+  probe.mockReturnValueOnce(oldProbe.promise);
+  vi.mocked(getDashUrl).mockReturnValueOnce(nextUrl.promise).mockResolvedValueOnce(nextSource);
+  await startQueue();
+  reachPrefetchWindow();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(probe).toHaveBeenCalledExactlyOnceWith(primary);
+
+  usePlayList.setState(state => {
+    state.nextId = "c";
+    state.list[2].audioUrl = undefined;
+  });
+  audio.onended?.(new Event("ended"));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(usePlayList.getState().playId).toBe("c");
+  expect(getDashUrl).toHaveBeenCalledTimes(1);
+
+  oldProbe.resolve({ httpStatus, reachable: false });
+  await vi.advanceTimersByTimeAsync(0);
+  nextUrl.resolve(nextSource);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(audio.getAttribute("src")).toBeNull();
+  expect(audio.paused).toBe(true);
+  expect(usePlayList.getState().playId).toBe("c");
+  expect(addToast).toHaveBeenCalledOnce();
+
+  await usePlayList.getState().togglePlay();
+  expect(audio.src).toBe(primary);
+  expect(audio.paused).toBe(false);
+  expect(getDashUrl).toHaveBeenCalledTimes(2);
+});
+
+it("自动切歌正在查分集时收到 429，分集返回后不再取址", async () => {
+  const oldProbe = Promise.withResolvers<PlaybackSourceProbe | undefined>();
+  const pages = Promise.withResolvers<Awaited<ReturnType<typeof getPlayerPagelist>>>();
+  probe.mockReturnValueOnce(oldProbe.promise);
+  vi.mocked(getPlayerPagelist).mockReturnValueOnce(pages.promise);
+  await startQueue();
+  reachPrefetchWindow();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(probe).toHaveBeenCalledExactlyOnceWith(primary);
+
+  usePlayList.setState(state => {
+    state.nextId = "c";
+    state.list[2].cid = undefined;
+    state.list[2].audioUrl = undefined;
+  });
+  audio.onended?.(new Event("ended"));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(getPlayerPagelist).toHaveBeenCalledTimes(1);
+  oldProbe.resolve({ httpStatus: 429, reachable: false });
+  await vi.advanceTimersByTimeAsync(0);
+  pages.resolve({
+    code: 0,
+    ttl: 1,
+    message: "",
+    data: [
+      {
+        cid: 123,
+        page: 1,
+        from: "vupload",
+        part: "c",
+        duration: 123,
+        vid: "",
+        weblink: "",
+        dimension: { width: 0, height: 0, rotate: 0 },
+        first_frame: "",
+      },
+    ],
+  });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(getDashUrl).not.toHaveBeenCalled();
+  expect(audio.getAttribute("src")).toBeNull();
+  expect(addToast).toHaveBeenCalledOnce();
+});
+
+it("登录会话改变后，旧探测迟到的 429 不影响后续播放", async () => {
+  const oldProbe = Promise.withResolvers<PlaybackSourceProbe | undefined>();
+  probe.mockReturnValueOnce(oldProbe.promise);
+  await startQueue();
+  reachPrefetchWindow();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(probe).toHaveBeenCalledExactlyOnceWith(primary);
+
+  useUser.getState().clear();
+  oldProbe.resolve({ httpStatus: 429, reachable: false });
+  await vi.advanceTimersByTimeAsync(0);
+  audio.onended?.(new Event("ended"));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(usePlayList.getState().playId).toBe("b");
+  expect(audio.src).toBe(primary);
+  expect(addToast).not.toHaveBeenCalled();
+});
+
+it("只有视频播放地址时，切歌和手动重试的错误日志都不含签名地址", async () => {
+  const signedUrl = media("video") + "&sign=fixture-signature";
+  vi.mocked(getDashUrl).mockResolvedValue({
+    audioUrl: "",
+    audioUrlCandidates: [],
+    videoUrl: signedUrl,
+    isLossless: false,
+  });
+  await startQueue(track("b"));
+  await usePlayList.getState().next();
+  await vi.advanceTimersByTimeAsync(0);
+  await usePlayList.getState().togglePlay();
+
+  const entries = vi.mocked(log.error).mock.calls.filter(([message]) => message === "无法获取音频播放链接");
+  expect(entries).toHaveLength(2);
+  expect(entries[0]?.[1]).toMatchObject({ bvid: "BV_b", cid: "b", hasVideo: true, candidateCount: 0 });
+  expect(JSON.stringify(entries)).not.toContain("fixture-signature");
 });
 
 it("切歌时仍在等待的 40 秒取址也计入历史，倍速下按实际剩余时间提前", async () => {
