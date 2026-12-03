@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { attachMediaSourceAudio, MediaFetchError } from "@/common/utils/media-source";
+import { BILIBILI_MEDIA_TOKEN_MISS_HEADER } from "@shared/bilibili-web-proxy";
 
 vi.mock("@/platform", () => ({ log: { warn: vi.fn() } }));
 
 const data = Uint8Array.from({ length: 2 * 65536 + 97 }, (_, i) => (i * 11) % 251);
 const cut = 65536 + 17;
 const tag = '"audio-v1"';
+const requestedUrls: string[] = [];
 const ranges: string[] = [];
 const ifRanges: (string | null)[] = [];
 const signals: AbortSignal[] = [];
@@ -22,12 +24,14 @@ async function mount(
   opts: {
     firstHeaders?: Record<string, string>;
     repair?: (start: number, n: number) => Promise<Response> | Response;
+    nextMirror?: (failedUrl: string) => string | undefined;
   } = {},
 ) {
   const appended: Uint8Array[] = [];
   const progress = vi.fn();
   const eos = vi.fn();
   const failed = vi.fn();
+  const mirrorReady = vi.fn();
   let openSource!: () => void;
   let first!: ReadableStreamDefaultController<Uint8Array<ArrayBuffer>>;
   class MS extends EventTarget {
@@ -54,7 +58,8 @@ async function mount(
   vi.stubGlobal("ManagedMediaSource", MS);
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (_url: string, init: RequestInit) => {
+    vi.fn(async (url: string, init: RequestInit) => {
+      requestedUrls.push(url);
       const h = new Headers(init.headers);
       ranges.push(h.get("range") ?? "initial");
       ifRanges.push(h.get("if-range"));
@@ -78,18 +83,24 @@ async function mount(
   const audio = new Audio();
   await audio.play();
   audio.currentTime = 2;
-  const controller = attachMediaSourceAudio(audio, "/test-media", { onError: failed, onProgress: progress })!;
+  const controller = attachMediaSourceAudio(audio, "/test-media", {
+    onError: failed,
+    onProgress: progress,
+    nextMirror: opts.nextMirror,
+    onMirrorReady: mirrorReady,
+  })!;
   openSource();
   await vi.waitFor(() => expect(ranges).toHaveLength(1));
   first.enqueue(data.slice(0, 65536));
   first.enqueue(data.slice(65536, cut));
   await vi.waitFor(() => expect(progress).toHaveBeenLastCalledWith(cut));
-  return { first, appended, failed, eos, controller, audio };
+  return { first, appended, failed, eos, controller, audio, mirrorReady };
 }
 
 const flatten = (chunks: Uint8Array[]) => Buffer.concat(chunks);
 beforeEach(() => {
   ranges.length = ifRanges.length = signals.length = 0;
+  requestedUrls.length = 0;
   vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:original-mount");
   vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
 });
@@ -119,6 +130,47 @@ describe("iOS 分段播放保留原缓冲续取", () => {
     await vi.waitFor(() => expect(eos).toHaveBeenCalledOnce());
     expect(ranges).toEqual(["initial", `bytes=${cut - 32}-`]);
     expect(Buffer.compare(flatten(appended), data)).toBe(0);
+  });
+
+  test("主源断流，备用镜像从原偏移继续喂同一个解码器", async () => {
+    const nextMirror = vi.fn(() => "/mirror");
+    const { first, appended, eos, failed, audio, mirrorReady } = await mount({
+      nextMirror,
+      repair: start => partial(start, undefined, { ETag: '"mirror-local-tag"' }),
+    });
+    first.error(new TypeError("Load failed"));
+    await vi.waitFor(() => expect(eos).toHaveBeenCalledOnce());
+    expect(nextMirror).toHaveBeenCalledExactlyOnceWith("/test-media");
+    expect(requestedUrls).toEqual(["/test-media", "/mirror"]);
+    expect(ranges).toEqual(["initial", `bytes=${cut - 32}-`]);
+    expect(ifRanges[1]).toBeNull();
+    expect(Buffer.compare(flatten(appended), data)).toBe(0);
+    expect(audio.src).toBe("blob:original-mount");
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+    expect(mirrorReady).toHaveBeenCalledExactlyOnceWith("/mirror");
+    expect(failed).not.toHaveBeenCalled();
+  });
+
+  test.each(["文件总长不同", "接缝不同"])("镜像%s，不喂入它的字节", async reason => {
+    const { first, appended, failed, eos, mirrorReady } = await mount({
+      nextMirror: () => "/mirror",
+      repair: start => {
+        if (reason === "文件总长不同") {
+          return partial(start, undefined, {
+            "Content-Range": `bytes ${start}-${data.length - 1}/${data.length + 1}`,
+          });
+        }
+        const wrong = data.slice(start);
+        wrong[0] ^= 1;
+        return partial(start, wrong);
+      },
+    });
+    first.error(new TypeError("Load failed"));
+    await vi.waitFor(() => expect(failed).toHaveBeenCalledOnce());
+    expect(requestedUrls).toEqual(["/test-media", "/mirror"]);
+    expect(Buffer.compare(flatten(appended), data.slice(0, 65536))).toBe(0);
+    expect(eos).not.toHaveBeenCalled();
+    expect(mirrorReady).not.toHaveBeenCalled();
   });
 
   test.each(["200", "wrong offset", "changed total", "changed tag", "bad overlap", "encoded range"])(
@@ -250,12 +302,25 @@ describe("iOS 分段播放保留原缓冲续取", () => {
   });
 
   test.each([412, 429, 503])("续流返回 HTTP %i，原状态交给播放器，不再重试", async status => {
-    const { first, failed } = await mount({ repair: () => new Response(null, { status }) });
+    const nextMirror = vi.fn(() => "/mirror");
+    const { first, failed } = await mount({ nextMirror, repair: () => new Response(null, { status }) });
     first.error(new TypeError("Load failed"));
     await vi.waitFor(() => expect(failed).toHaveBeenCalledOnce());
     expect(failed.mock.calls[0][0]).toBeInstanceOf(MediaFetchError);
     expect(failed.mock.calls[0][0].status).toBe(status);
     expect(ranges).toHaveLength(2);
+    expect(nextMirror).toHaveBeenCalledTimes(1);
+  });
+
+  test("返回令牌失效的标记时，交给播放器处理而不再取分段", async () => {
+    const { first, failed } = await mount({
+      nextMirror: () => "/mirror",
+      repair: () => new Response(null, { status: 404, headers: { [BILIBILI_MEDIA_TOKEN_MISS_HEADER]: "1" } }),
+    });
+    first.error(new TypeError("Load failed"));
+    await vi.waitFor(() => expect(failed).toHaveBeenCalledOnce());
+    expect(failed.mock.calls[0][0]).toMatchObject({ status: 404, tokenMiss: true });
+    expect(requestedUrls).toEqual(["/test-media", "/mirror"]);
   });
 
   test("短暂延迟后自行送到时保持单连接", async () => {

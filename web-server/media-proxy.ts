@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 
 import type { ApiResponseTransformer } from "./api-proxy.js";
 
-import { BILIBILI_MEDIA_PROXY_PREFIX } from "../shared/bilibili-web-proxy.js";
+import { BILIBILI_MEDIA_PROXY_PREFIX, BILIBILI_MEDIA_TOKEN_MISS_HEADER } from "../shared/bilibili-web-proxy.js";
 import { resolveMediaRate } from "./media-pacer.js";
 import { isBilibiliMediaResponse, rewriteBilibiliMediaPayload } from "./media-response.js";
 import { MediaSessionStore } from "./media-session-store.js";
@@ -96,10 +96,11 @@ export function createBilibiliMediaProxyHandler(options: BilibiliMediaProxyHandl
 
       const token = matchBilibiliMediaProxyToken(request.url ?? "/");
       const mediaSessionId = options.mediaSessions.resolve(request);
-      if (!token || !mediaSessionId) throw new ProxyRequestError("Bilibili media token was not found", 404);
-
-      const record = options.mediaTokens.resolveRecord(token, mediaSessionId);
-      if (!record) throw new ProxyRequestError("Bilibili media token was not found", 404);
+      const record = token && mediaSessionId ? options.mediaTokens.resolveRecord(token, mediaSessionId) : undefined;
+      if (!record) {
+        response.setHeader(BILIBILI_MEDIA_TOKEN_MISS_HEADER, "1");
+        throw new ProxyRequestError("Bilibili media token was not found", 404);
+      }
 
       const input: UpstreamRequestInput = {
         body: Buffer.alloc(0),

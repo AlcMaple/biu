@@ -2,6 +2,8 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { readDashAudioSegmentBase } from "@/common/utils/dash-audio-index";
+import { fetchMediaPrefix, MediaFetchError } from "@/common/utils/media-byte-stream";
 import {
   attachMediaSourceAudio,
   findFragmentStart,
@@ -379,20 +381,28 @@ describe("从任意位置开始喂（跳转/中途恢复秒起）", () => {
     return concat(...parts);
   };
 
-  const mountWithRangeServer = (file: Uint8Array, startTime: number, duration: number) => {
+  const mountWithRangeServer = (
+    file: Uint8Array,
+    startTime: number,
+    duration: number,
+    segmentBase?: ReturnType<typeof readDashAudioSegmentBase>,
+  ) => {
     const ranges: string[] = [];
+    const validators: Array<string | undefined> = [];
     vi.stubGlobal(
       "fetch",
       vi.fn(async (_url: string, init?: RequestInit) => {
-        const header = (init?.headers as Record<string, string> | undefined)?.Range;
+        const headers = init?.headers as Record<string, string> | undefined;
+        const header = headers?.Range;
         ranges.push(header ?? "(no range)");
+        validators.push(headers?.["If-Range"]);
         if (!header) return new Response(file as unknown as BodyInit, { status: 200 });
         const [rawStart, rawEnd] = header.replace("bytes=", "").split("-");
         const start = Number(rawStart);
         const end = rawEnd === "" ? file.byteLength - 1 : Math.min(Number(rawEnd), file.byteLength - 1);
         return new Response(file.slice(start, end + 1), {
           status: 206,
-          headers: { "content-range": `bytes ${start}-${end}/${file.byteLength}` },
+          headers: { "content-range": `bytes ${start}-${end}/${file.byteLength}`, etag: '"audio-track"' },
         });
       }),
     );
@@ -425,10 +435,69 @@ describe("从任意位置开始喂（跳转/中途恢复秒起）", () => {
 
     const audio = new Audio();
     const onError = vi.fn();
-    attachMediaSourceAudio(audio, "https://x/media", { startTime, duration, onError });
+    const controller = attachMediaSourceAudio(audio, "https://x/media", { startTime, duration, segmentBase, onError });
     ms.open();
-    return { audio, onError, ranges, sb };
+    return { audio, onError, ranges, validators, sb, controller };
   };
+
+  it("按真实分段偏移取流，重复拖动同一地址时复用已验证索引", async () => {
+    const init = concat(makeBox("ftyp", 16), makeBox("moov", 40));
+    const gap = makeBox("free", 4);
+    const fragments = [300, 3800, 600].map(length => concat(makeBox("moof", 16), makeBox("mdat", length)));
+    const sidx = makeBox("sidx", 32 + fragments.length * 12);
+    const index = new DataView(sidx.buffer);
+    index.setUint8(8, 1);
+    index.setUint32(16, 48_000);
+    index.setBigUint64(20, 96_000n);
+    index.setBigUint64(28, BigInt(gap.byteLength));
+    index.setUint16(38, fragments.length);
+    for (const [i, fragment] of fragments.entries()) {
+      const at = 40 + i * 12;
+      index.setUint32(at, fragment.byteLength);
+      index.setUint32(at + 4, [96_000, 192_000, 96_000][i]);
+      index.setUint32(at + 8, 0x90000000);
+    }
+    const file = concat(init, sidx, gap, ...fragments);
+    const exactPrefixLength = init.byteLength + sidx.byteLength;
+    const segmentBase = readDashAudioSegmentBase({
+      initialization: `0-${init.byteLength - 1}`,
+      index_range: `${init.byteLength}-${exactPrefixLength - 1}`,
+    });
+    const firstOffset = exactPrefixLength + gap.byteLength;
+    const firstSeek = mountWithRangeServer(file, 6.5, 10, segmentBase);
+    await vi.waitFor(() => expect(firstSeek.audio.currentTime).toBe(6.5));
+    expect(firstSeek.ranges).toEqual([
+      `bytes=0-${exactPrefixLength - 1}`,
+      `bytes=${firstOffset + fragments[0].length}-`,
+    ]);
+    expect(firstSeek.validators).toEqual([undefined, '"audio-track"']);
+    expect(firstSeek.onError).not.toHaveBeenCalled();
+    firstSeek.controller?.abort();
+
+    const secondSeek = mountWithRangeServer(file, 8.5, 10, segmentBase);
+    await vi.waitFor(() => expect(secondSeek.audio.currentTime).toBe(8.5));
+    expect(secondSeek.ranges).toEqual([`bytes=${firstOffset + fragments[0].length + fragments[1].length}-`]);
+    expect(secondSeek.onError).not.toHaveBeenCalled();
+    secondSeek.controller?.abort();
+  });
+
+  it("索引无效时走原来的 Range 定位", async () => {
+    const file = buildFakeFmp4(400, 8 * 1024);
+    const segmentBase = readDashAudioSegmentBase({ initialization: "0-71", index_range: "72-115" });
+    const { onError, ranges, controller } = mountWithRangeServer(file, 120, 200, segmentBase);
+    await vi.waitFor(() => expect(ranges.length).toBe(4));
+    expect(ranges.slice(0, 2)).toEqual(["bytes=0-115", "bytes=0-131071"]);
+    expect(onError).not.toHaveBeenCalled();
+    controller?.abort();
+  });
+
+  it.each([412, 429, 503])("索引请求遇到 HTTP %i 时把状态交给停手逻辑", async status => {
+    const fetch = vi.fn(async () => new Response(null, { status }));
+    vi.stubGlobal("fetch", fetch);
+    const signal = new AbortController().signal;
+    await expect(fetchMediaPrefix("https://x/media", 120, signal)).rejects.toBeInstanceOf(MediaFetchError);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
 
   it("跳到中段时用 Range 从目标片段取流，而不是从头下载", async () => {
     // 3.3MB / 200s，确保扫描窗口远不到文件尾，真正走「定位 → 续流」的完整快路径

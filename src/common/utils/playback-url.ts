@@ -1,10 +1,13 @@
-import { isBilibiliMediaProxyUrl } from "@shared/bilibili-web-proxy";
+import { getBilibiliMediaProxyExpiry, isBilibiliMediaProxyUrl } from "@shared/bilibili-web-proxy";
 
 interface PersistedPlaybackUrls {
   audioUrl?: string;
   audioUrlCandidates?: string[];
   videoUrl?: string;
 }
+
+// 新挂载后还会读取媒体 Range，给弱网起播和续流留出签名有效期。
+const PLAYBACK_URL_EXPIRY_MARGIN_SECONDS = 300;
 
 export function normalizePlaybackUrl(url: string | undefined, base?: string) {
   if (!url) return "";
@@ -18,6 +21,21 @@ export function normalizePlaybackUrl(url: string | undefined, base?: string) {
 
 export function isSamePlaybackUrl(left: string | undefined, right: string | undefined, base?: string) {
   return Boolean(left && right) && normalizePlaybackUrl(left, base) === normalizePlaybackUrl(right, base);
+}
+
+export function getPlaybackUrlExpiry(url: string) {
+  if (isBilibiliMediaProxyUrl(url)) return getBilibiliMediaProxyExpiry(url);
+  try {
+    const expiry = Number(new URL(normalizePlaybackUrl(url)).searchParams.get("deadline"));
+    return Number.isSafeInteger(expiry) && expiry > 0 ? expiry : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function isPlaybackUrlExpiring(url: string) {
+  const expiry = getPlaybackUrlExpiry(url);
+  return expiry !== undefined && expiry * 1000 <= Date.now() + PLAYBACK_URL_EXPIRY_MARGIN_SECONDS * 1000;
 }
 
 /**

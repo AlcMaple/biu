@@ -3,6 +3,7 @@ import type { OnBeforeSendHeadersListenerDetails, OnHeadersReceivedListenerDetai
 import httpCookie from "cookie";
 import { session } from "electron";
 
+import { rememberMediaRequest, rememberMediaStatus } from "./media-status";
 import { UserAgent } from "./user-agent";
 
 export function installWebRequestInterceptors() {
@@ -28,6 +29,9 @@ export function installWebRequestInterceptors() {
     details: OnHeadersReceivedListenerDetails,
     callback: (response: { responseHeaders?: Record<string, string | string[]> }) => void,
   ) => {
+    if (details.statusCode < 300 || details.statusCode >= 400) {
+      rememberMediaStatus(details.id, { httpStatus: details.statusCode });
+    }
     const responseHeaders = details.responseHeaders || {};
     const setCookieKey = Object.keys(responseHeaders).find(k => k.toLowerCase() === "set-cookie");
 
@@ -51,6 +55,14 @@ export function installWebRequestInterceptors() {
     callback({ responseHeaders });
   };
 
-  session.defaultSession.webRequest.onBeforeSendHeaders({ urls }, onBeforeSendHeadersHandler);
-  session.defaultSession.webRequest.onHeadersReceived({ urls }, onHeadersReceivedHandler);
+  const { webRequest } = session.defaultSession;
+  webRequest.onBeforeRequest({ urls }, (details, callback) => {
+    rememberMediaRequest(details);
+    callback({});
+  });
+  webRequest.onBeforeSendHeaders({ urls }, onBeforeSendHeadersHandler);
+  webRequest.onHeadersReceived({ urls }, onHeadersReceivedHandler);
+  webRequest.onErrorOccurred({ urls }, details => {
+    if (details.error !== "net::ERR_ABORTED") rememberMediaStatus(details.id, { netError: details.error });
+  });
 }

@@ -83,6 +83,7 @@ export const channel = {
     onBeforeQuit: "app:on-before-quit",
     isDev: "app:is-dev",
     setProxySettings: "app:set-proxy-settings",
+    getPlaybackMediaStatus: "app:get-playback-media-status",
   },
   cookie: {
     get: "cookie:get",

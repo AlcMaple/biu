@@ -1,6 +1,14 @@
 import { log } from "@/platform";
 
-import { MediaFetchError, MediaHeaderMismatch, streamMediaBytes } from "./media-byte-stream";
+import { findDashAudioSeekRange, parseDashAudioIndex, type DashAudioSegmentBase } from "./dash-audio-index";
+import {
+  assertMediaResponseOk,
+  fetchMediaPrefix,
+  InvalidMediaRange,
+  MediaFetchError,
+  MediaHeaderMismatch,
+  streamMediaBytes,
+} from "./media-byte-stream";
 
 export { MediaFetchError };
 
@@ -102,7 +110,7 @@ export const shouldUseMediaSource = (url: string): boolean => {
 };
 
 /* ------------------------------------------------------------------ *
- * 分片 MP4 的最小盒子解析：用来支持「从任意位置开始喂」
+ * 分片 MP4 的估算定位：没有可用分段索引时的兜底
  *
  * MSE 只能顺序喂，本身没有 seek 能力。要让跳转/中途恢复也能秒起，必须自己算出
  * 目标时间对应的字节偏移，再用 HTTP Range 从那里拉流。fMP4 的结构是自描述的
@@ -158,6 +166,41 @@ export const findFragmentStart = (chunk: Uint8Array): number | undefined => {
   return undefined;
 };
 
+const dashIndexCache = new WeakMap<
+  DashAudioSegmentBase,
+  {
+    url: string;
+    initSegment: Uint8Array;
+    segments: NonNullable<ReturnType<typeof parseDashAudioIndex>>;
+    totalSize: number;
+    validator?: string;
+  }
+>();
+
+async function locateIndexedFragment(url: string, base: DashAudioSegmentBase, time: number, signal: AbortSignal) {
+  let index = dashIndexCache.get(base);
+  if (index?.url !== url) {
+    const prefix = await fetchMediaPrefix(url, base.indexEnd + 1, signal);
+    if (!prefix) return undefined;
+    const initSegment = prefix.bytes.subarray(0, base.initializationEnd + 1);
+    if (findInitSegmentEnd(initSegment) !== initSegment.byteLength) return undefined;
+    const segments = parseDashAudioIndex(prefix.bytes, base, prefix.total);
+    if (!segments) return undefined;
+    index = { url, initSegment, segments, totalSize: prefix.total, validator: prefix.validator };
+    // 能通过 If-Range 验证文件版本的索引，才可以跨挂载复用。
+    if (prefix.validator) dashIndexCache.set(base, index);
+  }
+  const range = findDashAudioSeekRange(index.segments, time);
+  if (!range) return undefined;
+  return {
+    initSegment: index.initSegment,
+    totalSize: index.totalSize,
+    validator: index.validator,
+    mediaStartByte: range.offset,
+    firstAppendBytes: range.endOffset - range.offset,
+  };
+}
+
 export interface MediaSourceController {
   /** 中止本次加载并释放资源（切歌/换源时调用） */
   abort(): void;
@@ -182,7 +225,11 @@ export function attachMediaSourceAudio(
     bandwidth?: number;
     /** 歌曲总时长（秒）。配合响应里的文件总大小换算偏移，比码率更准（首选） */
     duration?: number;
+    segmentBase?: DashAudioSegmentBase;
     onError?: (error: unknown) => void;
+    onSeekApplied?: () => void;
+    nextMirror?: (failedUrl: string) => string | undefined;
+    onMirrorReady?: (url: string) => void;
     /** 下载进度回调（累计已收字节数）。调用方用它把「还在下载」当作存活信号，避免看门狗误杀大文件 */
     onProgress?: (receivedBytes: number) => void;
   } = {},
@@ -322,7 +369,7 @@ export function attachMediaSourceAudio(
       signal: controller.signal,
     });
     // 服务端忽略 Range 直接回 200 时，拿到的字节和我们算的偏移对不上，必须放弃快路径
-    if (!response.ok) throw new MediaFetchError(response.status);
+    assertMediaResponseOk(response);
     if (response.status !== 206) {
       void response.body?.cancel();
       return undefined;
@@ -389,8 +436,8 @@ export function attachMediaSourceAudio(
       // 断流时提前派发 ended，连恢复断点的机会都没有。正常 EOS 仍以实际尾段为准。
       if (opts.duration && Number.isFinite(opts.duration) && opts.duration > 0) mediaSource.duration = opts.duration;
 
-      // ---- 定位：需要从中间开始播时，先取 init 段并把目标时间换算成字节偏移 ----
       const startTime = Math.max(0, opts.startTime ?? 0);
+      let indexed: Awaited<ReturnType<typeof locateIndexedFragment>>;
       /**
        * 还没落实的跳转目标。数据喂到覆盖它之前，**绝不**去写 `audio.currentTime` ——
        * 播放头一旦跑到缓冲区之外，节流/驱逐/配额三套逻辑的前提就全塌了（线上无声事故的根因）。
@@ -404,32 +451,40 @@ export function attachMediaSourceAudio(
         if (pendingSeek >= bufferStart - 0.1 && pendingSeek <= bufEnd(sb)) {
           audio.currentTime = pendingSeek;
           log.warn("[mse] 跳转目标已缓冲到，落实 seek", { target: Math.round(pendingSeek) });
-          pendingSeek = 0;
         } else if (bufferStart > pendingSeek) {
+          if (indexed) throw new Error("音频分段索引与解码时间不一致");
           // 估算落点比目标还靠后：就近从数据实际开始的地方播，不要把播放头留在空区
           audio.currentTime = bufferStart;
           log.warn("[mse] 落点晚于跳转目标，就近起播", {
             target: Math.round(pendingSeek),
             actual: Math.round(bufferStart),
           });
-          pendingSeek = 0;
-        }
+        } else return;
+        pendingSeek = 0;
+        opts.onSeekApplied?.();
       };
 
       let mediaStartByte = 0;
       let leadingChunk: Uint8Array | undefined;
       let totalSize = 0;
+      let indexedFirstAppendBytes = 0;
       if (startTime > 0) {
-        const located = await locateFragmentStart(startTime);
+        if (opts.segmentBase)
+          indexed = await locateIndexedFragment(url, opts.segmentBase, startTime, controller.signal);
+        const estimated = indexed ? undefined : await locateFragmentStart(startTime);
+        if (aborted) return;
+        const located = indexed ?? estimated;
         if (located) {
           await appendChunk(sb, located.initSegment);
           mediaStartByte = located.mediaStartByte;
-          leadingChunk = located.leadingChunk;
+          leadingChunk = estimated?.leadingChunk;
           totalSize = located.totalSize ?? 0;
+          indexedFirstAppendBytes = indexed?.firstAppendBytes ?? 0;
           log.warn("[mse] 已定位到目标片段，Range 起播", {
             startTime: Math.round(startTime),
             mediaStartByte,
             initBytes: located.initSegment.byteLength,
+            indexed: Boolean(indexed),
           });
         } else {
           // 不是分片 MP4 / 服务端不支持 Range / 头部对不上：退回从头顺序喂，
@@ -530,15 +585,24 @@ export function attachMediaSourceAudio(
         for await (const value of streamMediaBytes(url, {
           start: streamFrom,
           total: totalSize || undefined,
+          validator: indexed?.validator,
           signal: controller.signal,
           bufferSeconds,
+          nextMirror: opts.nextMirror,
+          onMirrorReady: opts.onMirrorReady,
         })) {
           pending.push(value);
           pendingBytes += value.byteLength;
           received += value.byteLength;
           opts.onProgress?.(received);
+          const indexedStartReady = indexedFirstAppendBytes > 0 && received >= indexedFirstAppendBytes;
           // 快吃完时优先喂已有字节，别让一个还没凑满 64 KiB 的网络包挡住已经完整的音频帧。
-          if (pendingBytes >= APPEND_THRESHOLD || (firstAppendLogged && (bufferSeconds() ?? Infinity) < 4)) {
+          if (
+            indexedStartReady ||
+            pendingBytes >= APPEND_THRESHOLD ||
+            (firstAppendLogged && (bufferSeconds() ?? Infinity) < 4)
+          ) {
+            if (indexedStartReady) indexedFirstAppendBytes = 0;
             await flushPending();
             if (aborted) return;
           }
@@ -560,6 +624,9 @@ export function attachMediaSourceAudio(
     } catch (error) {
       // 只有本次挂载被主动撤销才是切歌；浏览器自身中断连接也可能抛 AbortError。
       if (aborted) return;
+      if (error instanceof InvalidMediaRange && opts.segmentBase && dashIndexCache.get(opts.segmentBase)?.url === url) {
+        dashIndexCache.delete(opts.segmentBase);
+      }
       log.warn("[mse] 音频 MSE 加载失败", {
         currentTime: audio.currentTime,
         paused: audio.paused,

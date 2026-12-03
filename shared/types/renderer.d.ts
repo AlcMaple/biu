@@ -3,6 +3,11 @@ import type { FancyVideoPreparation, FancyVideoRequest, FancyVideoResult } from 
 declare global {
   type AppPlatForm = "macos" | "windows" | "linux";
 
+  interface PlaybackMediaStatus {
+    httpStatus?: number;
+    netError?: string;
+  }
+
   type StoreName = keyof StoreDataMap;
   interface LocalMusicItem {
     id: string;
@@ -72,6 +77,7 @@ declare global {
     getPlatform: () => AppPlatForm;
     /** 更新网络代理设置 */
     setProxySettings: (proxySettings: ProxySettings) => Promise<void>;
+    getPlaybackMediaStatus: (url: string) => Promise<PlaybackMediaStatus | undefined>;
     /** 上报当前播放状态到主进程（用于任务栏按钮切换） */
     updatePlaybackState: (isPlaying: boolean) => void;
     /** 订阅主进程下发的快捷键命令 */

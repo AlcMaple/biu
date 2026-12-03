@@ -574,6 +574,11 @@ describe("预取与公开选曲动作的真实HTTP刻画", () => {
     expect(usePlayList.getState().list[1].audioUrl).toBeUndefined();
     expect(snapshot()).toMatchObject({ currentTrack: "A", isPlaying: true, audioPaused: false });
     expect(fixture!.bRequests()).toHaveLength(1);
+
+    usePlayList.getState().getAudio().onended?.(new Event("ended"));
+    await new Promise(resolve => setTimeout(resolve, 100));
+    expect(fixture!.bRequests()).toHaveLength(1);
+    expect(snapshot()).toMatchObject({ currentTrack: "A", isPlaying: false });
     emitResult("prefetch-http-500", phases);
   });
 });

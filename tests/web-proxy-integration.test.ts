@@ -6,7 +6,11 @@ import { once } from "node:events";
 import http, { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { BILIBILI_MEDIA_PROXY_PREFIX, BILIBILI_UPSTREAMS } from "@shared/bilibili-web-proxy";
+import {
+  BILIBILI_MEDIA_PROXY_PREFIX,
+  BILIBILI_MEDIA_TOKEN_MISS_HEADER,
+  BILIBILI_UPSTREAMS,
+} from "@shared/bilibili-web-proxy";
 
 import { createBilibiliProxyHandler } from "../web-server/proxy";
 
@@ -339,10 +343,12 @@ describe("Web Bilibili BFF integration", () => {
       headers: { Cookie: "__Host-biu_media_session=w" + "x".repeat(42) },
     });
     expect(wrongSession.status).toBe(404);
+    expect(wrongSession.headers.get(BILIBILI_MEDIA_TOKEN_MISS_HEADER)).toBe("1");
 
     const beforeRedirect = mappedTargets.length;
     const redirected = await fetch(`${proxyOrigin}${stream.backupUrl[0]}`, { headers: { Cookie: mediaCookie } });
     expect(redirected.status).toBe(502);
+    expect(redirected.headers.has(BILIBILI_MEDIA_TOKEN_MISS_HEADER)).toBe(false);
     expect(mappedTargets.slice(beforeRedirect)).toEqual([{ kind: "media", target: REDIRECT_TARGET }]);
   });
 

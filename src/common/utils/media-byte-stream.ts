@@ -1,12 +1,26 @@
 import { log } from "@/platform";
+import { BILIBILI_MEDIA_TOKEN_MISS_HEADER } from "@shared/bilibili-web-proxy";
 
-export class MediaFetchError extends Error {
-  constructor(readonly status: number) {
+export class MediaReadError extends Error {
+  url?: string;
+}
+
+export class MediaFetchError extends MediaReadError {
+  constructor(
+    readonly status: number,
+    readonly tokenMiss = false,
+  ) {
     super(`media fetch failed: ${status}`);
   }
 }
 
-class InvalidMediaRange extends Error {}
+export class InvalidMediaRange extends MediaReadError {}
+
+export function assertMediaResponseOk(response: Response) {
+  if (response.ok) return;
+  const { status, headers } = response;
+  throw new MediaFetchError(status, status === 404 && headers.get(BILIBILI_MEDIA_TOKEN_MISS_HEADER) === "1");
+}
 
 type Comparison = string | number;
 export class MediaHeaderMismatch extends InvalidMediaRange {
@@ -47,7 +61,7 @@ function checkResponse(
   rangeRequested: boolean,
   validator?: string,
 ) {
-  if (!response.ok) throw new MediaFetchError(response.status);
+  assertMediaResponseOk(response);
   if (!response.body) throw new InvalidMediaRange(`HTTP ${response.status}: missing response body`);
   const encoding = response.headers.get("content-encoding")?.toLowerCase();
   const identity = !encoding || encoding === "identity";
@@ -137,26 +151,70 @@ function checkResponse(
   };
 }
 
+export async function fetchMediaPrefix(url: string, length: number, signal: AbortSignal) {
+  let response: Response | undefined;
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  try {
+    response = await fetch(url, {
+      cache: "no-store",
+      credentials: "same-origin",
+      headers: { Range: `bytes=0-${length - 1}` },
+      signal,
+    });
+    if (response.status === 200 || response.status === 416) return undefined;
+    const checked = checkResponse(response, 0, undefined, true);
+    if (checked.endExclusive !== length || checked.total === undefined) return undefined;
+
+    const bytes = new Uint8Array(length);
+    reader = checked.body.getReader();
+    let offset = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return offset === length ? { bytes, total: checked.total, validator: checked.validator } : undefined;
+      if (offset + value.byteLength > length) return undefined;
+      bytes.set(value, offset);
+      offset += value.byteLength;
+    }
+  } catch (error) {
+    if (error instanceof InvalidMediaRange) return undefined;
+    if (signal.aborted || error instanceof MediaFetchError) throw error;
+    throw new MediaReadError("读取音频分段索引时连接中断", { cause: error });
+  } finally {
+    if (reader) {
+      void reader.cancel().catch(() => undefined);
+      reader.releaseLock();
+    } else {
+      void response?.body?.cancel().catch(() => undefined);
+    }
+  }
+}
+
 const MAX_REPAIRS = 2;
+const OVERLAP_BYTES = 32;
 
 export async function* streamMediaBytes(
   url: string,
   options: {
     start: number;
     total?: number;
+    validator?: string;
     signal: AbortSignal;
     bufferSeconds: () => number | undefined;
+    nextMirror?: (failedUrl: string) => string | undefined;
+    onMirrorReady?: (url: string) => void;
   },
 ): AsyncGenerator<Uint8Array> {
   const { signal, bufferSeconds } = options;
   let offset = options.start;
   let total = options.total;
-  let validator: string | undefined;
+  let validator = options.validator;
   let repairs = 0;
   let shortParts = 0;
   let previousPartWasTiny = false;
   let identity = true;
   let tail = new Uint8Array(0);
+  let requestUrl = url;
+  let verifiedUrl = url;
   const hasRepairBudget = () => !signal.aborted && repairs < MAX_REPAIRS && offset > options.start && identity;
 
   responses: while (!signal.aborted) {
@@ -165,31 +223,32 @@ export async function* streamMediaBytes(
     signal.addEventListener("abort", abort, { once: true });
     let timer: ReturnType<typeof setTimeout> | undefined;
     let idle = false;
+    let nextIsMirror = false;
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
     try {
       const headers: Record<string, string> = {};
-      // 没有 ETag / 修改时间的源重读至多 32 字节，确认接缝匹配后只交付新的字节。
-      // 编码传输的解码后位置不是 HTTP 偏移，因此不尝试续接。
+      // 镜像的 ETag 可以独立生成。跨镜像必须比较文件总长和接缝字节，If-Range 只发给原地址。
       const continuation = repairs > 0 || shortParts > 0;
-      const overlap = continuation && !validator ? tail : new Uint8Array(0);
+      const switchingMirror = requestUrl !== verifiedUrl;
+      const overlap = continuation && (switchingMirror || !validator) ? tail : new Uint8Array(0);
       let verified = 0;
       const previousOffset = offset;
       const from = offset - overlap.length;
       if (offset > 0) headers.Range = `bytes=${from}-`;
-      if (continuation && validator) headers["If-Range"] = validator;
+      if (offset > 0 && !switchingMirror && validator) headers["If-Range"] = validator;
       // 首次取流沿用播放器的起播宽限。续流则已有可播放的缓冲，不无限等响应头。
       if (repairs) timer = setTimeout(abort, Math.max(1.5, Math.min(8, (bufferSeconds() ?? 0) - 2)) * 1000);
-      const response = await fetch(url, {
+      const response = await fetch(requestUrl, {
         cache: "no-store",
         credentials: "same-origin",
         headers,
         signal: request.signal,
       });
       clearTimeout(timer);
-      const checked = checkResponse(response, from, total, offset > 0, validator);
+      const checked = checkResponse(response, from, total, offset > 0, switchingMirror ? undefined : validator);
       total = checked.total;
       identity = checked.identity;
-      validator = checked.validator;
+      if (!switchingMirror) validator = checked.validator;
       reader = checked.body.getReader();
       for (;;) {
         if (signal.aborted) return;
@@ -206,11 +265,11 @@ export async function* streamMediaBytes(
         const { done, value } = await reader.read();
         clearTimeout(timer);
         if (signal.aborted) return;
-        if (idle) throw new Error("媒体响应停止送数");
+        if (idle) throw new MediaReadError("媒体响应停止送数");
         if (done) {
           if (verified !== overlap.length) throw new InvalidMediaRange("续流接缝不完整");
           if (checked.endExclusive !== undefined && offset !== checked.endExclusive) {
-            throw new Error(`音频响应提前结束：预期下一字节 ${checked.endExclusive}，实际 ${offset}`);
+            throw new MediaReadError(`音频响应提前结束：预期下一字节 ${checked.endExclusive}，实际 ${offset}`);
           }
           if (total === undefined || offset === total) return;
           // 206 可以只覆盖剩余文件的一段；只有整段已验收、且净游标前进，才取下一段。
@@ -239,10 +298,15 @@ export async function* streamMediaBytes(
           );
         }
         // 游标含调用方尚未凑够一次 append 的字节；修复请求不会重复或遗漏半个 MP4 分片。
-        if (identity && !validator) {
-          if (bytes.byteLength >= 32) tail = bytes.slice(-32);
+        if (requestUrl !== verifiedUrl) {
+          verifiedUrl = requestUrl;
+          validator = checked.validator;
+          options.onMirrorReady?.(requestUrl);
+        }
+        if (identity) {
+          if (bytes.byteLength >= OVERLAP_BYTES) tail = bytes.slice(-OVERLAP_BYTES);
           else {
-            const suffix = tail.subarray(bytes.byteLength - 32);
+            const suffix = tail.subarray(bytes.byteLength - OVERLAP_BYTES);
             tail = new Uint8Array([...suffix, ...bytes]);
           }
         }
@@ -259,19 +323,35 @@ export async function* streamMediaBytes(
         bufferSeconds() === undefined
       ) {
         // 内部读超时不是用户切歌；外层须走正常兜底，而不是把 AbortError 当作取消。
-        if (request.signal.aborted) throw new Error("续取音频数据超时");
-        throw error;
+        const failure =
+          error instanceof MediaReadError
+            ? error
+            : new MediaReadError(request.signal.aborted ? "续取音频数据超时" : "音频连接中断", { cause: error });
+        failure.url = requestUrl;
+        throw failure;
       }
       repairs += 1;
-      log.warn("[mse] 保留缓冲续取音频", { offset, attempt: repairs, bufferedSeconds: bufferSeconds(), idle });
+      const mirror =
+        total !== undefined && tail.length === OVERLAP_BYTES ? options.nextMirror?.(requestUrl) : undefined;
+      if (mirror && mirror !== requestUrl) {
+        requestUrl = mirror;
+        nextIsMirror = true;
+      }
+      log.warn("[mse] 保留缓冲续取音频", {
+        offset,
+        attempt: repairs,
+        bufferedSeconds: bufferSeconds(),
+        idle,
+        mirror: Boolean(mirror),
+      });
     } finally {
       clearTimeout(timer);
       signal.removeEventListener("abort", abort);
       abort();
       reader?.releaseLock();
     }
-    // 第一次立即续接；网络刚断开时第二次留出恢复时间，但不耗尽剩余缓冲。
-    if (repairs === MAX_REPAIRS) {
+    // 再试同一地址时留一点恢复时间；换到新镜像可以马上接上。
+    if (repairs === MAX_REPAIRS && !nextIsMirror) {
       const ms = Math.min(2500, Math.max(0, ((bufferSeconds() ?? 0) - 2) * 1000));
       if (ms > 0 && !signal.aborted) {
         await new Promise<void>(resolve => {
@@ -285,6 +365,6 @@ export async function* streamMediaBytes(
         });
       }
     }
-    if (!signal.aborted && bufferSeconds() === undefined) throw new Error("暂停期间媒体连接已中断");
+    if (!signal.aborted && bufferSeconds() === undefined) throw new MediaReadError("暂停期间媒体连接已中断");
   }
 }

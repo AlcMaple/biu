@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1072" height="580" viewBox="0 0 1072 580" role="img" aria-labelledby="title desc">
+  <title id="title">播放恢复（2/4）｜前几轮修了什么，这次又补了什么</title>
+  <desc id="desc">时间轴概括六月至十二月的历史修复、现场症状和本轮变化。底部是桌面与网页分段定位的实测对照。</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8f8792"/></marker>
+    <style>
+      .title { font: 700 19px -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif; }
+      .subtitle { font: 12.5px -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif; }
+      .block { font: 700 14px -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif; }
+      .label { font: 700 12.5px -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif; }
+      .body { font: 11px -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif; }
+    </style>
+  </defs>
+  <rect x="1" y="1" width="1070" height="578" rx="14" fill="#fbfafb" stroke="#e2dcdf"/>
+  <text x="33" y="42" class="title" fill="#282529">播放恢复（2/4）｜前几轮修了什么，这次又补了什么</text>
+  <text x="33" y="66" class="subtitle" fill="#756f73">先让播放器有可用的备用地址，再让它保存断点、尽早发现断流、按片段取回需要的数据。</text>
+  <text x="24" y="103" class="block" fill="#282529">2026 年播放故障与修复</text>
+  <text x="46" y="131" class="label" fill="#282529">日期</text>
+  <text x="224" y="131" class="label" fill="#282529">用户遇到的情况</text>
+  <text x="564" y="131" class="label" fill="#282529">当时做了什么</text>
+  <rect x="24" y="145" width="1024" height="33" rx="9" fill="#f4f2f5" stroke="#c3bcc6"/>
+  <text x="46" y="166" class="label" fill="#4a4450">06 月 13 日</text>
+  <text x="224" y="166" class="body" fill="#4a4450">坏节点经常导致开播或续播卡住</text>
+  <text x="564" y="166" class="body" fill="#4a4450">正规 CDN 优先，遇到故障可自动换源。</text>
+  <rect x="24" y="185" width="1024" height="33" rx="9" fill="#f4f2f5" stroke="#c3bcc6"/>
+  <text x="46" y="206" class="label" fill="#4a4450">08 月 15–26 日</text>
+  <text x="224" y="206" class="body" fill="#4a4450">Web 跨站拉流受限，手机起播慢</text>
+  <text x="564" y="206" class="body" fill="#4a4450">改用同源转发，iPhone 分段起播，锁屏接歌提前拿地址。</text>
+  <rect x="24" y="225" width="1024" height="33" rx="9" fill="#f4f2f5" stroke="#c3bcc6"/>
+  <text x="46" y="246" class="label" fill="#4a4450">10 月 13–19 日</text>
+  <text x="224" y="246" class="body" fill="#4a4450">旧地址过期，或又选到伪装节点</text>
+  <text x="564" y="246" class="body" fill="#4a4450">长暂停回来能换新地址，补查伪装成普通节点的 PCDN。</text>
+  <rect x="24" y="265" width="1024" height="33" rx="9" fill="#f4f2f5" stroke="#c3bcc6"/>
+  <text x="46" y="286" class="label" fill="#4a4450">11 月 18 日</text>
+  <text x="224" y="286" class="body" fill="#4a4450">iPhone 短暂断流丢掉缓冲</text>
+  <text x="564" y="286" class="body" fill="#4a4450">先保留已下载的数据，按缺失的字节续取并校验。</text>
+  <rect x="24" y="305" width="1024" height="33" rx="9" fill="#fdeef0" stroke="#d99aa5"/>
+  <text x="46" y="326" class="label" fill="#96434f">12 月 02 日</text>
+  <text x="224" y="326" class="body" fill="#96434f">同一首在 60.84 秒反复报错</text>
+  <text x="564" y="326" class="body" fill="#96434f">桌面连接在握手时关闭，多个错误入口交替换源，最后跳歌。</text>
+  <rect x="24" y="345" width="1024" height="33" rx="9" fill="#eef4f8" stroke="#91adc1"/>
+  <text x="46" y="366" class="label" fill="#36566d">12 月 03 日</text>
+  <text x="224" y="366" class="body" fill="#36566d">修复反复重试和长等待</text>
+  <text x="564" y="366" class="body" fill="#36566d">合并恢复入口，桌面提前确认断流，失败保留原曲和断点。</text>
+  <rect x="24" y="385" width="1024" height="33" rx="9" fill="#eef4f8" stroke="#91adc1"/>
+  <text x="46" y="406" class="label" fill="#36566d">12 月 03 日</text>
+  <text x="224" y="406" class="body" fill="#36566d">补齐 iPhone 拖动和换源恢复</text>
+  <text x="564" y="406" class="body" fill="#36566d">同音轨镜像可续字节，拖动或重挂按索引取片段。</text>
+  <text x="24" y="439" class="block" fill="#282529">同一条件下的两组本地实测</text>
+  <rect x="24" y="452" width="498" height="104" rx="10" fill="#edf7f1" stroke="#7fad91"/>
+  <text x="38" y="476" class="label" fill="#316247">Windows 桌面｜断开连接到恢复播放</text>
+  <text x="38" y="499" class="body" fill="#316247">同一首、相同断点与本地备用音频。</text>
+  <text x="38" y="517" class="body" fill="#316247">31.18 秒 → 5.70 秒。两次都从约 65.27 秒继续。</text>
+  <rect x="544" y="452" width="504" height="104" rx="10" fill="#edf7f1" stroke="#7fad91"/>
+  <text x="558" y="476" class="label" fill="#316247">网页分段｜跳到 60.84 秒的定位耗时</text>
+  <text x="558" y="499" class="body" fill="#316247">Chromium 与本地转发，同文件、同网速。</text>
+  <text x="558" y="517" class="body" fill="#316247">3.90 秒 → 0.44 秒。iPhone 真机表现待验证。</text>
+</svg>
