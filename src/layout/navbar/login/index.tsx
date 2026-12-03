@@ -39,7 +39,7 @@ const Login = ({ isOpen, onOpenChange }: Props) => {
           });
         }
 
-        await updateUser();
+        await updateUser({ sessionChanged: true });
 
         const user = useUser.getState().user;
 

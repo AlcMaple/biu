@@ -186,8 +186,10 @@ describe("play-list store", () => {
     const id = usePlayList.getState().playId as string;
     expect(typeof id).toBe("string");
     const audio = s.getAudio();
-    expect(audio.src).toContain("audio.test");
-    expect(navigator.mediaSession.playbackState).toBe("playing");
+    await vi.waitFor(() => {
+      expect(audio.src).toContain("audio.test");
+      expect(navigator.mediaSession.playbackState).toBe("playing");
+    });
   });
 
   test("play preserves the duration supplied by a search/list result", async () => {
@@ -220,6 +222,7 @@ describe("play-list store", () => {
     await s.play({ type: "mv", bvid: "BVx", title: "mv" });
 
     // 卸载空源也调用 load()，只统计实际媒体源挂载，仍须恰好一次。
+    await vi.waitFor(() => expect(usePlayList.getState().isPlaying).toBe(true));
     expect(loadedSources).toEqual(["https://video.test/a.mp3"]);
     expect(usePlayList.getState().list).toHaveLength(2);
     expect(usePlayList.getState().playId).toBe(usePlayList.getState().list[0].id);
@@ -266,6 +269,37 @@ describe("play-list store", () => {
     expect(s.getAudio().src).toContain("second.m4s");
     expect(usePlayList.getState().list.find(item => item.id === "first")?.audioUrl).toBeUndefined();
     expect(usePlayList.getState().list.find(item => item.id === "second")?.audioUrl).toContain("second.m4s");
+  });
+
+  test("切走再切回同一队列项，第一次选择的迟到地址不能覆盖新地址", async () => {
+    const { getDashUrl } = await import("@/common/utils/audio");
+    const store = usePlayList.getState();
+    const latest = "https://audio.test/b-2.m4s";
+    let finishOld!: (source: Awaited<ReturnType<typeof getDashUrl>>) => void;
+    const old = new Promise<Awaited<ReturnType<typeof getDashUrl>>>(resolve => {
+      finishOld = resolve;
+    });
+    vi.mocked(getDashUrl)
+      .mockReturnValueOnce(old)
+      .mockResolvedValueOnce({ audioUrl: "https://audio.test/c.m4s", isLossless: false })
+      .mockResolvedValueOnce({ audioUrl: latest, isLossless: false });
+
+    usePlayList.setState({
+      list: [
+        { id: "b", type: "mv", bvid: "BV_b", cid: "1", title: "B" },
+        { id: "c", type: "mv", bvid: "BV_c", cid: "2", title: "C" },
+      ],
+      playId: undefined,
+    });
+    await store.playListItem("b");
+    await store.playListItem("c");
+    await store.playListItem("b");
+
+    await vi.waitFor(() => expect(store.getAudio().src).toBe(latest));
+    finishOld({ audioUrl: "https://audio.test/b-1.m4s", isLossless: false });
+    await old;
+    expect(store.getAudio().src).toBe(latest);
+    expect(usePlayList.getState().getPlayItem()?.audioUrl).toBe(latest);
   });
 
   test("concurrent playback failures single-flight source refresh by play id", async () => {

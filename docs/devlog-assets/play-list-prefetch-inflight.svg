@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:lang="zh-CN" width="760" height="338" viewBox="0 0 760 338" role="img" aria-labelledby="title result">
+  <rect x="1" y="1" width="758" height="336" rx="14" fill="#fbfafb" stroke="#e2dcdf"/>
+  <g font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif">
+    <text id="title" x="24" y="34" font-size="19" font-weight="700" fill="#282529">下一首还在准备时，点切歌只取址一次</text>
+    <text id="result" x="24" y="57" font-size="12.5" fill="#756f73">Windows 沙箱延迟第二首的响应，同样的切歌操作从 2 次取址减到 1 次。</text>
+    <text x="24" y="87" font-size="14" font-weight="700" fill="#282529">听歌时发生什么</text>
+    <rect x="24" y="100" width="212" height="82" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+    <rect x="274" y="100" width="212" height="82" rx="10" fill="#fff8e8" stroke="#d9bd85"/>
+    <rect x="524" y="100" width="212" height="82" rx="10" fill="#edf7f1" stroke="#7fad91"/>
+    <g fill="none" stroke="#756f73" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M242 141h25m-5-5 5 5-5 5"/>
+      <path d="M492 141h25m-5-5 5 5-5 5"/>
+    </g>
+    <g font-size="12.5" font-weight="700">
+      <text x="38" y="123" fill="#36566d">第一首仍在播放</text>
+      <text x="288" y="123" fill="#7a6234">用户点「下一首」</text>
+      <text x="538" y="123" fill="#316247">第二首开始播放</text>
+    </g>
+    <g font-size="11">
+      <text x="38" y="148" fill="#36566d">播放器提前请求第二首地址。</text>
+      <text x="288" y="148" fill="#7a6234">预取还在等响应，切歌继续等</text>
+      <text x="288" y="165" fill="#7a6234">同一个请求。</text>
+      <text x="538" y="148" fill="#316247">收到地址后直接开播。</text>
+    </g>
+    <text x="24" y="215" font-size="14" font-weight="700" fill="#282529">什么时候撤回请求</text>
+    <rect x="24" y="228" width="344" height="86" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+    <rect x="392" y="228" width="344" height="86" rx="10" fill="#fdeef0" stroke="#d99aa5"/>
+    <g font-size="12.5" font-weight="700">
+      <text x="38" y="251" fill="#36566d">切走，目标歌曲仍在队列</text>
+      <text x="406" y="251" fill="#96434f">请求已无人等待，或登录会话已更换</text>
+    </g>
+    <g font-size="11">
+      <text x="38" y="275" fill="#36566d">先撤回这次播放的等待，让预取继续。</text>
+      <text x="38" y="293" fill="#36566d">之后再选这首，仍能用准备好的地址。</text>
+      <text x="406" y="275" fill="#96434f">撤销旧请求，丢弃不再适用的结果。</text>
+      <text x="406" y="293" fill="#96434f">当前歌曲按自己的请求继续处理。</text>
+    </g>
+  </g>
+</svg>

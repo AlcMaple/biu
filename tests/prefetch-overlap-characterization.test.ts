@@ -14,6 +14,7 @@ import { isUrlValid } from "@/common/utils/audio";
 import * as requests from "@/service/request";
 import { clearWbiKeyCache } from "@/service/request/wbi-key-cache";
 import { usePlayList, type PlayItem } from "@/store/play-list";
+import { useUser } from "@/store/user";
 import { BILIBILI_UPSTREAMS, getBilibiliMediaProxyExpiry, isBilibiliMediaProxyUrl } from "@shared/bilibili-web-proxy";
 
 import { createSandboxBilibiliServer } from "../scripts/sandbox-bilibili/server";
@@ -21,14 +22,16 @@ import { createBilibiliProxyHandler } from "../web-server/proxy";
 
 type Track = "A" | "B" | "C";
 type Phase = "initial" | "prefetch" | "select-B" | "select-C" | "release" | "repeat-timeupdate";
+type Release = "success" | 412 | 429 | 500 | 503;
 interface Arrival {
   id: number;
   track?: Track;
+  cid?: string;
   path: string;
   phase: Phase;
   arrivedMs: number;
   held: boolean;
-  released?: "success" | "http-500";
+  released?: Release;
   status?: number;
   finished: boolean;
   earlyClose: boolean;
@@ -119,6 +122,7 @@ async function createFixture() {
   upstream.removeAllListeners("request");
   let phase: Phase = "initial";
   let holdB = true;
+  let heldPath = "/x/player/wbi/playurl";
   let peakHeld = 0;
   upstream.on("request", (request, response) => {
     const target = new URL(request.url ?? "/", "http://fixture.local");
@@ -127,10 +131,11 @@ async function createFixture() {
     const entry: Arrival = {
       id: arrivals.length + 1,
       track: tracks[index],
+      cid: target.searchParams.get("cid") ?? undefined,
       path: target.pathname,
       phase,
       arrivedMs: Date.now() - started,
-      held: holdB && index === 1 && target.pathname.endsWith("/x/player/wbi/playurl"),
+      held: holdB && index === 1 && target.pathname.endsWith(heldPath),
       finished: false,
       earlyClose: false,
       aborted: false,
@@ -170,7 +175,7 @@ async function createFixture() {
     });
   });
   const bffOrigin = await listen(bff);
-  const release = (kind: "success" | "http-500" = "success") => {
+  const release = (kind: Release = "success") => {
     holdB = false;
     phase = "release";
     const ids: number[] = [];
@@ -179,8 +184,11 @@ async function createFixture() {
       ids.push(entry.id);
       entry.released = kind;
       held.delete(entry.id);
-      if (kind === "http-500") response.writeHead(500, { "Content-Type": "application/json" }).end('{"code":-500}');
-      else for (const original of handlers) original(request, response);
+      if (kind === "success") {
+        for (const original of handlers) original(request, response);
+      } else {
+        response.writeHead(kind, { "Content-Type": "application/json" }).end(JSON.stringify({ code: -kind }));
+      }
     }
     return ids;
   };
@@ -192,6 +200,9 @@ async function createFixture() {
     },
     phase(next: Phase) {
       phase = next;
+    },
+    holdPagelist() {
+      heldPath = "/x/player/pagelist";
     },
     release,
     bRequests: () => arrivals.filter(entry => entry.track === "B" && entry.path.endsWith("/x/player/wbi/playurl")),
@@ -277,12 +288,16 @@ async function waitPlaying(track: Track) {
   }, `${track} selected and source resolved`);
 }
 
-async function prefetchB() {
+function startPrefetchB() {
   const audio = usePlayList.getState().getAudio();
   fixture!.phase("prefetch");
   Object.defineProperty(audio, "duration", { configurable: true, writable: true, value: 60 });
   audio.currentTime = 40;
   audio.ontimeupdate?.(new Event("timeupdate"));
+}
+
+async function prefetchB() {
+  startPrefetchB();
   await until(() => fixture!.bRequests().some(entry => entry.held), "B prefetch arrived at real upstream");
 }
 
@@ -363,20 +378,58 @@ afterEach(async () => {
 });
 
 describe("预取与公开选曲动作的真实HTTP刻画", () => {
-  test("B预取在途时选B，释放实际到达请求后完成选曲", async () => {
+  test("B 仍在预取时点下一首，共用一个取址请求并起播", async () => {
     await prefetchB();
     const phases: unknown[] = [{ phase: "prefetch-held", bArrivals: fixture!.bRequests().length }];
     fixture!.phase("select-B");
-    await select("B");
+    await usePlayList.getState().next();
     await new Promise(resolve => setTimeout(resolve, 100));
     phases.push({ phase: "selected-observation-deadline", bArrivals: fixture!.bRequests().length });
     phases.push({ phase: "release", ids: fixture!.release() });
     await waitPlaying("B");
     await fixture!.settle();
     expect(snapshot()).toMatchObject({ currentTrack: "B", isPlaying: true, audioPaused: false });
-    expect(fixture!.bRequests()).toHaveLength(2);
+    expect(fixture!.bRequests()).toHaveLength(1);
     expect(fixture!.bRequests().every(entry => entry.finished && !entry.earlyClose)).toBe(true);
     emitResult("overlap", phases);
+  });
+
+  test("下一首还没有分 P 信息时，共用在途的分集请求和取址", async () => {
+    fixture!.holdPagelist();
+    usePlayList.setState(state => {
+      const target = state.list.find(item => item.bvid === videos[1].bvid);
+      if (target) target.cid = undefined;
+    });
+    startPrefetchB();
+    const bPages = () =>
+      fixture!.arrivals.filter(entry => entry.track === "B" && entry.path.endsWith("/x/player/pagelist"));
+    await until(() => bPages().some(entry => entry.held), "B pagelist arrived");
+    fixture!.phase("select-B");
+    await usePlayList.getState().next();
+    await new Promise(resolve => setTimeout(resolve, 100));
+    fixture!.release();
+    await waitPlaying("B");
+    await fixture!.settle();
+    expect(bPages()).toHaveLength(1);
+    expect(fixture!.bRequests()).toHaveLength(1);
+  });
+
+  test("同一稿件的另一分 P 不复用预取的取址", async () => {
+    const otherCid = String(Number(playlist[1].cid) + 1);
+    const otherId = "B-other-page";
+    usePlayList.setState(state => {
+      state.list.push({ ...state.list[1], id: otherId, cid: otherCid });
+    });
+
+    await prefetchB();
+    await usePlayList.getState().playListItem(otherId);
+    await until(() => fixture!.bRequests().some(entry => entry.cid === otherCid), "different CID requested");
+    expect(fixture!.bRequests().map(entry => entry.cid)).toEqual([playlist[1].cid, otherCid]);
+
+    fixture!.release();
+    await waitPlaying("B");
+    expect(usePlayList.getState().getPlayItem()?.id).toBe(otherId);
+    expect(usePlayList.getState().getPlayItem()?.cid).toBe(otherCid);
   });
 
   test("B预取已完成且A仍在播放时选B只复用已有地址", async () => {
@@ -558,14 +611,14 @@ describe("预取与公开选曲动作的真实HTTP刻画", () => {
     );
     expect(usePlayList.getState().getAudio().src).toBe(source);
     expect(snapshot()).toMatchObject({ currentTrack: "C", isPlaying: true, audioPaused: false });
-    expect(fixture!.bRequests()).toHaveLength(2);
+    expect(fixture!.bRequests()).toHaveLength(1);
     expect(fixture!.bRequests().every(entry => entry.finished && !entry.earlyClose)).toBe(true);
     emitResult("late-B-after-C", phases);
   });
 
   test("B后台预取失败保留A，重复同pair时间事件不自动重试", async () => {
     await prefetchB();
-    const phases: unknown[] = [{ phase: "release-error", ids: fixture!.release("http-500") }];
+    const phases: unknown[] = [{ phase: "release-error", ids: fixture!.release(500) }];
     await fixture!.settle();
     await new Promise(resolve => setTimeout(resolve, 100));
     fixture!.phase("repeat-timeupdate");
@@ -580,5 +633,40 @@ describe("预取与公开选曲动作的真实HTTP刻画", () => {
     expect(fixture!.bRequests()).toHaveLength(1);
     expect(snapshot()).toMatchObject({ currentTrack: "A", isPlaying: false });
     emitResult("prefetch-http-500", phases);
+  });
+
+  test.each([412, 429, 503] as const)("共用的取址返回 HTTP %i 时暂停在 B，停止自动请求", async status => {
+    await prefetchB();
+    await usePlayList.getState().next();
+    fixture!.release(status);
+    await fixture!.settle();
+    await new Promise(resolve => setTimeout(resolve, 100));
+    expect(fixture!.bRequests()).toHaveLength(1);
+    expect(fixture!.bRequests()[0].status).toBe(status);
+    expect(
+      fixture!.arrivals.some(
+        entry =>
+          (entry.track === "B" && entry.path.endsWith("/web-interface/view")) ||
+          (entry.track === "C" && entry.path.endsWith("/x/player/wbi/playurl")),
+      ),
+    ).toBe(false);
+    expect(snapshot()).toMatchObject({ currentTrack: "B", isPlaying: false, audioPaused: true });
+    emitResult(`shared-http-${status}`, []);
+  });
+
+  test("会话变化撤销旧预取和旧选曲，手动播放才用新会话重新取址", async () => {
+    await prefetchB();
+    await usePlayList.getState().next();
+    useUser.getState().clear();
+    await until(() => fixture!.bRequests().some(entry => entry.earlyClose), "old session request closed");
+    expect(fixture!.bRequests()).toHaveLength(1);
+    expect(usePlayList.getState().getPlayItem()?.audioUrl).toBeUndefined();
+    expect(snapshot()).toMatchObject({ currentTrack: "B", isPlaying: false, audioPaused: true });
+
+    fixture!.release();
+    await usePlayList.getState().togglePlay();
+    await waitPlaying("B");
+    expect(fixture!.bRequests()).toHaveLength(2);
+    expect(fixture!.bRequests()[1].status).toBe(200);
   });
 });

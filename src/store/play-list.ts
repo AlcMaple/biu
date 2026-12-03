@@ -29,6 +29,7 @@ import {
   type MediaSourceController,
 } from "@/common/utils/media-source";
 import { beginPlayReport, endPlayReport, reportHeartbeat } from "@/common/utils/play-report";
+import { createPlaybackRequests } from "@/common/utils/playback-requests";
 import {
   isPlaybackUrlExpiring,
   isSamePlaybackUrl,
@@ -48,6 +49,7 @@ import { usePlayProgress } from "./play-progress";
 import { recordPlayCount } from "./play-ranking";
 import { createPlayRankingTracker } from "./play-ranking-tracker";
 import { bindSleepTimer, consumeSleepTimerOnEnded } from "./sleep-timer";
+import { getUserSessionSignal } from "./user";
 
 export type PlayDataType = "mv" | "audio";
 
@@ -192,11 +194,27 @@ const pushUnique = (arr: string[], id: string) => {
   }
 };
 
+const shareQueuedDashRequest = createPlaybackRequests<Awaited<ReturnType<typeof getDashUrl>>>();
+const shareQueuedAudioRequest = createPlaybackRequests<Awaited<ReturnType<typeof getAudioUrl>>>();
+const shareQueuedPageRequest = createPlaybackRequests<Awaited<ReturnType<typeof getPlayerPagelist>>>();
+
+const getQueuedDashUrl = (bvid: string, cid: string | number, signal: AbortSignal) =>
+  shareQueuedDashRequest(JSON.stringify([bvid, String(cid)]), signal, requestSignal =>
+    getDashUrl(bvid, cid, undefined, { signal: requestSignal }),
+  );
+
+const getQueuedAudioUrl = (sid: number, signal: AbortSignal) =>
+  shareQueuedAudioRequest(String(sid), signal, requestSignal => getAudioUrl(sid, { signal: requestSignal }));
+
 const getMVData = async (bvid: string, existing?: PlayData, signal?: AbortSignal): Promise<PlayData[]> => {
   // 队列已有标题、封面、作者，切歌只缺分 P。view 可能捎带数 MB 的合集详情，
   // 让预取和切歌都卡在同一大响应上；pagelist 返回相同的 pages，不下载无关合集。
   if (existing) {
-    const res = await getPlayerPagelist({ bvid }, { signal });
+    const res = signal
+      ? await shareQueuedPageRequest(bvid, signal, requestSignal =>
+          getPlayerPagelist({ bvid }, { signal: requestSignal }),
+        )
+      : await getPlayerPagelist({ bvid });
     assertNotRateLimitedResponse(res, "pagelist");
     const pages = res?.data || [];
     const aid = existing.aid || tryBv2av(bvid);
@@ -548,6 +566,9 @@ const advanceMediaMount = () => {
 
 const isActiveMediaMount = (mount: MediaMount, playId: string | undefined) =>
   mount === mediaMount && usePlayList.getState().playId === playId && !sourceNeedsReload;
+
+const isCurrentSourceLoad = (mount: MediaMount, session: AbortSignal, playId: string | undefined) =>
+  mount === mediaMount && !session.aborted && usePlayList.getState().playId === playId;
 
 const describeMediaHost = (url: string) => {
   if (isBilibiliMediaProxyUrl(url)) return "web-proxy";
@@ -904,15 +925,13 @@ export const usePlayList = create<State & Action>()(
         return picked;
       };
 
-      // 快速连续切歌时，上一首还在途的取址请求已经没用了：直接中止，免得十几个请求排队
-      // 抢连接、把最后一首也拖到超时
-      let sourceResolveAbort: AbortController | undefined;
-      const resolveAudioSrc = async (request: { playRequested: boolean }): Promise<boolean> => {
+      const resolveAudioSrc = async (
+        request: { playRequested: boolean },
+        mount: MediaMount,
+        session: AbortSignal,
+      ): Promise<boolean> => {
         const { playId, list } = get();
-        sourceResolveAbort?.abort();
-        const resolveController = new AbortController();
-        sourceResolveAbort = resolveController;
-        const { signal } = resolveController;
+        const { signal } = mount.controller;
         let currentPlayItem = list.find(item => item.id === playId);
         if (isStaticDemo) {
           // The demo represents playback state without mounting a media URL. This
@@ -951,7 +970,7 @@ export const usePlayList = create<State & Action>()(
         // 首次切歌的元数据请求可能超时；播放按钮也必须能补全 cid，而不是对空 src 调 play()。
         if (currentPlayItem?.type === "mv" && currentPlayItem.bvid && !currentPlayItem.cid) {
           const [first, ...rest] = await getMVData(currentPlayItem.bvid, currentPlayItem, signal);
-          if (get().playId !== playId) return false;
+          if (!isCurrentSourceLoad(mount, session, playId)) return false;
           if (!first?.cid) {
             if (request.playRequested && !(await dropCurrentIfInvalid(currentPlayItem.id, currentPlayItem))) {
               toastError("获取播放信息失败，请点击播放重试");
@@ -967,8 +986,8 @@ export const usePlayList = create<State & Action>()(
         }
 
         if (currentPlayItem?.type === "mv" && currentPlayItem?.bvid && currentPlayItem?.cid) {
-          const mvPlayData = await getDashUrl(currentPlayItem.bvid, currentPlayItem.cid, undefined, { signal });
-          if (get().playId !== playId) return false;
+          const mvPlayData = await getQueuedDashUrl(currentPlayItem.bvid, currentPlayItem.cid, signal);
+          if (!isCurrentSourceLoad(mount, session, playId)) return false;
           if (mvPlayData?.audioUrl) {
             if (!isSameCurrentSource(mvPlayData.audioUrl)) {
               const currentTime = usePlayProgress.getState().currentTime;
@@ -998,8 +1017,8 @@ export const usePlayList = create<State & Action>()(
         }
 
         if (currentPlayItem?.type === "audio" && currentPlayItem?.sid) {
-          const musicPlayData = await getAudioUrl(currentPlayItem.sid, { signal });
-          if (get().playId !== playId) return false;
+          const musicPlayData = await getQueuedAudioUrl(currentPlayItem.sid, signal);
+          if (!isCurrentSourceLoad(mount, session, playId)) return false;
           if (musicPlayData?.audioUrl) {
             if (!isSameCurrentSource(musicPlayData.audioUrl)) {
               const currentTime = usePlayProgress.getState().currentTime;
@@ -1036,27 +1055,34 @@ export const usePlayList = create<State & Action>()(
       };
 
       // 同一曲目的连续点击复用加载；失败后释放，下一次手动点击重新请求。
-      const sourceFlights = new Map<string, { request: { playRequested: boolean }; result: Promise<boolean> }>();
+      const sourceFlights = new WeakMap<
+        MediaMount,
+        { session: AbortSignal; request: { playRequested: boolean }; result: Promise<boolean> }
+      >();
       const ensureAudioSrcValid = (preload = false): Promise<boolean> => {
         const playId = get().playId;
         if (!playId) return Promise.resolve(false);
-        const existing = sourceFlights.get(playId);
-        if (existing) {
+        const mount = mediaMount;
+        const session = getUserSessionSignal();
+        const existing = sourceFlights.get(mount);
+        if (existing?.session === session) {
           if (!preload) existing.request.playRequested = true;
           return existing.result;
         }
         const request = { playRequested: !preload };
-        const result = resolveAudioSrc(request)
+        const result = resolveAudioSrc(request, mount, session)
           .catch(error => {
-            if (get().playId === playId) handlePlayError(error);
+            if (isCurrentSourceLoad(mount, session, playId)) handlePlayError(error);
             return false;
           })
           .then(ready => {
-            if (!ready && get().playId === playId) set({ isPlaying: false });
-            return ready && get().playId === playId;
+            if (!ready && isCurrentSourceLoad(mount, session, playId)) set({ isPlaying: false });
+            return ready && !session.aborted && get().playId === playId;
           })
-          .finally(() => sourceFlights.delete(playId));
-        sourceFlights.set(playId, { request, result });
+          .finally(() => {
+            if (sourceFlights.get(mount)?.result === result) sourceFlights.delete(mount);
+          });
+        sourceFlights.set(mount, { session, request, result });
         return result;
       };
 
@@ -2518,6 +2544,8 @@ function resetAudioAndPlay(url: string) {
  * @returns 是否已作为失效处理（true 时调用方无需再提示 / 重试）
  */
 async function dropCurrentIfInvalid(playId: string, playItem: PlayData): Promise<boolean> {
+  const mount = mediaMount;
+  const session = getUserSessionSignal();
   let gone = false;
   try {
     if (playItem.type === "mv" && playItem.bvid) {
@@ -2530,7 +2558,7 @@ async function dropCurrentIfInvalid(playId: string, playItem: PlayData): Promise
       gone = isResourceGoneCode(res?.code);
     }
   } catch (error) {
-    if (usePlayList.getState().playId !== playId) return true;
+    if (!isCurrentSourceLoad(mount, session, playId)) return true;
     const status = isAxiosError(error) ? error.response?.status : undefined;
     if (toBiliRateLimitError(error, "availability") || (status && status >= 500)) {
       handlePlayError(error);
@@ -2540,11 +2568,9 @@ async function dropCurrentIfInvalid(playId: string, playItem: PlayData): Promise
     return false;
   }
 
+  // 用户可能已经切走再切回，旧查询不能移除新一轮播放的歌曲。
+  if (!isCurrentSourceLoad(mount, session, playId)) return true;
   if (!gone) return false;
-
-  const state = usePlayList.getState();
-  // 确认期间用户已切歌：不再处理，避免误删用户正在听的歌
-  if (state.playId !== playId) return true;
 
   log.warn("歌曲已失效，自动从播放列表移除并跳过", {
     playId,
@@ -2556,7 +2582,7 @@ async function dropCurrentIfInvalid(playId: string, playItem: PlayData): Promise
   toastInfo(
     `「${playItem.title || "该歌曲"}」已失效，已自动移除${markedLocalFavorites ? "，已在本地收藏夹标记失效" : ""}`,
   );
-  await state.del(playId);
+  await usePlayList.getState().del(playId);
   return true;
 }
 
@@ -2574,7 +2600,7 @@ async function dropCurrentIfInvalid(playId: string, playItem: PlayData): Promise
 const PREFETCH_LEAD_SECONDS = 25;
 
 /** 已经预取过的「当前歌 → 下一首」组合，避免 timeupdate 每秒重复触发 */
-let prefetchedPairKey: string | undefined;
+let prefetchedPair: { key: string; session: AbortSignal } | undefined;
 
 /** 当前歌播到尾声时，提前把下一首的播放地址取好写回列表项 */
 function maybePrefetchNextSource(currentTime: number, peekNextPlayId: () => string | undefined) {
@@ -2588,17 +2614,19 @@ function maybePrefetchNextSource(currentTime: number, peekNextPlayId: () => stri
   if (!nextPlayId) return;
 
   const pairKey = `${playId}->${nextPlayId}`;
-  if (prefetchedPairKey === pairKey) return;
-  prefetchedPairKey = pairKey;
-  void prefetchAudioSource(nextPlayId);
+  const session = getUserSessionSignal();
+  if (prefetchedPair?.key === pairKey && prefetchedPair.session === session) return;
+  prefetchedPair = { key: pairKey, session };
+  void prefetchAudioSource(nextPlayId, session);
 }
 
 /**
  * 静默解析某首歌的播放地址并写回列表项（不碰 audio 元素、不弹提示）。
  * 失败只记日志：真正的失败处理仍由切到这首歌之后的既有链路负责。
  */
-async function prefetchAudioSource(targetPlayId: string) {
+async function prefetchAudioSource(targetPlayId: string, session: AbortSignal) {
   const { list, playId: originPlayId } = usePlayList.getState();
+  const originMount = mediaMount;
   const playItem = list.find(item => item.id === targetPlayId);
   if (!playItem) return;
   // 本地文件无需解析；地址还没过期也不用重取
@@ -2606,16 +2634,31 @@ async function prefetchAudioSource(targetPlayId: string) {
   if (getCachedPlaybackUrl(playItem)) return;
   if (automaticPlaybackHold) return;
 
+  let cid = playItem.cid;
+  const matchesTarget = (item: PlayData) =>
+    item.id === targetPlayId &&
+    item.source !== "local" &&
+    item.type === playItem.type &&
+    item.bvid === playItem.bvid &&
+    item.sid === playItem.sid &&
+    (item.cid === playItem.cid || item.cid === cid);
+  const controller = new AbortController();
+  const { signal } = controller;
+  const unsubscribe = usePlayList.subscribe(state => {
+    if (!state.list.some(matchesTarget)) controller.abort();
+  });
   const applyToItem = (patch: Partial<PlayData>) => {
+    if (signal.aborted || session.aborted) return;
     usePlayList.setState(state => {
-      const listItem = state.list.find(item => item.id === targetPlayId);
-      if (listItem) Object.assign(listItem, patch);
+      const listItem = state.list.find(matchesTarget);
+      // 播放中的恢复可能已写入更合适的源。
+      if (listItem && listItem.audioUrl === playItem.audioUrl) Object.assign(listItem, patch);
     });
   };
 
   try {
     if (playItem.type === "audio" && playItem.sid) {
-      const musicPlayData = await getAudioUrl(playItem.sid);
+      const musicPlayData = await getQueuedAudioUrl(playItem.sid, signal);
       if (!musicPlayData?.audioUrl) return;
       applyToItem({
         audioUrl: musicPlayData.audioUrl,
@@ -2628,23 +2671,25 @@ async function prefetchAudioSource(targetPlayId: string) {
 
     if (playItem.type !== "mv" || !playItem.bvid) return;
     // 多P占位项还没解析出 cid：先补 cid，再取地址（否则切过去仍要走两次网络请求）
-    let cid = playItem.cid;
     if (!cid) {
-      const mvData = await getMVData(playItem.bvid, playItem);
+      const mvData = await getMVData(playItem.bvid, playItem, signal);
       cid = mvData[0]?.cid;
-      if (!cid) return;
+      if (!cid || signal.aborted || session.aborted) return;
       applyToItem({ cid, aid: mvData[0]?.aid });
     }
-    const mvPlayData = await getDashUrl(playItem.bvid, cid);
+    const mvPlayData = await getQueuedDashUrl(playItem.bvid, cid, signal);
     if (!mvPlayData?.audioUrl) return;
     applyToItem(mvPlayData);
   } catch (error) {
-    if (usePlayList.getState().playId === originPlayId) {
+    if (signal.aborted || session.aborted) return;
+    if (isCurrentSourceLoad(originMount, session, originPlayId)) {
       const status = isAxiosError(error) ? error.response?.status : undefined;
       if (isBiliRateLimitError(error)) automaticPlaybackHold = BILI_RATE_LIMIT_MESSAGE;
       else if (status && status >= 500) automaticPlaybackHold = playbackServerErrorMessage(status);
     }
     log.warn("预取下一首播放地址失败", { targetPlayId, error: String(error) });
+  } finally {
+    unsubscribe();
   }
 }
 
@@ -2685,9 +2730,11 @@ usePlayList.subscribe((state, prevState) => {
 // 切换歌曲时，更新当前播放的歌曲信息
 usePlayList.subscribe(createPlayRankingTracker(recordPlayCount));
 usePlayList.subscribe(async (state, prevState) => {
-  try {
-    if (state.playId !== prevState.playId) {
-      if (isStaticDemo) return;
+  if (state.playId !== prevState.playId && !isStaticDemo) {
+    let mount = mediaMount;
+    const session = getUserSessionSignal();
+    const isStillSelected = () => isCurrentSourceLoad(mount, session, state.playId);
+    try {
       resetFailoverHistory();
 
       if (!state.playId) {
@@ -2720,9 +2767,11 @@ usePlayList.subscribe(async (state, prevState) => {
         // 反之地址已就绪时**不要**清空：清空 src 会中断音频会话，锁屏下再 play() 会被浏览器拒。
         setAudioSource(""); // 同时 abort 可能在跑的 MSE 挂载
       }
+      mount = mediaMount;
       usePlayProgress.getState().setCurrentTime(0);
       // 切换歌曲
       if (state.playId) {
+        const { signal } = mount.controller;
         const requestedPlayId = state.playId;
         const playItem = state.list.find(item => item.id === state.playId);
         if (playItem) {
@@ -2744,8 +2793,8 @@ usePlayList.subscribe(async (state, prevState) => {
 
         if (playItem?.type === "mv") {
           if (playItem?.bvid && playItem?.cid) {
-            const mvPlayData = await getDashUrl(playItem.bvid, playItem.cid);
-            if (usePlayList.getState().playId !== requestedPlayId) return;
+            const mvPlayData = await getQueuedDashUrl(playItem.bvid, playItem.cid, signal);
+            if (!isStillSelected()) return;
             if (mvPlayData?.audioUrl) {
               updateMediaSession({
                 title: playItem.pageTitle || playItem.title,
@@ -2772,12 +2821,12 @@ usePlayList.subscribe(async (state, prevState) => {
               }
             }
           } else if (playItem?.bvid) {
-            const mvData = await getMVData(playItem.bvid, playItem);
-            if (usePlayList.getState().playId !== requestedPlayId) return;
+            const mvData = await getMVData(playItem.bvid, playItem, signal);
+            if (!isStillSelected()) return;
             const [firstMV, ...restMV] = mvData;
             if (firstMV?.cid) {
-              const mvPlayData = await getDashUrl(playItem.bvid, firstMV.cid);
-              if (usePlayList.getState().playId !== requestedPlayId) return;
+              const mvPlayData = await getQueuedDashUrl(playItem.bvid, firstMV.cid, signal);
+              if (!isStillSelected()) return;
               if (mvPlayData?.audioUrl) {
                 let applied = false;
                 usePlayList.setState(state => {
@@ -2832,8 +2881,8 @@ usePlayList.subscribe(async (state, prevState) => {
         }
 
         if (playItem?.type === "audio" && playItem?.sid) {
-          const musicPlayData = await getAudioUrl(playItem.sid);
-          if (usePlayList.getState().playId !== requestedPlayId) return;
+          const musicPlayData = await getQueuedAudioUrl(playItem.sid, signal);
+          if (!isStillSelected()) return;
           if (musicPlayData?.audioUrl) {
             resetAudioAndPlay(musicPlayData?.audioUrl);
 
@@ -2864,11 +2913,11 @@ usePlayList.subscribe(async (state, prevState) => {
           }
         }
       }
-    }
-  } catch (error) {
-    if (usePlayList.getState().playId === state.playId) {
-      usePlayList.setState({ isPlaying: false });
-      handlePlayError(error);
+    } catch (error) {
+      if (isStillSelected()) {
+        usePlayList.setState({ isPlaying: false });
+        handlePlayError(error);
+      }
     }
   }
 });
