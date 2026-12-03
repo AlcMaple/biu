@@ -1,24 +1,32 @@
-import { useState } from "react";
+import { type CSSProperties, useRef, useState } from "react";
 
 import { Button, Modal, ModalBody, ModalContent, ModalHeader, addToast } from "@heroui/react";
-import { RiAddLine, RiCheckLine, RiImageLine } from "@remixicon/react";
-import clsx from "classnames";
+import { RiAddLine, RiCheckLine, RiCropLine, RiImageLine } from "@remixicon/react";
+
+import type { FancyCoverCrop } from "@/common/utils/fancy-player-crop";
 
 import { fancyPlayerImageSrc } from "@/common/utils/fancy-player-image";
 import platform from "@/platform";
 import { useFancyPlayerImages } from "@/store/fancy-player-images";
 
+import CoverCropEditor from "./cover-crop-editor";
+
 interface Props {
   current: string;
+  coverAspect: number;
+  themeStyle: CSSProperties;
   isOpen: boolean;
   onClose: () => void;
-  onSelect: (path: string) => void;
+  onSelect: (path: string, crop?: FancyCoverCrop | null) => void;
 }
 
-export default function CoverPicker({ current, isOpen, onClose, onSelect }: Props) {
+export default function CoverPicker({ current, coverAspect, themeStyle, isOpen, onClose, onSelect }: Props) {
   const images = useFancyPlayerImages(s => s.images);
   const thumbs = useFancyPlayerImages(s => s.thumbs);
+  const coverCrops = useFancyPlayerImages(s => s.coverCrops);
   const [isAdding, setIsAdding] = useState(false);
+  const [editPath, setEditPath] = useState<string | null>(null);
+  const returnFocus = useRef<string | null>(null);
 
   const addImages = async () => {
     setIsAdding(true);
@@ -32,12 +40,36 @@ export default function CoverPicker({ current, isOpen, onClose, onSelect }: Prop
     }
   };
 
+  const close = () => {
+    setEditPath(null);
+    returnFocus.current = null;
+    onClose();
+  };
+
   return (
-    <Modal isOpen={isOpen} onClose={onClose} scrollBehavior="inside" placement="center" size="2xl">
-      <ModalContent className="dark border border-white/10 bg-zinc-900 text-white">
-        <ModalHeader>更换封面</ModalHeader>
+    <Modal isOpen={isOpen} onClose={close} scrollBehavior="inside" placement="center" size="2xl">
+      <ModalContent
+        className="fancy-player-cover-picker dark"
+        style={{ ...themeStyle, "--fancy-cover-aspect": coverAspect } as CSSProperties}
+      >
+        <ModalHeader>{editPath ? "裁切封面" : "更换封面"}</ModalHeader>
         <ModalBody className="pb-5">
-          {images.length ? (
+          {editPath ? (
+            <CoverCropEditor
+              key={editPath}
+              path={editPath}
+              frameAspect={coverAspect}
+              savedCrop={coverCrops[editPath]}
+              onBack={() => {
+                returnFocus.current = editPath;
+                setEditPath(null);
+              }}
+              onApply={crop => {
+                setEditPath(null);
+                onSelect(editPath, crop);
+              }}
+            />
+          ) : images.length ? (
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
               {images.map(path => {
                 const name = path.split(/[/\\]/).at(-1) || "图片";
@@ -45,43 +77,56 @@ export default function CoverPicker({ current, isOpen, onClose, onSelect }: Prop
                 const source = fancyPlayerImageSrc(path);
                 const thumb = thumbs[path] ? fancyPlayerImageSrc(thumbs[path]) : undefined;
                 return (
-                  <button
-                    key={path}
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => onSelect(path)}
-                    className={clsx(
-                      "min-w-0 cursor-pointer rounded-xl border bg-white/5 p-1.5 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-100",
-                      selected ? "border-amber-200/80" : "border-transparent hover:border-white/30",
-                    )}
-                  >
-                    <span className="relative block aspect-square overflow-hidden rounded-lg bg-black/20">
-                      <img
-                        src={thumb ?? source}
-                        alt=""
-                        loading="lazy"
-                        decoding="async"
-                        onError={event => {
-                          if (thumb && thumb !== source && event.currentTarget.getAttribute("src") === thumb) {
-                            event.currentTarget.src = source;
-                          }
-                        }}
-                        className="size-full object-cover"
-                        draggable={false}
-                      />
-                      {selected && (
-                        <span className="absolute right-1.5 bottom-1.5 rounded-full bg-amber-100 p-0.5 text-zinc-900">
-                          <RiCheckLine size={16} aria-hidden />
-                        </span>
-                      )}
-                    </span>
-                    <span className="block truncate px-0.5 pt-1.5 pb-0.5 text-xs text-zinc-300">{name}</span>
-                  </button>
+                  <div key={path} className="relative min-w-0">
+                    <button
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => onSelect(path)}
+                      className="fancy-player-cover-choice w-full min-w-0 cursor-pointer rounded-xl border p-1.5 text-left"
+                    >
+                      <span className="relative block aspect-square overflow-hidden rounded-lg bg-black/20">
+                        <img
+                          src={thumb ?? source}
+                          alt=""
+                          loading="lazy"
+                          decoding="async"
+                          onError={event => {
+                            if (thumb && thumb !== source && event.currentTarget.getAttribute("src") === thumb) {
+                              event.currentTarget.src = source;
+                            }
+                          }}
+                          className="size-full object-cover"
+                          draggable={false}
+                        />
+                        {selected && (
+                          <span className="fancy-player-cover-check absolute top-1.5 right-1.5 rounded-full p-0.5">
+                            <RiCheckLine size={16} aria-hidden />
+                          </span>
+                        )}
+                      </span>
+                      <span className="block truncate px-0.5 pt-1.5 pb-0.5 text-xs">{name}</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`裁切 ${name}`}
+                      className="fancy-player-cover-edit absolute bottom-9 left-3 inline-flex min-h-8 items-center gap-1 rounded-full px-2.5 text-xs"
+                      ref={button => {
+                        if (button && returnFocus.current === path) {
+                          returnFocus.current = null;
+                          button.focus();
+                        }
+                      }}
+                      onClick={() => setEditPath(path)}
+                    >
+                      <RiCropLine size={14} aria-hidden />
+                      裁切
+                    </button>
+                  </div>
                 );
               })}
             </div>
           ) : (
-            <div className="flex flex-col items-center gap-3 py-8 text-sm text-zinc-400">
+            <div className="flex flex-col items-center gap-3 py-8 text-sm">
               <RiImageLine size={28} aria-hidden />
               <p>图片册还是空的</p>
               <Button

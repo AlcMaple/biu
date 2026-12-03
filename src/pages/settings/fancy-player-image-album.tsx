@@ -48,9 +48,7 @@ const FancyPlayerImageAlbum = () => {
     <div className="space-y-3">
       <div className={isMobileLayout ? "flex flex-col items-stretch gap-2" : "flex items-center justify-between"}>
         <div className="min-w-0 text-sm text-zinc-500">
-          {images.length === 0
-            ? "尚未添加图片，切换歌曲时将使用歌曲封面作为背景"
-            : `已添加 ${images.length} 张图片，切换歌曲时随机选取`}
+          {images.length === 0 ? "尚未添加自定义图片" : `已添加 ${images.length} 张图片，切换歌曲时随机选取`}
         </div>
         <Button
           size="sm"

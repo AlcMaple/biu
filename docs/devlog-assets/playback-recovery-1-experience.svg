@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1072" height="528" viewBox="0 0 1072 528" role="img" aria-labelledby="title desc">
+  <title id="title">播放恢复（1/4）｜卡住以后会发生什么</title>
+  <desc id="desc">同一条时间轴上方是用户体验，下方是播放器动作。末尾标出主动暂停、切歌以及限流和服务异常的处理。</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8f8792"/></marker>
+    <style>
+      .title { font: 700 19px -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif; }
+      .subtitle { font: 12.5px -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif; }
+      .block { font: 700 14px -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif; }
+      .label { font: 700 12.5px -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif; }
+      .body { font: 11px -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif; }
+    </style>
+  </defs>
+  <rect x="1" y="1" width="1070" height="526" rx="14" fill="#fbfafb" stroke="#e2dcdf"/>
+  <text x="33" y="42" class="title" fill="#282529">播放恢复（1/4）｜卡住以后会发生什么</text>
+  <text x="33" y="66" class="subtitle" fill="#756f73">断流先从原进度恢复。候选用尽就暂停，当前曲目和进度都留给你。</text>
+  <text x="24" y="132" class="block" fill="#282529">用户看到的</text>
+  <text x="24" y="276" class="block" fill="#282529">播放器在做的</text>
+  <rect x="152" y="104" width="284" height="112" rx="10" fill="#edf7f1" stroke="#7fad91"/>
+  <text x="166" y="128" class="label" fill="#316247">正在听原曲</text>
+  <text x="166" y="151" class="body" fill="#316247">已有缓冲还能播，进度继续走。</text>
+  <text x="166" y="169" class="body" fill="#316247">短时网络变慢时可能听不出变化。</text>
+  <rect x="458" y="104" width="284" height="112" rx="10" fill="#fff8e8" stroke="#d9bd85"/>
+  <text x="472" y="128" class="label" fill="#7a6234">缓冲耗尽，出现卡顿</text>
+  <text x="472" y="151" class="body" fill="#7a6234">切换时可能看到</text>
+  <text x="472" y="169" class="body" fill="#7a6234">「播放卡顿，正在切换播放源…」</text>
+  <rect x="764" y="104" width="284" height="112" rx="10" fill="#f4f2f5" stroke="#c3bcc6"/>
+  <text x="778" y="128" class="label" fill="#282529">恢复后的结果</text>
+  <text x="778" y="151" class="body" fill="#316247">有可用源 · 同一首从断点接着播</text>
+  <text x="778" y="178" class="body" fill="#96434f">候选用尽 · 停在原曲与断点</text>
+  <text x="778" y="196" class="body" fill="#96434f">此时可以点播放手动重试。</text>
+  <rect x="152" y="248" width="284" height="114" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+  <text x="166" y="272" class="label" fill="#36566d">缓冲还能用就继续播</text>
+  <text x="166" y="295" class="body" fill="#36566d">记录实际播放位置和剩余缓冲。</text>
+  <text x="166" y="313" class="body" fill="#36566d">进度仍在走时继续用当前连接。</text>
+  <rect x="458" y="248" width="284" height="114" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+  <text x="472" y="272" class="label" fill="#36566d">同一次中断合并处理</text>
+  <text x="472" y="295" class="body" fill="#36566d">桌面读取连接错误，尽早确认断流。</text>
+  <text x="472" y="313" class="body" fill="#36566d">网页版判断媒体失败或站内地址失效。</text>
+  <rect x="764" y="248" width="284" height="114" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+  <text x="778" y="272" class="label" fill="#36566d">从同一首的有效地址恢复</text>
+  <text x="778" y="295" class="body" fill="#36566d">先用合适的备用地址，必要时重新取址。</text>
+  <text x="778" y="313" class="body" fill="#36566d">iPhone 网页按位置找片段，也可续接字节。</text>
+  <line x1="441" y1="160" x2="453" y2="160" stroke="#8f8792" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <line x1="747" y1="160" x2="759" y2="160" stroke="#8f8792" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <line x1="441" y1="304" x2="453" y2="304" stroke="#8f8792" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <line x1="747" y1="304" x2="759" y2="304" stroke="#8f8792" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <line x1="294" y1="223" x2="294" y2="241" stroke="#8f8792" stroke-width="1.4" stroke-dasharray="3 4"/>
+  <line x1="600" y1="223" x2="600" y2="241" stroke="#8f8792" stroke-width="1.4" stroke-dasharray="3 4"/>
+  <line x1="906" y1="223" x2="906" y2="241" stroke="#8f8792" stroke-width="1.4" stroke-dasharray="3 4"/>
+  <text x="24" y="396" class="block" fill="#282529">两种情况会让自动恢复停下来</text>
+  <rect x="24" y="412" width="498" height="92" rx="10" fill="#f4f2f5" stroke="#c3bcc6"/>
+  <text x="38" y="436" class="label" fill="#4a4450">你主动暂停或切歌</text>
+  <text x="38" y="459" class="body" fill="#4a4450">旧恢复随即作废。播放器遵循你刚做的选择。</text>
+  <rect x="544" y="412" width="504" height="92" rx="10" fill="#fdeef0" stroke="#d99aa5"/>
+  <text x="558" y="436" class="label" fill="#96434f">B 站限流或服务异常</text>
+  <text x="558" y="459" class="body" fill="#96434f">停止本次自动请求，保留歌曲和断点，等你稍后再点播放。</text>
+</svg>

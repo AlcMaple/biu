@@ -2,6 +2,7 @@ import { app, ipcMain, session } from "electron";
 import isDev from "electron-is-dev";
 import log from "electron-log";
 
+import { getPlaybackMediaStatus } from "../network/media-status";
 import { autoUpdater, getAutomaticUpdateDisabledReason } from "../updater";
 import { channel } from "./channel";
 
@@ -83,4 +84,7 @@ export function registerAppHandlers() {
   ipcMain.handle(channel.app.setProxySettings, async (_, proxySettings: ProxySettings) => {
     await applyProxySettings(proxySettings);
   });
+  ipcMain.handle(channel.app.getPlaybackMediaStatus, (event, url: unknown) =>
+    getPlaybackMediaStatus(event.sender.id, url),
+  );
 }

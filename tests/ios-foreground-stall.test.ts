@@ -1,6 +1,7 @@
 import { addToast } from "@heroui/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { getAudioUrl } from "@/common/utils/audio";
 import { audio, usePlayList } from "@/store/play-list";
 import { usePlayProgress } from "@/store/play-progress";
 
@@ -8,6 +9,7 @@ vi.mock("@/platform/web-log-transport", () => ({ reportWebLog: vi.fn(), installW
 vi.mock("@heroui/react", () => ({ addToast: vi.fn() }));
 vi.mock("@/common/utils/audio", async importOriginal => ({
   ...(await importOriginal<typeof import("@/common/utils/audio")>()),
+  getAudioUrl: vi.fn(),
   isUrlValid: (url: string | undefined) => Boolean(url),
 }));
 
@@ -44,6 +46,12 @@ describe("iOS 前台播放中断", () => {
   beforeEach(async () => {
     vi.useFakeTimers();
     vi.clearAllMocks();
+    vi.mocked(getAudioUrl).mockResolvedValue({
+      audioUrl: "",
+      audioUrlCandidates: [],
+      audioCodecs: "",
+      isLossless: false,
+    });
     vi.spyOn(navigator, "userAgent", "get").mockReturnValue("iPhone AppleWebKit");
     class FakeMse extends EventTarget {
       duration = NaN;
@@ -76,15 +84,15 @@ describe("iOS 前台播放中断", () => {
     expect(getSource().duration).toBe(123);
   });
 
-  test("已开播的流断开时，直连从断点而不是起点继续", async () => {
+  test("已开播的流断开且没有备用源时，停在原曲和断点", async () => {
     startMidSong();
     stream.error(new TypeError("Load failed"));
     await settle();
-    expect(audio.src).toBe("/media/one");
-    audio.currentTime = 0;
-    audio.dispatchEvent(new Event("loadedmetadata"));
-    expect(audio.currentTime).toBe(46);
-    expect(audio.paused).toBe(false);
+    expect(audio.paused).toBe(true);
+    expect(usePlayList.getState().playId).toBe("one");
+    expect(usePlayProgress.getState().currentTime).toBe(46);
+    expect(getAudioUrl).toHaveBeenCalledTimes(1);
+    expect(requests).toHaveBeenCalledTimes(1);
   });
 
   test("没有 waiting/stalled 也能续播；直连仍不走则显示播放，点击从断点重新挂载", async () => {
@@ -150,8 +158,7 @@ describe("iOS 前台播放中断", () => {
 
   test("旧歌等待直连定位时切歌，旧的 loadedmetadata 不会把新歌跳走", async () => {
     startMidSong();
-    stream.error(new TypeError("Load failed"));
-    await settle();
+    await vi.advanceTimersByTimeAsync(12_000);
     expect(audio.src).toBe("/media/one");
     play("two");
     audio.currentTime = 0;

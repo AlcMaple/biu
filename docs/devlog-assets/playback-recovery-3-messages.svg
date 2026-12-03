@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1072" height="595" viewBox="0 0 1072 595" role="img" aria-labelledby="title desc">
+  <title id="title">播放恢复（3/4）｜每条提示对应什么动作</title>
+  <desc id="desc">列出播放器弹出通知的原文、触发条件和用户可执行的操作。永久失效提示单独列出。</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8f8792"/></marker>
+    <style>
+      .title { font: 700 19px -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif; }
+      .subtitle { font: 12.5px -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif; }
+      .block { font: 700 14px -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif; }
+      .label { font: 700 12.5px -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif; }
+      .body { font: 11px -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif; }
+    </style>
+  </defs>
+  <rect x="1" y="1" width="1070" height="593" rx="14" fill="#fbfafb" stroke="#e2dcdf"/>
+  <text x="33" y="42" class="title" fill="#282529">播放恢复（3/4）｜每条提示对应什么动作</text>
+  <text x="33" y="66" class="subtitle" fill="#756f73">恢复中的提示可以先等。已经暂停时，按提示从当前曲目和进度重新开始。</text>
+  <text x="24" y="104" class="block" fill="#282529">播放时出现的弹出通知</text>
+  <text x="38" y="130" class="label" fill="#282529">提示原文</text>
+  <text x="456" y="130" class="label" fill="#282529">什么时候会出现</text>
+  <text x="738" y="130" class="label" fill="#282529">你可以做什么</text>
+  <rect x="24" y="146" width="1024" height="43" rx="9" fill="#eef4f8" stroke="#91adc1"/>
+  <text x="38" y="170" class="label" fill="#36566d">播放卡顿，正在切换播放源…</text>
+  <text x="456" y="170" class="body" fill="#36566d">播放器正在试同一首的备用地址。</text>
+  <text x="738" y="170" class="body" fill="#36566d">等它继续。你也可以暂停或切歌。</text>
+  <rect x="24" y="196" width="1024" height="43" rx="9" fill="#eef4f8" stroke="#91adc1"/>
+  <text x="38" y="220" class="label" fill="#36566d">播放卡顿，正在重新获取播放源…</text>
+  <text x="456" y="220" class="body" fill="#36566d">已更新当前歌曲的播放地址。</text>
+  <text x="738" y="220" class="body" fill="#36566d">等它从当前位置接回。</text>
+  <rect x="24" y="246" width="1024" height="43" rx="9" fill="#fff8e8" stroke="#d9bd85"/>
+  <text x="38" y="270" class="label" fill="#7a6234">播放源连不上，点击播放从断点继续</text>
+  <text x="456" y="270" class="body" fill="#7a6234">媒体连接失败，自动恢复未成功。</text>
+  <text x="738" y="270" class="body" fill="#7a6234">确认网络恢复后，在当前曲目点播放。</text>
+  <rect x="24" y="296" width="1024" height="59" rx="9" fill="#fff8e8" stroke="#d9bd85"/>
+  <text x="38" y="320" class="label" fill="#7a6234">播放源拒绝了连接，点击播放从断点继续</text>
+  <text x="456" y="320" class="body" fill="#7a6234">媒体端拒绝连接，自动恢复未成功。</text>
+  <text x="738" y="320" class="body" fill="#7a6234">先用 B 站打开原稿件确认能否播放，</text>
+  <text x="738" y="336" class="body" fill="#7a6234">再回 Biu 点播放。</text>
+  <rect x="24" y="362" width="1024" height="43" rx="9" fill="#fff8e8" stroke="#d9bd85"/>
+  <text x="38" y="386" class="label" fill="#7a6234">播放中断，点击播放从断点继续</text>
+  <text x="456" y="386" class="body" fill="#7a6234">当前音频仍无法恢复。</text>
+  <text x="738" y="386" class="body" fill="#7a6234">保留曲目和进度，点播放手动重试。</text>
+  <rect x="24" y="412" width="1024" height="43" rx="9" fill="#fdeef0" stroke="#d99aa5"/>
+  <text x="38" y="436" class="label" fill="#96434f">被 B 站限流了，已暂停播放，请过几分钟再点播放</text>
+  <text x="456" y="436" class="body" fill="#96434f">上游要求放慢请求。</text>
+  <text x="738" y="436" class="body" fill="#96434f">过几分钟再点一次播放。</text>
+  <rect x="24" y="462" width="1024" height="59" rx="9" fill="#fdeef0" stroke="#d99aa5"/>
+  <text x="38" y="486" class="label" fill="#96434f">播放服务暂时不可用（HTTP 503），</text>
+  <text x="38" y="502" class="label" fill="#96434f">请稍后再点播放</text>
+  <text x="456" y="486" class="body" fill="#96434f">取址或媒体服务异常。</text>
+  <text x="456" y="502" class="body" fill="#96434f">503 是实际状态码示例。</text>
+  <text x="738" y="486" class="body" fill="#96434f">稍后点播放。重试仍失败时记录时间与状态码。</text>
+  <rect x="24" y="528" width="1024" height="43" rx="9" fill="#f4f2f5" stroke="#c3bcc6"/>
+  <text x="38" y="552" class="label" fill="#4a4450">「曲名」已失效，已自动移除</text>
+  <text x="456" y="552" class="body" fill="#4a4450">B 站明确给出该稿件的失效状态。</text>
+  <text x="738" y="552" class="body" fill="#4a4450">需要时到 B 站核对稿件状态。</text>
+</svg>

@@ -1,5 +1,5 @@
 import log from "electron-log";
-import got from "got";
+import got, { HTTPError } from "got";
 import { createHash } from "node:crypto";
 
 import { UserAgent } from "../../network/user-agent";
@@ -16,8 +16,10 @@ const getMixinKey = (orig: string) =>
     .join("")
     .slice(0, 32);
 
+export class WbiRateLimitError extends Error {}
+
 // 获取最新的 img_key 和 sub_key
-const getWbiKeys = async (cookie: string) => {
+const getWbiKeys = async (cookie: string, signal?: AbortSignal) => {
   try {
     const { body } = await got.get("https://api.bilibili.com/x/web-interface/nav", {
       headers: {
@@ -26,24 +28,31 @@ const getWbiKeys = async (cookie: string) => {
         Referer: "https://www.bilibili.com/",
       },
       responseType: "json",
+      signal,
+      followRedirect: false,
+      retry: { limit: 0 },
+      timeout: { request: 15_000 },
     });
 
-    const data = (body as any).data;
-    const { img_url, sub_url } = data.wbi_img || {};
+    const response = body as { code?: number; data?: { wbi_img?: { img_url?: string; sub_url?: string } } };
+    if (response.code === -412 || response.code === -352) throw new WbiRateLimitError("B 站限制了签名请求");
+    const { img_url, sub_url } = response.data?.wbi_img ?? {};
 
     return {
       img_key: img_url?.slice(img_url.lastIndexOf("/") + 1, img_url.lastIndexOf(".")),
       sub_key: sub_url?.slice(sub_url.lastIndexOf("/") + 1, sub_url.lastIndexOf(".")),
     };
   } catch (error) {
-    log.error("Failed to get Wbi keys:", error);
+    const status = error instanceof HTTPError ? error.response.statusCode : undefined;
+    if (signal || status === 412 || status === 429 || error instanceof WbiRateLimitError) throw error;
+    log.error("Failed to get Wbi keys", status ?? (error instanceof Error ? error.name : "unknown"));
     return { img_key: "", sub_key: "" };
   }
 };
 
 // 为请求参数进行 wbi 签名
-export const encodeParamsWbi = async (params: Record<string, any>, cookie: string) => {
-  const { img_key, sub_key } = await getWbiKeys(cookie);
+export const encodeParamsWbi = async (params: Record<string, any>, cookie: string, signal?: AbortSignal) => {
+  const { img_key, sub_key } = await getWbiKeys(cookie, signal);
 
   if (!img_key || !sub_key) {
     return params;

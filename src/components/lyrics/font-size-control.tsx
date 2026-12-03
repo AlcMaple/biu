@@ -4,14 +4,15 @@ interface FontSizeControlProps {
   value: number;
   min?: number;
   max?: number;
+  valueLabel?: string;
   onChange: (next: number) => void;
 }
 
-const FontSizeControl = ({ value, min = 12, max = 48, onChange }: FontSizeControlProps) => (
+const FontSizeControl = ({ value, min = 12, max = 48, valueLabel, onChange }: FontSizeControlProps) => (
   <div className="flex flex-col gap-1 px-3 py-2">
     <div className="flex items-center justify-between text-sm">
       <span>字号</span>
-      <span className="text-foreground-500 text-xs">{Math.round(value)}px</span>
+      <span className="text-foreground-500 text-xs">{valueLabel ?? `${Math.round(value)}px`}</span>
     </div>
     <Slider
       aria-label="调整字号"

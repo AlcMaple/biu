@@ -1,6 +1,5 @@
-import { usePlaylistSession } from "@/store/playlist-session";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router";
+import { useLocation, useNavigate, useParams } from "react-router";
 
 import {
   addToast,
@@ -18,6 +17,7 @@ import {
   useDisclosure,
 } from "@heroui/react";
 import {
+  RiArrowGoBackLine,
   RiDeleteBinLine,
   RiEraserLine,
   RiErrorWarningLine,
@@ -31,6 +31,7 @@ import {
   RiFocus3Line,
   RiPlayListAddLine,
   RiSearchLine,
+  RiShuffleLine,
   RiStarLine,
   RiStarOffLine,
 } from "@remixicon/react";
@@ -65,10 +66,12 @@ import { useHeartbeat } from "@/store/heartbeat";
 import { type LocalFavItem, useLocalFavItemsStore } from "@/store/local-fav-items";
 import { useModalStore } from "@/store/modal";
 import { isSame, usePlayList } from "@/store/play-list";
+import { usePlaylistSession } from "@/store/playlist-session";
 import { useSettings } from "@/store/settings";
 import { getItemTagIdsFromMap, useTagStore } from "@/store/tags";
 
 import Header from "../header";
+import { applyShuffleOrder, createShuffleRanks } from "./shuffle-order";
 
 const durationToSeconds = (d: number | string | undefined): number => {
   return parseDuration(d) ?? 0;
@@ -102,6 +105,9 @@ const LocalFavorites = () => {
   const session = usePlaylistSession();
   const { id: folderIdStr } = useParams();
   const folderId = Number(folderIdStr);
+  const { key: locationKey, pathname } = useLocation();
+  // 直接更改地址栏的 hash 时，不同歌单可能共用路由的默认 key。
+  const visitKey = `${pathname}:${locationKey}`;
   const navigate = useNavigate();
 
   const scrollRef = useRef<ScrollRefObject>(null);
@@ -111,6 +117,11 @@ const LocalFavorites = () => {
   const [keyword, setKeyword] = useState("");
   const [sortKey, setSortKey] = useState<MusicListSortKey>("time");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+  const [shuffleState, setShuffleState] = useState<{
+    visitKey: string;
+    ranks: ReadonlyMap<string, number>;
+    active: boolean;
+  } | null>(null);
   const [activeTagIds, setActiveTagIds] = useState<number[]>([]);
   const [isLogOpen, setIsLogOpen] = useState(false);
   const [manualTarget, setManualTarget] = useState<LocalFavItem | null>(null);
@@ -138,7 +149,7 @@ const LocalFavorites = () => {
   // 封面始终跟随歌单内最新收藏的一首，而非创建/迁移时写死的 folder.cover（否则增删歌曲后封面不再同步）
   const latestCover = useMemo(() => getLocalFolderLatestCover(rawItems), [rawItems]);
 
-  const items = useMemo(() => {
+  const sortedItems = useMemo(() => {
     let result = rawItems;
     if (keyword.trim()) {
       const kw = keyword.trim().toLowerCase();
@@ -171,6 +182,25 @@ const LocalFavorites = () => {
       return sign * diff;
     });
   }, [rawItems, keyword, sortKey, sortDir, activeTagIds, itemTags]);
+
+  const currentShuffle = shuffleState?.visitKey === visitKey ? shuffleState : null;
+  const shuffleRanks = currentShuffle?.ranks;
+  const isShuffled = Boolean(currentShuffle?.active);
+  const lastShuffledItems = useMemo(
+    () => (shuffleRanks ? applyShuffleOrder(sortedItems, shuffleRanks) : sortedItems),
+    [sortedItems, shuffleRanks],
+  );
+  const items = isShuffled ? lastShuffledItems : sortedItems;
+
+  const handleShuffle = () => {
+    if (items.length < 2) return;
+    const previousItems = items.length > 2 ? lastShuffledItems : items;
+    setShuffleState({ visitKey, ranks: createShuffleRanks(rawItems, sortedItems, previousItems), active: true });
+  };
+
+  const handleRestoreOrder = useCallback(() => {
+    setShuffleState(previous => (previous?.active ? { ...previous, active: false } : previous));
+  }, []);
 
   const handleLocate = useCallback(() => {
     const playItem = usePlayList.getState().getPlayItem();
@@ -217,6 +247,10 @@ const LocalFavorites = () => {
     setIsLogOpen(false);
   }, [folderIdStr]);
 
+  useEffect(() => {
+    setShuffleState(null);
+  }, [visitKey]);
+
   // 打开收藏夹时后台检测 B 站资源失效状态并打标记，顺带补全缺失的播放量和时长
   // （二者共用同一批 infos 请求；每次启动每个收藏夹只检测一次）
   useEffect(() => {
@@ -246,16 +280,18 @@ const LocalFavorites = () => {
       .catch(() => invalidCheckedFolders.delete(key));
   }, [folderId, session, updateInvalidFlags, updatePlayCounts, updateDurations]);
 
-  const handleSort = useCallback((key: MusicListSortKey) => {
-    setSortKey(prev => {
-      if (prev === key) {
+  const handleSort = useCallback(
+    (key: MusicListSortKey) => {
+      handleRestoreOrder();
+      if (!isShuffled && sortKey === key) {
         setSortDir(dir => (dir === "asc" ? "desc" : "asc"));
-        return prev;
+        return;
       }
+      setSortKey(key);
       setSortDir("desc");
-      return key;
-    });
-  }, []);
+    },
+    [handleRestoreOrder, isShuffled, sortKey],
+  );
 
   const itemToPlayItem = useCallback((item: LocalFavItem) => {
     if (item.source === "local") {
@@ -493,6 +529,19 @@ const LocalFavorites = () => {
 
   const dropdownMenuItems = [
     {
+      key: "shuffle-order",
+      label: isShuffled ? "重新打乱" : "打乱顺序",
+      startContent: <RiShuffleLine size={18} />,
+      onPress: handleShuffle,
+    },
+    {
+      key: "restore-order",
+      label: "恢复原顺序",
+      hidden: !isShuffled,
+      startContent: <RiArrowGoBackLine size={18} />,
+      onPress: handleRestoreOrder,
+    },
+    {
       key: "share-folder",
       label: "分享歌单",
       hidden: !rawItems.some(item => item.source !== "local" && !item.invalid),
@@ -601,7 +650,11 @@ const LocalFavorites = () => {
                 <RiMoreLine />
               </Button>
             </DropdownTrigger>
-            <DropdownMenu aria-label="收藏夹操作" items={dropdownMenuItems.filter(item => !item.hidden)}>
+            <DropdownMenu
+              aria-label="收藏夹操作"
+              disabledKeys={items.length < 2 ? ["shuffle-order"] : []}
+              items={dropdownMenuItems.filter(item => !item.hidden)}
+            >
               {item => (
                 <DropdownItem
                   key={item.key}
@@ -629,7 +682,7 @@ const LocalFavorites = () => {
           hidePubTime={false}
           timeTitle="收藏时间"
           sortable={["title", "playCount", "time", "duration"]}
-          sortBy={sortKey}
+          sortBy={isShuffled ? null : sortKey}
           sortDir={sortDir}
           onSort={handleSort}
         />

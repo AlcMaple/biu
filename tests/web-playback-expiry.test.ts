@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { isUrlValid } from "@/common/utils/audio";
+import { isPlaybackUrlExpiring } from "@/common/utils/playback-url";
 import { usePlayProgress } from "@/store/play-progress";
 import { BILIBILI_MEDIA_PROXY_PREFIX } from "@shared/bilibili-web-proxy";
 
@@ -17,7 +18,24 @@ describe("Web 同源媒体地址有效期", () => {
   it("旧格式（无到期提示）的同源地址保持原行为", () => {
     expect(isUrlValid(TOKEN)).toBe(true);
   });
+
+  it("Web token 和桌面签名地址使用相同的五分钟余量", () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_800_000_000_000);
+    try {
+      for (const url of [tokenExpiry, cdnDeadline]) {
+        expect(isUrlValid(url(300))).toBe(false);
+        expect(isPlaybackUrlExpiring(url(300))).toBe(true);
+        expect(isUrlValid(url(301))).toBe(true);
+        expect(isPlaybackUrlExpiring(url(301))).toBe(false);
+      }
+    } finally {
+      now.mockRestore();
+    }
+  });
 });
+
+const tokenExpiry = (seconds: number) => `${TOKEN}?e=${nowSeconds() + seconds}`;
+const cdnDeadline = (seconds: number) => `https://upos.bilivideo.com/audio.m4s?deadline=${nowSeconds() + seconds}`;
 
 describe("播放进度落盘", () => {
   afterEach(() => localStorage.clear());

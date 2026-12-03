@@ -83,6 +83,7 @@ export const channel = {
     onBeforeQuit: "app:on-before-quit",
     isDev: "app:is-dev",
     setProxySettings: "app:set-proxy-settings",
+    getPlaybackMediaStatus: "app:get-playback-media-status",
   },
   cookie: {
     get: "cookie:get",
@@ -105,6 +106,12 @@ export const channel = {
     readSourceFile: "fancy-player:read-source-file",
     saveThumb: "fancy-player:save-thumb",
     removeThumb: "fancy-player:remove-thumb",
+  },
+  fancyVideo: {
+    prepare: "fancy-video:prepare",
+    write: "fancy-video:write",
+    finish: "fancy-video:finish",
+    cancel: "fancy-video:cancel",
   },
   window: {
     toggleMini: "window:toggle-mini",

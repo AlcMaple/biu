@@ -1,5 +1,12 @@
+import type { FancyVideoPreparation, FancyVideoRequest, FancyVideoResult } from "../fancy-video";
+
 declare global {
   type AppPlatForm = "macos" | "windows" | "linux";
+
+  interface PlaybackMediaStatus {
+    httpStatus?: number;
+    netError?: string;
+  }
 
   type StoreName = keyof StoreDataMap;
   interface LocalMusicItem {
@@ -70,6 +77,7 @@ declare global {
     getPlatform: () => AppPlatForm;
     /** 更新网络代理设置 */
     setProxySettings: (proxySettings: ProxySettings) => Promise<void>;
+    getPlaybackMediaStatus: (url: string) => Promise<PlaybackMediaStatus | undefined>;
     /** 上报当前播放状态到主进程（用于任务栏按钮切换） */
     updatePlaybackState: (isPlaying: boolean) => void;
     /** 订阅主进程下发的快捷键命令 */
@@ -160,6 +168,10 @@ declare global {
     saveFancyPlayerThumb: (sourcePath: string, data: Uint8Array) => Promise<string | null>;
     /** 删除精美播放器图片对应的缩略图缓存 */
     removeFancyPlayerThumb: (sourcePath: string) => Promise<boolean>;
+    prepareFancyVideo: (request: FancyVideoRequest) => Promise<FancyVideoPreparation>;
+    writeFancyVideo: (id: string, videoFrames: Uint8Array, count: number) => Promise<boolean>;
+    finishFancyVideo: (id: string) => Promise<FancyVideoResult>;
+    cancelFancyVideo: (id: string) => Promise<void>;
     /**
      * 【调试】私人FM 按切歌逐首日志：每次切歌把切走的那首追加一行到 `logs/heartbeat/fm-<时间戳>.txt`，
      * 行首带 `seq`（该歌在播放队列里的序号）。`reset: true` 开新一轮（新文件+轮次头）；`song` 为刚切走的歌名。
