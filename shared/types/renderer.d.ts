@@ -8,6 +8,11 @@ declare global {
     netError?: string;
   }
 
+  interface PlaybackSourceProbe {
+    httpStatus: number;
+    reachable: boolean;
+  }
+
   type StoreName = keyof StoreDataMap;
   interface LocalMusicItem {
     id: string;
@@ -78,6 +83,7 @@ declare global {
     /** 更新网络代理设置 */
     setProxySettings: (proxySettings: ProxySettings) => Promise<void>;
     getPlaybackMediaStatus: (url: string) => Promise<PlaybackMediaStatus | undefined>;
+    probePlaybackSource: (url: string) => Promise<PlaybackSourceProbe | undefined>;
     /** 上报当前播放状态到主进程（用于任务栏按钮切换） */
     updatePlaybackState: (isPlaying: boolean) => void;
     /** 订阅主进程下发的快捷键命令 */

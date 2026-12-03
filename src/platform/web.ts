@@ -356,6 +356,7 @@ const platform: Platform = {
   getPlatform: getWebPlatform,
   setProxySettings: asyncNoop,
   getPlaybackMediaStatus: async () => undefined,
+  probePlaybackSource: async () => undefined,
   updatePlaybackState: noop,
   onShortcutCommand: unsubscribe,
   registerShortcut: async () => false,

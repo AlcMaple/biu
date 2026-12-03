@@ -84,6 +84,7 @@ export const channel = {
     isDev: "app:is-dev",
     setProxySettings: "app:set-proxy-settings",
     getPlaybackMediaStatus: "app:get-playback-media-status",
+    probePlaybackSource: "app:probe-playback-source",
   },
   cookie: {
     get: "cookie:get",

@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:lang="zh-CN" width="920" height="350" viewBox="0 0 920 350" role="img" aria-labelledby="title desc">
+  <title id="title">下一首暂时接不上时会怎样（3/3）</title>
+  <desc id="desc">后台遇到限流或服务错误时立即停止自动请求，允许当前曲目播完后留在原曲并显示提示。普通候选失败时仍可按顺序检查下一条。</desc>
+  <style>
+    text { font-family: -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif; }
+    .heading { font-size: 19px; font-weight: 700; fill: #282529; }
+    .sub { font-size: 12.5px; fill: #756f73; }
+    .section { font-size: 14px; font-weight: 700; fill: #282529; }
+    .label { font-size: 12.5px; font-weight: 700; }
+    .body { font-size: 11px; }
+    .neutral { fill: #4a4450; }
+    .blue { fill: #36566d; }
+    .red { fill: #96434f; }
+    .yellow { fill: #7a6234; }
+  </style>
+  <rect x="1" y="1" width="918" height="348" rx="14" fill="#fbfafb" stroke="#e2dcdf"/>
+  <text x="24" y="36" class="heading">下一首暂时接不上时会怎样（3/3）</text>
+  <text x="24" y="59" class="sub">模拟 HTTP 429 时，只发出 1 笔后台检查。当前歌曲播完停住，下一首的正式播放请求为 0。</text>
+  <path d="M24 77H896" stroke="#e2dcdf"/>
+
+  <text x="24" y="102" class="section">后台检查结果与播放器提示</text>
+  <rect x="24" y="118" width="872" height="33" rx="9" fill="#f4f2f5" stroke="#c3bcc6"/>
+  <text x="38" y="140" class="label neutral">什么情况</text>
+  <text x="224" y="140" class="label neutral">提示文案</text>
+  <text x="522" y="140" class="label neutral">出现位置与时机</text>
+  <text x="729" y="140" class="label neutral">用户能做什么</text>
+
+  <rect x="24" y="160" width="872" height="56" rx="9" fill="#fdeef0" stroke="#d99aa5"/>
+  <path d="M210 167v42M508 167v42M715 167v42" stroke="#d99aa5" opacity="0.6"/>
+  <text x="38" y="183" class="label red">B 站限流</text>
+  <text x="38" y="201" class="body red">HTTP 412 或 429</text>
+  <text x="224" y="183" class="body red">被 B 站限流了，已暂停播放，</text>
+  <text x="224" y="201" class="body red">请过几分钟再点播放</text>
+  <text x="522" y="183" class="body red">播放器弹出通知。</text>
+  <text x="522" y="201" class="body red">当前曲目正常播完后停住。</text>
+  <text x="729" y="192" class="body red">过几分钟再点播放。</text>
+
+  <rect x="24" y="224" width="872" height="56" rx="9" fill="#fdeef0" stroke="#d99aa5"/>
+  <path d="M210 231v42M508 231v42M715 231v42" stroke="#d99aa5" opacity="0.6"/>
+  <text x="38" y="247" class="label red">播放服务异常</text>
+  <text x="38" y="265" class="body red">HTTP 5xx</text>
+  <text x="224" y="247" class="body red">播放服务暂时不可用（HTTP {状态码}），</text>
+  <text x="224" y="265" class="body red">请稍后再点播放</text>
+  <text x="522" y="247" class="body red">播放器弹出通知。</text>
+  <text x="522" y="265" class="body red">当前曲目正常播完后停住。</text>
+  <text x="729" y="256" class="body red">稍后再点播放。</text>
+
+  <rect x="24" y="296" width="872" height="34" rx="9" fill="#eef4f8" stroke="#91adc1"/>
+  <text x="38" y="318" class="label blue">单条地址超时或返回 404</text>
+  <text x="224" y="318" class="body blue">后台按间隔尝试下一条。候选用完时保留原地址，由切歌后的正常播放处理。</text>
+</svg>

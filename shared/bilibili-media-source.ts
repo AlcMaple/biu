@@ -1,3 +1,5 @@
+export const PLAYBACK_SOURCE_PROBE_MIN_INTERVAL_MS = 1000;
+
 const MAX_MEDIA_URL_LENGTH = 8192;
 const MEDIA_PATH_PREFIXES = ["/upgcxcode/", "/v1/resource/", "/bfs/music/", "/audio/"] as const;
 

@@ -20,6 +20,18 @@ import {
   toBiliRateLimitError,
 } from "@/common/utils/bili-rate-limit";
 import { tryBv2av } from "@/common/utils/bv";
+import {
+  DEFAULT_PREFETCH_LEAD_SECONDS,
+  desktopPlaybackKey,
+  desktopPrefetchLeadSeconds,
+  forgetDesktopHost,
+  rememberedDesktopUrl,
+  rememberDesktopHost,
+  rememberDesktopPreparation,
+  scheduleDesktopPlaybackProbe,
+  type DesktopPlaybackHosts,
+  type DesktopPreparationSample,
+} from "@/common/utils/desktop-playback-memory";
 import { InvalidMediaRange, MediaReadError } from "@/common/utils/media-byte-stream";
 import {
   attachMediaSourceAudio,
@@ -42,6 +54,7 @@ import platform, { isElectron, log } from "@/platform";
 import { getAudioSongInfo } from "@/service/audio-song-info";
 import { getPlayerPagelist } from "@/service/player-pagelist";
 import { getWebInterfaceView } from "@/service/web-interface-view";
+import { isAllowedBilibiliMediaUrl } from "@shared/bilibili-media-source";
 import { BILIBILI_MEDIA_TOKEN_MISS_HEADER, isBilibiliMediaProxyUrl } from "@shared/bilibili-web-proxy";
 
 import { useLocalFavItemsStore } from "./local-fav-items";
@@ -49,7 +62,7 @@ import { usePlayProgress } from "./play-progress";
 import { recordPlayCount } from "./play-ranking";
 import { createPlayRankingTracker } from "./play-ranking-tracker";
 import { bindSleepTimer, consumeSleepTimerOnEnded } from "./sleep-timer";
-import { getUserSessionSignal } from "./user";
+import { getUserSessionSignal, useUser } from "./user";
 
 export type PlayDataType = "mv" | "audio";
 
@@ -135,6 +148,8 @@ interface State {
   randomFuture: string[];
   /** 本轮随机已播歌曲 id 集合：用于「播完全部歌曲前不重复」，全部播完后清空开启新一轮 */
   randomPlayedIds: string[];
+  desktopPlaybackHosts: DesktopPlaybackHosts;
+  desktopPreparationSamples: DesktopPreparationSample[];
 }
 
 export interface PlayItem {
@@ -198,13 +213,37 @@ const shareQueuedDashRequest = createPlaybackRequests<Awaited<ReturnType<typeof 
 const shareQueuedAudioRequest = createPlaybackRequests<Awaited<ReturnType<typeof getAudioUrl>>>();
 const shareQueuedPageRequest = createPlaybackRequests<Awaited<ReturnType<typeof getPlayerPagelist>>>();
 
-const getQueuedDashUrl = (bvid: string, cid: string | number, signal: AbortSignal) =>
-  shareQueuedDashRequest(JSON.stringify([bvid, String(cid)]), signal, requestSignal =>
+type AudioSources = Pick<
+  PlayData,
+  "audioUrl" | "audioUrlCandidates" | "audioCodecs" | "audioBandwidth" | "isLossless" | "isDolby"
+>;
+
+function preferDesktopSource<T extends AudioSources>(source: T, track: Parameters<typeof desktopPlaybackKey>[0]): T {
+  if (!source) return source;
+  const key = desktopPlaybackKey(track, source, useUser.getState().user?.mid ?? 0);
+  if (!key) return source;
+  const candidates = [source.audioUrl, ...(source.audioUrlCandidates ?? [])].filter((url): url is string =>
+    Boolean(url && !isPlaybackUrlExpiring(url)),
+  );
+  const preferred = rememberedDesktopUrl(usePlayList.getState().desktopPlaybackHosts, key, candidates);
+  return preferred && preferred !== source.audioUrl ? { ...source, audioUrl: preferred } : source;
+}
+
+const getQueuedDashUrl = (bvid: string, cid: string | number, signal: AbortSignal) => {
+  const response = shareQueuedDashRequest(JSON.stringify([bvid, String(cid)]), signal, requestSignal =>
     getDashUrl(bvid, cid, undefined, { signal: requestSignal }),
   );
+  return isElectron
+    ? response.then(source => preferDesktopSource(source, { type: "mv", bvid, cid: String(cid) }))
+    : response;
+};
 
-const getQueuedAudioUrl = (sid: number, signal: AbortSignal) =>
-  shareQueuedAudioRequest(String(sid), signal, requestSignal => getAudioUrl(sid, { signal: requestSignal }));
+const getQueuedAudioUrl = (sid: number, signal: AbortSignal) => {
+  const response = shareQueuedAudioRequest(String(sid), signal, requestSignal =>
+    getAudioUrl(sid, { signal: requestSignal }),
+  );
+  return isElectron ? response.then(source => preferDesktopSource(source, { type: "audio", sid })) : response;
+};
 
 const getMVData = async (bvid: string, existing?: PlayData, signal?: AbortSignal): Promise<PlayData[]> => {
   // 队列已有标题、封面、作者，切歌只缺分 P。view 可能捎带数 MB 的合集详情，
@@ -548,6 +587,7 @@ let recoveringDirect = false;
 let resetStallWatchdog: (() => void) | undefined;
 interface MediaMount {
   controller: AbortController;
+  userSession: AbortSignal;
   playRequested: boolean;
   failed: boolean;
   hasPlayed?: boolean;
@@ -556,7 +596,12 @@ interface MediaMount {
   probe?: Promise<MediaProbe>;
 }
 
-const newMediaMount = (): MediaMount => ({ controller: new AbortController(), playRequested: false, failed: false });
+const newMediaMount = (): MediaMount => ({
+  controller: new AbortController(),
+  userSession: getUserSessionSignal(),
+  playRequested: false,
+  failed: false,
+});
 let mediaMount = newMediaMount();
 
 const advanceMediaMount = () => {
@@ -1098,6 +1143,8 @@ export const usePlayList = create<State & Action>()(
         randomFuture: [],
         randomPlayedIds: [],
         list: [],
+        desktopPlaybackHosts: {},
+        desktopPreparationSamples: [],
         init: async () => {
           logMediaCapabilityOnce();
           if (audio) {
@@ -1308,8 +1355,18 @@ export const usePlayList = create<State & Action>()(
             };
             audio.onplaying = () => {
               if (!sourceNeedsReload) {
+                const firstPlaying = !mediaMount.hasPlayed;
                 mediaMount.hasPlayed = true;
                 mediaMount.playingFrom = audio.currentTime;
+                if (firstPlaying && isElectron && !mediaMount.userSession.aborted) {
+                  const item = get().getPlayItem();
+                  const key = item && desktopPlaybackKey(item, item, useUser.getState().user?.mid ?? 0);
+                  if (key) {
+                    const previous = get().desktopPlaybackHosts;
+                    const hosts = rememberDesktopHost(previous, key, currentSourceUrl);
+                    if (hosts !== previous) set({ desktopPlaybackHosts: hosts });
+                  }
+                }
               }
               if (isAppleMobileWebKit()) watchIosPlayback();
               else clearStallWatchdog();
@@ -2261,6 +2318,10 @@ export const usePlayList = create<State & Action>()(
         playId: state.playId,
         nextId: state.nextId,
         shouldKeepPagesOrderInRandomPlayMode: state.shouldKeepPagesOrderInRandomPlayMode,
+        ...(isElectron && {
+          desktopPlaybackHosts: state.desktopPlaybackHosts,
+          desktopPreparationSamples: state.desktopPreparationSamples,
+        }),
       }),
     },
   ),
@@ -2319,6 +2380,20 @@ async function handlePlaybackFailure(
   if (httpStatus && httpStatus >= 500) {
     holdPlaybackForServerError(httpStatus);
     return;
+  }
+
+  if (
+    isElectron &&
+    item &&
+    !mount.userSession.aborted &&
+    (probe.netError || httpStatus === 403 || httpStatus === 404)
+  ) {
+    const key = desktopPlaybackKey(item, item, useUser.getState().user?.mid ?? 0);
+    const previous = usePlayList.getState().desktopPlaybackHosts;
+    if (key) {
+      const hosts = forgetDesktopHost(previous, key, failedSrc);
+      if (hosts !== previous) usePlayList.setState({ desktopPlaybackHosts: hosts });
+    }
   }
 
   if (item?.source !== "local" && (await tryFailoverAudioSource(playId, failedSrc, probe, mount))) return;
@@ -2586,29 +2661,19 @@ async function dropCurrentIfInvalid(playId: string, playItem: PlayData): Promise
   return true;
 }
 
-/**
- * 播完前多久开始预取下一首的播放地址（秒）。
- *
- * 手机锁屏/切后台时，页面 JS 会被系统冻结或大幅降频；一旦 `ended` 之后还要**先发网络请求**
- * 去解析下一首的地址，这个异步过程在后台常常跑不完（或者跑完时音频会话已经失活，
- * 非手势的 play() 被拒），表现就是「黑屏后当前这首播完就停了」。
- *
- * 解法是把网络请求提前到还在播放的时候做完：`ended` 触发时下一首的地址已经在列表项里，
- * 切歌链路是**纯同步**的（setAudioSource + play() 在同一个任务里完成），
- * 音频会话不中断，后台续播才稳。
- */
-const PREFETCH_LEAD_SECONDS = 25;
-
 /** 已经预取过的「当前歌 → 下一首」组合，避免 timeupdate 每秒重复触发 */
 let prefetchedPair: { key: string; session: AbortSignal } | undefined;
 
-/** 当前歌播到尾声时，提前把下一首的播放地址取好写回列表项 */
+// 手机锁屏时 JS 可能被冻结，播完后再取址会丢失活跃的音频会话。
 function maybePrefetchNextSource(currentTime: number, peekNextPlayId: () => string | undefined) {
   const duration = audio.duration;
   if (!Number.isFinite(duration) || duration <= 0) return;
-  if (duration - currentTime > PREFETCH_LEAD_SECONDS) return;
 
-  const playId = usePlayList.getState().playId;
+  const { playId, desktopPreparationSamples } = usePlayList.getState();
+  const remaining = isElectron ? (duration - currentTime) / audio.playbackRate : duration - currentTime;
+  const lead = isElectron ? desktopPrefetchLeadSeconds(desktopPreparationSamples) : DEFAULT_PREFETCH_LEAD_SECONDS;
+  if (remaining > lead) return;
+
   if (!playId) return;
   const nextPlayId = peekNextPlayId();
   if (!nextPlayId) return;
@@ -2617,23 +2682,20 @@ function maybePrefetchNextSource(currentTime: number, peekNextPlayId: () => stri
   const session = getUserSessionSignal();
   if (prefetchedPair?.key === pairKey && prefetchedPair.session === session) return;
   prefetchedPair = { key: pairKey, session };
-  void prefetchAudioSource(nextPlayId, session);
+  void prefetchAudioSource(nextPlayId, session, () => peekNextPlayId() === nextPlayId);
 }
 
-/**
- * 静默解析某首歌的播放地址并写回列表项（不碰 audio 元素、不弹提示）。
- * 失败只记日志：真正的失败处理仍由切到这首歌之后的既有链路负责。
- */
-async function prefetchAudioSource(targetPlayId: string, session: AbortSignal) {
+// 原生媒体会等完整握手失败才报错，桌面预取避开把这段等待留到切歌后。
+async function prefetchAudioSource(targetPlayId: string, session: AbortSignal, isStillNext: () => boolean) {
   const { list, playId: originPlayId } = usePlayList.getState();
   const originMount = mediaMount;
   const playItem = list.find(item => item.id === targetPlayId);
   if (!playItem) return;
-  // 本地文件无需解析；地址还没过期也不用重取
-  if (playItem.source === "local") return;
-  if (getCachedPlaybackUrl(playItem)) return;
-  if (automaticPlaybackHold) return;
+  if (playItem.source === "local" || automaticPlaybackHold) return;
+  const cachedUrl = getCachedPlaybackUrl(playItem);
+  if (cachedUrl && !isElectron) return;
 
+  const startedAt = performance.now();
   let cid = playItem.cid;
   const matchesTarget = (item: PlayData) =>
     item.id === targetPlayId &&
@@ -2647,25 +2709,88 @@ async function prefetchAudioSource(targetPlayId: string, session: AbortSignal) {
   const unsubscribe = usePlayList.subscribe(state => {
     if (!state.list.some(matchesTarget)) controller.abort();
   });
-  const applyToItem = (patch: Partial<PlayData>) => {
+  const applyToItem = (patch: Partial<PlayData>, expectedUrl = playItem.audioUrl) => {
     if (signal.aborted || session.aborted) return;
     usePlayList.setState(state => {
       const listItem = state.list.find(matchesTarget);
       // 播放中的恢复可能已写入更合适的源。
-      if (listItem && listItem.audioUrl === playItem.audioUrl) Object.assign(listItem, patch);
+      if (listItem && listItem.audioUrl === expectedUrl) Object.assign(listItem, patch);
     });
   };
 
+  const canProbe = () =>
+    !signal.aborted &&
+    !automaticPlaybackHold &&
+    !audio.paused &&
+    !audio.ended &&
+    isCurrentSourceLoad(originMount, session, originPlayId) &&
+    isStillNext();
+
+  const recordPreparationTime = () => {
+    const state = usePlayList.getState();
+    const target = state.list.find(matchesTarget);
+    if (!isElectron || !target || signal.aborted || session.aborted || automaticPlaybackHold) return;
+    if (state.playId !== targetPlayId && !canProbe()) return;
+
+    const elapsedMs = Math.round(performance.now() - startedAt);
+    const samples = rememberDesktopPreparation(state.desktopPreparationSamples, elapsedMs);
+    if (samples === state.desktopPreparationSamples) return;
+    usePlayList.setState({ desktopPreparationSamples: samples });
+    log.info("下一首准备完成", { elapsedMs, prefetchLeadSeconds: desktopPrefetchLeadSeconds(samples) });
+  };
+
+  const probeNextSource = async (source: AudioSources) => {
+    if (!isElectron || !canProbe()) return false;
+    const preferred = preferDesktopSource(source, { ...playItem, cid });
+    const candidates = [
+      ...new Set([preferred.audioUrl, source.audioUrl, ...(source.audioUrlCandidates ?? [])].filter(isUrlValid)),
+    ].filter(isAllowedBilibiliMediaUrl);
+    if (candidates.length < 2) return false;
+
+    for (const url of candidates) {
+      if (!canProbe()) break;
+      const result = await scheduleDesktopPlaybackProbe(
+        () => platform.probePlaybackSource(url),
+        () => canProbe() && isUrlValid(url),
+      );
+      if (session.aborted) break;
+      const httpStatus = result?.httpStatus;
+      // 用户可能刚切走。已经观察到的同会话限流仍要挡住后续自动请求。
+      if (httpStatus && (isBiliRateLimitStatus(httpStatus) || httpStatus >= 500)) {
+        automaticPlaybackHold ??= isBiliRateLimitStatus(httpStatus)
+          ? BILI_RATE_LIMIT_MESSAGE
+          : playbackServerErrorMessage(httpStatus);
+        log.warn("预取下一首媒体遇到服务异常，停止自动请求", { targetPlayId, httpStatus });
+        break;
+      }
+      if (!canProbe()) break;
+      if (!result?.reachable) continue;
+      if (url !== source.audioUrl) {
+        applyToItem({ audioUrl: url }, source.audioUrl);
+        log.info("已提前选好下一首的备用地址", { targetPlayId, mediaHost: describeMediaHost(url) });
+      }
+      recordPreparationTime();
+      break;
+    }
+    return true;
+  };
+
+  const prepareResolvedSource = async (source: AudioSources) => {
+    applyToItem(source);
+    // 切歌复用了尚未完成的取址时，这次慢请求也应影响下一次的提前量。
+    if (!(await probeNextSource(source))) recordPreparationTime();
+  };
+
   try {
+    if (cachedUrl) {
+      await probeNextSource(playItem);
+      return;
+    }
+
     if (playItem.type === "audio" && playItem.sid) {
       const musicPlayData = await getQueuedAudioUrl(playItem.sid, signal);
       if (!musicPlayData?.audioUrl) return;
-      applyToItem({
-        audioUrl: musicPlayData.audioUrl,
-        audioUrlCandidates: musicPlayData.audioUrlCandidates,
-        audioCodecs: musicPlayData.audioCodecs,
-        isLossless: musicPlayData.isLossless,
-      });
+      await prepareResolvedSource(musicPlayData);
       return;
     }
 
@@ -2679,13 +2804,13 @@ async function prefetchAudioSource(targetPlayId: string, session: AbortSignal) {
     }
     const mvPlayData = await getQueuedDashUrl(playItem.bvid, cid, signal);
     if (!mvPlayData?.audioUrl) return;
-    applyToItem(mvPlayData);
+    await prepareResolvedSource(mvPlayData);
   } catch (error) {
     if (signal.aborted || session.aborted) return;
-    if (isCurrentSourceLoad(originMount, session, originPlayId)) {
+    if (isElectron || isCurrentSourceLoad(originMount, session, originPlayId)) {
       const status = isAxiosError(error) ? error.response?.status : undefined;
-      if (isBiliRateLimitError(error)) automaticPlaybackHold = BILI_RATE_LIMIT_MESSAGE;
-      else if (status && status >= 500) automaticPlaybackHold = playbackServerErrorMessage(status);
+      if (isBiliRateLimitError(error)) automaticPlaybackHold ??= BILI_RATE_LIMIT_MESSAGE;
+      else if (status && status >= 500) automaticPlaybackHold ??= playbackServerErrorMessage(status);
     }
     log.warn("预取下一首播放地址失败", { targetPlayId, error: String(error) });
   } finally {
