@@ -1,5 +1,6 @@
 import type { BrowserWindow } from "electron";
 
+import log from "electron-log";
 import { throttle } from "es-toolkit/compat";
 import { randomUUID } from "node:crypto";
 import PQueue from "p-queue";
@@ -134,23 +135,32 @@ export class DownloadQueue {
     }
   }
 
-  private queueTask(core: DownloadCore) {
-    this.queue.add(
-      async () => {
-        await this.getVideoPages(core);
+  private queueTask(core: DownloadCore, mode: "start" | "retry" | "resume" = "start") {
+    const signal = core.abortSignal;
+    void this.queue
+      .add(
+        async () => {
+          await this.getVideoPages(core);
+          if (signal?.aborted) return;
 
-        core.removeAllListeners("update");
-        core.on("update", updateData => {
-          this.pendingUpdates.set(core.id!, updateData);
-          this.flushUpdates();
-        });
+          core.removeAllListeners("update");
+          core.on("update", updateData => {
+            this.pendingUpdates.set(core.id!, updateData);
+            this.flushUpdates();
+          });
 
-        await core.start();
-      },
-      {
-        signal: core.abortSignal,
-      },
-    );
+          if (mode === "resume") await core.resume();
+          else await core.start(mode === "retry");
+        },
+        { signal },
+      )
+      .catch(error => {
+        if (signal?.aborted) return;
+        log.error("[download queue]", core.bvid, error instanceof Error ? error.name : "unknown");
+        core.status = "failed";
+        core.error = error instanceof Error ? error.message : "无法准备下载";
+        this.broadcast({ type: "full" });
+      });
   }
 
   public pauseTask(id: string) {
@@ -173,23 +183,7 @@ export class DownloadQueue {
       core.abortSignal = newController.signal;
       this.controllerMap.set(id, newController);
 
-      this.queue.add(
-        async () => {
-          await this.getVideoPages(core);
-
-          // 重新绑定监听器，防止丢失或重复
-          core.removeAllListeners("update");
-          core.on("update", (updateData: any) => {
-            this.pendingUpdates.set(core.id!, updateData);
-            this.flushUpdates();
-          });
-
-          await core.resume();
-        },
-        {
-          signal: core.abortSignal,
-        },
-      );
+      this.queueTask(core, "resume");
     }
   }
 
@@ -210,7 +204,7 @@ export class DownloadQueue {
       const newController = new AbortController();
       core.abortSignal = newController.signal;
       this.controllerMap.set(id, newController);
-      this.queueTask(core);
+      this.queueTask(core, "retry");
       this.broadcast({ type: "full" });
     }
   }
@@ -251,7 +245,6 @@ export class DownloadQueue {
     this.controllerMap.forEach(controller => controller.abort());
     this.taskMap.forEach(core => {
       core.removeAllListeners();
-      core.chunkQueue?.clear();
     });
     const tasksObject: Record<string, FullMediaDownloadTask> = {};
     this.taskMap.forEach((core, id) => {

@@ -1,27 +1,40 @@
 import { app } from "electron";
 import log from "electron-log";
-import got from "got";
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import PQueue from "p-queue";
 
 import { collectStreamUrls } from "@shared/bilibili-stream";
+import { waitForPlaybackSourceSwitch } from "@shared/playback-source-probe";
 
 import type { FullMediaDownloadTask, MediaDownloadChunk } from "./types";
 
-import { UserAgent } from "../../network/user-agent";
 import { appSettingsStore } from "../../store";
 import { sanitizeFilename } from "../../utils";
 import { getAudioWebStreamUrl } from "../api/audio-stream-url";
 import { getDashurl } from "../api/dash-url";
+import {
+  DownloadSourceError,
+  describeDownloadRequestError,
+  openDownloadRange,
+  probeDownloadSource,
+  stopsDownloadSourceFallback,
+} from "./download-source";
 import { convert } from "./ffmpeg-processor";
 import { ensureDir, getStreamAudioBandwidth, isUrlValid, removeDirOrFile, sortAudio } from "./utils";
 
 const ChunkSize = 10 * 1024 * 1024; // 10MB
 const TempRootDir = path.join(os.tmpdir(), "biu-temp-downloader");
+
+interface DownloadSources {
+  type: MediaDownloadOutputFileType;
+  urls: string[];
+  nextIndex: number;
+}
 
 export class DownloadCore extends EventEmitter {
   public id: string;
@@ -56,71 +69,77 @@ export class DownloadCore extends EventEmitter {
   public chunks: MediaDownloadChunk[] = [];
   public error?: string;
   public abortSignal?: AbortSignal;
-  public chunkQueue?: PQueue;
+  private sourceUrls?: Record<MediaDownloadOutputFileType, string[]>;
+  private readonly unseekableSources = new Set<MediaDownloadOutputFileType>();
+  private currentRun?: Promise<void>;
 
   constructor(task: FullMediaDownloadTask) {
     super();
     this.id = task.id;
     this.saveDir = appSettingsStore.get("appSettings.downloadPath") || app.getPath("downloads");
     Object.assign(this, task);
+    this.tempDir = path.join(TempRootDir, this.id);
     if (!this.title.trim()) {
       this.title = `biu下载-${this.id}`;
     }
   }
 
-  public async start(): Promise<void> {
+  public async start(refreshSources = false): Promise<void> {
+    await this.runWhenIdle(signal => this.runDownload(refreshSources, signal));
+  }
+
+  private async runWhenIdle(action: (signal?: AbortSignal) => Promise<void>) {
+    const signal = this.abortSignal;
+    const previousRun = this.currentRun;
+    const run = (async () => {
+      await previousRun;
+      if (!signal?.aborted) await action(signal);
+    })();
+    this.currentRun = run;
     try {
-      // 获取下载链接
+      await run;
+    } finally {
+      if (this.currentRun === run) this.currentRun = undefined;
+    }
+  }
+
+  private async runDownload(refreshSources: boolean, signal?: AbortSignal) {
+    try {
       this.status = "downloading";
       this.emitUpdate();
-      if (
-        (this.outputFileType === "audio" && !isUrlValid(this.audioUrl)) ||
-        (this.outputFileType === "video" &&
-          (!isUrlValid(this.videoUrl) || (Boolean(this.audioCodecs) && !isUrlValid(this.audioUrl))))
-      ) {
-        await this.setDownloadUrl();
-      }
-
-      // 获取文件大小
-      await this.setDownloadBytes();
-
-      // 清空旧的分块信息，防止断点续传时重复添加
+      const sources = await this.getDownloadSources(refreshSources, signal);
+      await ensureDir(this.tempDir);
       this.chunks = [];
-      if (this.audioTotalBytes > 0) {
-        this.splitChunks({ type: "audio", totalSize: this.audioTotalBytes, chunkSize: ChunkSize });
+      if (!sources.has("audio")) {
+        this.audioUrl = undefined;
+        this.audioCodecs = undefined;
+        this.audioBandwidth = undefined;
+        this.audioTotalBytes = 0;
       }
-      if (this.outputFileType === "video") {
-        this.splitChunks({ type: "video", totalSize: this.videoTotalBytes, chunkSize: ChunkSize });
-      }
+      for (const candidates of sources.values()) await this.selectDownloadSource(candidates, signal);
 
-      // 设置临时文件夹
-      this.tempDir = path.join(TempRootDir, this.id);
       if (this.audioTotalBytes > 0) {
         this.audioTempPath = path.join(this.tempDir, "audio.m4s");
       }
       if (this.outputFileType === "video") {
         this.videoTempPath = path.join(this.tempDir, "video.m4s");
       }
-      await ensureDir(this.tempDir);
-
-      // 下载分块
-      await this.downloadChunks();
-
-      // @ts-ignore 因为pause这里的status会被设置为暂停
-      if (this.status === "downloadPaused" || this.abortSignal?.aborted) {
-        return;
+      for (;;) {
+        signal?.throwIfAborted();
+        const failed = await this.downloadChunks(signal);
+        if (!failed) break;
+        const candidates = sources.get(failed.type);
+        if (!candidates || !(failed.error instanceof DownloadSourceError)) throw failed.error;
+        this.logSourceError(failed.type, failed.type === "audio" ? this.audioUrl : this.videoUrl, failed.error);
+        if (stopsDownloadSourceFallback(failed.error)) throw failed.error;
+        await this.selectDownloadSource(candidates, signal, failed.error);
       }
 
-      // 合并分块
-      await this.mergeChunks();
-
-      // @ts-ignore 因为pause这里的status会被设置为暂停
-      if (this.status === "mergePaused" || this.abortSignal?.aborted) {
-        return;
-      }
-
-      // ffmepg 转换
-      await this.convertTempFileByFFmpeg();
+      if (signal?.aborted) return;
+      await this.mergeChunks(signal);
+      if (signal?.aborted) return;
+      await this.convertTempFileByFFmpeg(signal);
+      if (signal?.aborted) return;
 
       this.status = "completed";
       this.emitUpdate();
@@ -129,13 +148,14 @@ export class DownloadCore extends EventEmitter {
         this.status === "downloadPaused" ||
         this.status === "mergePaused" ||
         this.status === "convertPaused" ||
-        this.abortSignal?.aborted
+        signal?.aborted
       ) {
         return;
       }
-      this.logError("download error", error);
+      const failure = describeDownloadRequestError(error);
+      this.logError("download error", failure);
       this.status = "failed";
-      this.error = error instanceof Error ? error.message : String(error);
+      this.error = failure instanceof Error ? failure.message : String(failure);
       this.emitUpdate();
     }
   }
@@ -144,7 +164,6 @@ export class DownloadCore extends EventEmitter {
     switch (this.status) {
       case "downloading":
         this.status = "downloadPaused";
-        this.chunkQueue?.clear();
         break;
       case "merging":
         this.status = "mergePaused";
@@ -159,115 +178,159 @@ export class DownloadCore extends EventEmitter {
   }
 
   public async resume() {
-    try {
-      switch (this.status) {
-        case "downloadPaused":
-          await this.start();
-          break;
-        case "mergePaused": {
-          await this.mergeChunks();
-          if (this.status === "mergePaused" || this.abortSignal?.aborted) return;
-          await this.convertTempFileByFFmpeg();
-          if (this.status === "convertPaused" || this.abortSignal?.aborted) return;
-          this.status = "completed";
-          this.emitUpdate();
-          break;
+    await this.runWhenIdle(async signal => {
+      try {
+        if (this.status === "downloadPaused") {
+          await this.runDownload(false, signal);
+          return;
         }
-        case "convertPaused": {
-          await this.convertTempFileByFFmpeg();
-          if (this.status === "convertPaused" || this.abortSignal?.aborted) return;
-          this.status = "completed";
-          this.emitUpdate();
-          break;
-        }
-        default:
-          break;
+        if (this.status !== "mergePaused" && this.status !== "convertPaused") return;
+        if (this.status === "mergePaused") await this.mergeChunks(signal);
+        if (signal?.aborted) return;
+        await this.convertTempFileByFFmpeg(signal);
+        if (signal?.aborted) return;
+        this.status = "completed";
+        this.emitUpdate();
+      } catch (error) {
+        if (signal?.aborted) return;
+        this.logError("resume error", error);
+        this.status = "failed";
+        this.error = error instanceof Error ? error.message : String(error);
+        this.emitUpdate();
       }
-    } catch (error) {
-      this.logError("resume error", error);
-      this.status = "failed";
-      this.error = error instanceof Error ? error.message : String(error);
-      this.emitUpdate();
-    }
+    });
   }
 
   public async cancel(): Promise<void> {
     this.removeAllListeners();
-    this.chunkQueue?.clear();
+    await this.currentRun;
     this.chunks = [];
     await this.deleteChunkFiles();
     await this.deleteTempFiles();
   }
 
-  private async setDownloadUrl() {
+  private async fetchDownloadUrls(signal?: AbortSignal) {
+    const urls = { audio: [] as string[], video: [] as string[] };
     if (this.sid) {
-      const getStreamUrlRes = await getAudioWebStreamUrl(this.sid);
-
-      const cdnUrl = collectStreamUrls(undefined, getStreamUrlRes.data?.cdns)[0];
-      if (cdnUrl) {
-        const isFlac = getStreamUrlRes?.data?.type === 3;
-        this.audioUrl = cdnUrl;
-        this.audioCodecs = isFlac ? "flac" : "aac";
-        this.audioBandwidth = getStreamAudioBandwidth(getStreamUrlRes?.data?.type);
+      const result = await getAudioWebStreamUrl(this.sid, signal);
+      if (result.code !== 0) throw new Error(result.msg || "无法获取音频地址");
+      if (result.data) {
+        urls.audio = collectStreamUrls(undefined, result.data.cdns);
+        this.audioCodecs = result.data.type === 3 ? "flac" : "aac";
+        this.audioBandwidth = getStreamAudioBandwidth(result.data.type);
       }
     } else if (this.bvid && this.cid) {
-      const dashData = await getDashurl({
-        bvid: this.bvid,
-        cid: this.cid,
-        fnval: 4048,
-      });
-
-      const audioList = sortAudio(dashData?.data?.dash?.audio ?? []);
-      const bestVideoInfo = dashData?.data?.dash?.video?.[0];
-      const videoUrl = collectStreamUrls(bestVideoInfo?.baseUrl, bestVideoInfo?.backupUrl)[0];
-      const flacAudio = dashData?.data?.dash?.flac?.audio;
-      const dolbyAudio = dashData?.data?.dash?.dolby?.audio?.[0];
-      this.audioUrl =
-        collectStreamUrls(flacAudio?.baseUrl, flacAudio?.backupUrl)[0] ||
-        collectStreamUrls(dolbyAudio?.baseUrl, dolbyAudio?.backupUrl)[0] ||
-        collectStreamUrls(audioList[0]?.baseUrl, audioList[0]?.backupUrl)[0];
-      this.audioCodecs = flacAudio?.codecs || dolbyAudio?.codecs || audioList[0]?.codecs;
-      this.audioBandwidth = flacAudio?.bandwidth || dolbyAudio?.bandwidth || audioList[0]?.bandwidth;
-      if (this.outputFileType === "video") {
-        this.videoUrl = videoUrl;
-        this.videoResolution = `${bestVideoInfo?.width}*${bestVideoInfo?.height}`;
-        const frameRate = bestVideoInfo?.frameRate || bestVideoInfo?.frame_rate;
+      const result = await getDashurl({ bvid: this.bvid, cid: this.cid, fnval: 4048 }, signal);
+      if (result.code !== 0) throw new Error(result.message || "无法获取下载地址");
+      const dash = result.data?.dash;
+      for (const track of [dash?.flac?.audio, dash?.dolby?.audio?.[0], sortAudio(dash?.audio ?? [])[0]]) {
+        if (!track) continue;
+        urls.audio = collectStreamUrls(track.baseUrl || track.base_url, track.backupUrl ?? track.backup_url);
+        if (!urls.audio.length) continue;
+        this.audioCodecs = track.codecs;
+        this.audioBandwidth = track.bandwidth;
+        break;
+      }
+      const video = dash?.video?.[0];
+      if (this.outputFileType === "video" && video) {
+        urls.video = collectStreamUrls(video.baseUrl || video.base_url, video.backupUrl ?? video.backup_url);
+        this.videoResolution = `${video.width}*${video.height}`;
+        const frameRate = video.frameRate || video.frame_rate;
         this.videoFrameRate = frameRate ? String(Math.floor(Number(frameRate))) : "";
       }
     }
-
-    // 有些视频可能没有音频流
-    if (this.outputFileType === "audio" && !this.audioUrl) {
-      throw new Error("can't get audio url");
-    }
-
-    if (this.outputFileType === "video" && !this.videoUrl) {
-      throw new Error("can't get video url");
-    }
+    return urls;
   }
 
-  private async setDownloadBytes() {
-    this.totalBytes = 0;
-    if (this.audioUrl) {
-      const audioSize = await this.getContentLength(this.audioUrl!);
-      if (!audioSize) {
-        throw new Error("can't get audio file size");
-      }
-      this.audioTotalBytes = audioSize;
-      this.totalBytes += audioSize;
+  private async getDownloadSources(refresh: boolean, signal?: AbortSignal) {
+    const savedUrls = { audio: this.audioUrl, video: this.videoUrl };
+    if (
+      refresh ||
+      !this.sourceUrls ||
+      Object.values(this.sourceUrls)
+        .flat()
+        .some(url => !isUrlValid(url))
+    ) {
+      this.sourceUrls = await this.fetchDownloadUrls(signal);
     }
+    if (this.outputFileType === "audio" && !this.sourceUrls.audio.length) throw new Error("无法获取音频地址");
+    if (this.outputFileType === "video" && !this.sourceUrls.video.length) throw new Error("无法获取视频地址");
 
-    if (this.outputFileType === "video") {
-      const videoSize = await this.getContentLength(this.videoUrl!);
-      if (!videoSize) {
-        throw new Error("can't get video file size");
-      }
-      this.videoTotalBytes = videoSize;
-      this.totalBytes += videoSize;
+    const sources = new Map<MediaDownloadOutputFileType, DownloadSources>();
+    for (const type of ["audio", "video"] as const) {
+      const urls = this.sourceUrls[type];
+      if (!urls.length) continue;
+      const saved = savedUrls[type];
+      // 暂停后优先回到原地址，手动重试则只使用本次重新获取的地址。
+      const candidates =
+        !refresh && saved && urls.includes(saved) ? [saved, ...urls.filter(url => url !== saved)] : urls;
+      sources.set(type, { type, urls: candidates, nextIndex: 0 });
     }
+    return sources;
   }
 
-  private async convertTempFileByFFmpeg() {
+  private async selectDownloadSource(
+    candidates: DownloadSources,
+    signal?: AbortSignal,
+    lastError?: DownloadSourceError,
+  ) {
+    const { type, urls } = candidates;
+    while (candidates.nextIndex < urls.length) {
+      if (candidates.nextIndex > 0) await waitForPlaybackSourceSwitch(signal);
+      signal?.throwIfAborted();
+      const url = urls[candidates.nextIndex++];
+      let source: Awaited<ReturnType<typeof probeDownloadSource>>;
+      try {
+        source = await probeDownloadSource(url, signal);
+      } catch (error) {
+        signal?.throwIfAborted();
+        if (!(error instanceof DownloadSourceError)) throw error;
+        this.logSourceError(type, url, error);
+        if (stopsDownloadSourceFallback(error)) throw error;
+        lastError = error;
+        continue;
+      }
+
+      const { size, ranged } = source;
+      const previousUrl = type === "audio" ? this.audioUrl : this.videoUrl;
+      const previousSize = type === "audio" ? this.audioTotalBytes : this.videoTotalBytes;
+      if (previousUrl !== url || previousSize !== size) {
+        // 分片来自不同地址时，大小相同也不能证明字节一致。
+        const files = await fs.promises.readdir(this.tempDir);
+        const partialFiles = files.filter(name => name.startsWith(`${type}.part`) || name === `${type}.m4s`);
+        await Promise.all(partialFiles.map(name => removeDirOrFile(path.join(this.tempDir, name))));
+      }
+
+      if (type === "audio") {
+        this.audioUrl = url;
+        this.audioTotalBytes = size;
+      } else {
+        this.videoUrl = url;
+        this.videoTotalBytes = size;
+      }
+      this.totalBytes = this.audioTotalBytes + this.videoTotalBytes;
+      this.chunks = this.chunks.filter(chunk => chunk.type !== type);
+      if (ranged) this.unseekableSources.delete(type);
+      else this.unseekableSources.add(type);
+      this.splitChunks({ type, totalSize: size, chunkSize: ranged ? ChunkSize : size });
+      log.info("[download source] selected", { bvid: this.bvid, sid: this.sid, type, host: new URL(url).host, size });
+      return;
+    }
+    const label = type === "audio" ? "音频" : "视频";
+    throw new Error(`${label}线路均不可用${lastError ? `（${lastError.message}）` : ""}，请重试`);
+  }
+
+  private logSourceError(type: MediaDownloadOutputFileType, url: string | undefined, error: DownloadSourceError) {
+    log.warn("[download source] failed", {
+      bvid: this.bvid,
+      sid: this.sid,
+      type,
+      host: url ? new URL(url).host : undefined,
+      reason: error.message,
+    });
+  }
+
+  private async convertTempFileByFFmpeg(signal?: AbortSignal) {
     if (this.outputFileType === "video" && (!this.videoTempPath || !fs.existsSync(this.videoTempPath))) {
       throw new Error("can't get video temp path");
     }
@@ -290,7 +353,7 @@ export class DownloadCore extends EventEmitter {
         this.convertProgress = percent;
         this.emitUpdate();
       },
-      signal: this.abortSignal,
+      signal,
     });
     this.savePath = finalSavePath;
     this.fileName = path.basename(finalSavePath);
@@ -304,47 +367,6 @@ export class DownloadCore extends EventEmitter {
 
   private async deleteTempFiles() {
     await removeDirOrFile(this.tempDir!);
-  }
-
-  private async getContentLength(url: string) {
-    const options = {
-      headers: this.getHeaders(),
-      timeout: { request: 10000 },
-      retry: { limit: 3 },
-      signal: this.abortSignal,
-    };
-
-    try {
-      const response = await got.head(url, options);
-      const len = response.headers["content-length"];
-      return len ? parseInt(len, 10) : 0;
-    } catch {
-      return await new Promise<number>(resolve => {
-        const stream = got.stream(url, {
-          ...options,
-          method: "GET",
-          signal: this.abortSignal,
-        });
-
-        stream.on("response", response => {
-          const len = response.headers["content-length"];
-          stream.destroy();
-          resolve(len ? parseInt(len, 10) : 0);
-        });
-
-        stream.on("error", () => {
-          resolve(0);
-        });
-      });
-    }
-  }
-
-  private getHeaders() {
-    return {
-      Origin: "https://www.bilibili.com",
-      Referer: "https://www.bilibili.com",
-      "User-Agent": UserAgent,
-    };
   }
 
   /**
@@ -392,129 +414,88 @@ export class DownloadCore extends EventEmitter {
     }
   }
 
-  private async processDownload({
-    type,
-    destPath,
-    range,
-    offset = 0,
-  }: {
-    type: MediaDownloadOutputFileType;
-    destPath: string;
-    range?: { start: number; end: number };
-    offset?: number;
-  }): Promise<void> {
+  private async processDownload(chunk: MediaDownloadChunk, destPath: string, offset: number, signal: AbortSignal) {
+    const { type, start, end } = chunk;
     const url = type === "audio" ? this.audioUrl : this.videoUrl;
     if (!url) throw new Error(`${type} url is missing`);
-
-    const headers: Record<string, string> = { ...this.getHeaders() };
-    if (range) {
-      headers.Range = `bytes=${range.start + offset}-${range.end}`;
+    const expectedSize = type === "audio" ? this.audioTotalBytes : this.videoTotalBytes;
+    const { stream, size } = await openDownloadRange(url, start + offset, end, signal, expectedSize);
+    if (size !== expectedSize) {
+      stream.destroy();
+      throw new DownloadSourceError("分段响应的文件大小发生变化");
     }
 
-    const stream = got.stream(url, {
-      method: "GET",
-      headers,
-      signal: this.abortSignal,
-      retry: { limit: 3 },
+    let remaining = end - start - offset + 1;
+    const checkLength = new Transform({
+      transform: (buffer: Buffer, _, done) => {
+        remaining -= buffer.length;
+        if (remaining < 0) return done(new DownloadSourceError("分段响应超过请求大小"));
+        this.downloadedBytes += buffer.length;
+        this.updateDownloadProgress();
+        done(null, buffer);
+      },
+      flush: done => done(remaining ? new DownloadSourceError("分段提前断开") : undefined),
     });
 
-    stream.on("data", bf => {
-      this.downloadedBytes += bf.length;
-      this.downloadProgress =
-        this.totalBytes && this.downloadedBytes ? Math.round((this.downloadedBytes / this.totalBytes) * 100) : 0;
-      this.emitUpdate();
-    });
-
-    await pipeline(stream, fs.createWriteStream(destPath, { flags: offset > 0 ? "a" : "w" }), {
-      signal: this.abortSignal,
-    });
+    try {
+      await pipeline(stream, checkLength, fs.createWriteStream(destPath, { flags: offset > 0 ? "a" : "w" }), {
+        signal,
+      });
+    } catch (error) {
+      throw describeDownloadRequestError(error);
+    }
   }
 
-  private async downloadChunks(): Promise<void> {
-    this.chunkQueue = new PQueue({ concurrency: 5 });
-    // 重置已下载字节数，重新计算
+  private async downloadChunks(signal?: AbortSignal) {
+    const queue = new PQueue({ concurrency: 5 });
+    const attempt = new AbortController();
+    const attemptSignal = signal ? AbortSignal.any([signal, attempt.signal]) : attempt.signal;
+    const pendingChunks: { chunk: MediaDownloadChunk; chunkPath: string; currentSize: number }[] = [];
     this.downloadedBytes = 0;
-
-    for (let i = 0; i < this.chunks.length; i++) {
-      const chunk = this.chunks[i];
+    for (const chunk of this.chunks) {
       const chunkPath = path.join(this.tempDir, chunk.name);
-
-      let currentSize = 0;
-      if (fs.existsSync(chunkPath)) {
-        const stat = fs.statSync(chunkPath);
-        currentSize = stat.size;
-      }
-
+      let currentSize = fs.existsSync(chunkPath) ? fs.statSync(chunkPath).size : 0;
       const expectedSize = chunk.end - chunk.start + 1;
-
-      // 校验chunk大小
-      if (currentSize > expectedSize) {
-        // 大小异常，删除重下
+      if (
+        currentSize > expectedSize ||
+        (currentSize > 0 && currentSize !== expectedSize && this.unseekableSources.has(chunk.type))
+      ) {
         await removeDirOrFile(chunkPath);
         currentSize = 0;
-      } else if (currentSize === expectedSize) {
-        // 已完成
-        this.downloadedBytes += currentSize;
-        chunk.done = true;
-        this.emitUpdate();
-        continue;
       }
-
-      // 累加已存在的字节数（可能是部分下载）
       this.downloadedBytes += currentSize;
+      chunk.done = currentSize === expectedSize;
+      if (!chunk.done) pendingChunks.push({ chunk, chunkPath, currentSize });
+    }
+    this.updateDownloadProgress();
 
-      this.chunkQueue?.add(() =>
-        this.downloadChunk({
-          type: chunk.type,
-          name: chunk.name,
-          start: chunk.start,
-          end: chunk.end,
-          destPath: chunkPath,
-          offset: currentSize,
+    let failure: { type: MediaDownloadOutputFileType; error: unknown } | undefined;
+    await Promise.all(
+      pendingChunks.map(({ chunk, chunkPath, currentSize }) =>
+        queue.add(async () => {
+          if (attemptSignal.aborted) return;
+          try {
+            await this.processDownload(chunk, chunkPath, currentSize, attemptSignal);
+            chunk.done = true;
+          } catch (error) {
+            if (!failure || (error instanceof DownloadSourceError && stopsDownloadSourceFallback(error))) {
+              failure = { type: chunk.type, error };
+            }
+            attempt.abort();
+          }
         }),
-      );
-    }
-
-    await new Promise<void>((resolve, reject) => {
-      const errorHandler = (error: Error) => {
-        this.chunkQueue?.clear();
-        this.chunkQueue?.off("error", errorHandler);
-        reject(error);
-      };
-
-      this.chunkQueue?.on("error", errorHandler);
-
-      this.chunkQueue?.onIdle().then(() => {
-        this.chunkQueue?.off("error", errorHandler);
-        resolve();
-      });
-    });
+      ),
+    );
+    signal?.throwIfAborted();
+    return failure;
   }
 
-  private async downloadChunk({
-    type,
-    name,
-    start,
-    end,
-    destPath,
-    offset = 0,
-  }: {
-    type: MediaDownloadOutputFileType;
-    name: string;
-    start: number;
-    end: number;
-    destPath: string;
-    offset?: number;
-  }): Promise<void> {
-    await this.processDownload({ type, destPath, range: { start, end }, offset });
-
-    const chunkIndex = this.chunks.findIndex(c => c.name === name);
-    if (chunkIndex > -1) {
-      this.chunks[chunkIndex].done = true;
-    }
+  private updateDownloadProgress() {
+    this.downloadProgress = this.totalBytes ? Math.round((this.downloadedBytes / this.totalBytes) * 100) : 0;
+    this.emitUpdate();
   }
 
-  private async mergeChunks() {
+  private async mergeChunks(signal?: AbortSignal) {
     this.status = "merging";
     this.mergedBytes = 0;
     if (this.audioTempPath && fs.existsSync(this.audioTempPath)) {
@@ -527,13 +508,18 @@ export class DownloadCore extends EventEmitter {
     }
     this.mergeProgress = this.totalBytes ? Math.round((this.mergedBytes / this.totalBytes) * 100) : 0;
     this.emitUpdate();
-    await this.mergeChunkByFileType("audio", this.audioTempPath!);
-    await this.mergeChunkByFileType("video", this.videoTempPath!);
+    await this.mergeChunkByFileType("audio", this.audioTempPath!, signal);
+    await this.mergeChunkByFileType("video", this.videoTempPath!, signal);
+    signal?.throwIfAborted();
     await this.deleteChunkFiles();
     this.chunks = [];
   }
 
-  private async mergeChunkByFileType(type: MediaDownloadOutputFileType, destPath: string): Promise<void> {
+  private async mergeChunkByFileType(
+    type: MediaDownloadOutputFileType,
+    destPath: string,
+    signal?: AbortSignal,
+  ): Promise<void> {
     const chunks = this.chunks.filter(chunk => chunk.type === type);
     if (chunks.length === 0) return;
 
@@ -572,10 +558,10 @@ export class DownloadCore extends EventEmitter {
       return;
     }
 
-    if (this.abortSignal?.aborted) return;
+    if (signal?.aborted) return;
 
     for (let i = startIndex; i < chunks.length; i++) {
-      if (this.abortSignal?.aborted) {
+      if (signal?.aborted) {
         return;
       }
 
@@ -590,7 +576,7 @@ export class DownloadCore extends EventEmitter {
       });
 
       await pipeline(readStream, fs.createWriteStream(destPath, { flags: "a" }), {
-        signal: this.abortSignal,
+        signal,
       });
     }
   }
@@ -605,10 +591,8 @@ export class DownloadCore extends EventEmitter {
       sid: this.sid,
       title: this.title,
       outputFileType: this.outputFileType,
-      audioUrl: this.audioUrl,
       audioCodecs: this.audioCodecs,
       audioBandwidth: this.audioBandwidth,
-      videoUrl: this.videoUrl,
       videoResolution: this.videoResolution,
       videoFrameRate: this.videoFrameRate,
       totalBytes: this.totalBytes,

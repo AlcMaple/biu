@@ -1,31 +1,16 @@
-import { PLAYBACK_SOURCE_PROBE_MIN_INTERVAL_MS } from "@shared/bilibili-media-source";
 import { isBilibiliMediaProxyUrl, isRejectedBilibiliMediaSource } from "@shared/bilibili-web-proxy";
-import { PLAYBACK_SOURCE_PROBE_TIMEOUT_MS, readPlaybackSourceProbe } from "@shared/playback-source-probe";
+import {
+  PLAYBACK_SOURCE_PROBE_TIMEOUT_MS,
+  randomPlaybackSourceInterval,
+  readPlaybackSourceProbe,
+} from "@shared/playback-source-probe";
+
+export { waitForPlaybackSourceSwitch } from "@shared/playback-source-probe";
 
 export type NextPlaybackSourceProbe = PlaybackSourceProbe & { sourceRejected?: true };
 
-const MAX_PROBE_INTERVAL_MS = 3000;
-
 let nextProbeAt = 0;
 let queuedProbe: Promise<NextPlaybackSourceProbe | undefined> = Promise.resolve(undefined);
-
-function randomPlaybackSourceInterval() {
-  const range = MAX_PROBE_INTERVAL_MS - PLAYBACK_SOURCE_PROBE_MIN_INTERVAL_MS + 1;
-  return PLAYBACK_SOURCE_PROBE_MIN_INTERVAL_MS + Math.floor(Math.random() * range);
-}
-
-export async function waitForPlaybackSourceSwitch(signal: AbortSignal) {
-  if (signal.aborted) return;
-  await new Promise<void>(resolve => {
-    const done = () => {
-      clearTimeout(timer);
-      signal.removeEventListener("abort", done);
-      resolve();
-    };
-    const timer = setTimeout(done, randomPlaybackSourceInterval());
-    signal.addEventListener("abort", done, { once: true });
-  });
-}
 
 export function schedulePlaybackSourceProbe(
   probe: () => Promise<NextPlaybackSourceProbe | undefined>,

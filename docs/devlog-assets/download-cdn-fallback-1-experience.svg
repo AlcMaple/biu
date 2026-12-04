@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:lang="zh-CN" width="1000" height="386" viewBox="0 0 1000 386" role="img" aria-labelledby="title desc">
+  <title id="title">桌面下载自动切换线路（1/2）</title>
+  <desc id="desc">首选线路连不上时，下载记录保持原有进度显示。Biu 随机等待后串行尝试备用线路，用首条可用线路下载。以徐佳莹《到此为止》的真实下载为例。</desc>
+  <style>
+    text { font-family: -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif; }
+    .heading { font-size: 19px; font-weight: 700; fill: #282529; }
+    .sub { font-size: 12.5px; fill: #756f73; }
+    .section { font-size: 14px; font-weight: 700; fill: #282529; }
+    .label { font-size: 12.5px; font-weight: 700; }
+    .body { font-size: 11px; }
+    .neutral { fill: #4a4450; }
+    .blue { fill: #36566d; }
+    .green { fill: #316247; }
+    .red { fill: #96434f; }
+  </style>
+  <rect x="1" y="1" width="998" height="384" rx="14" fill="#fbfafb" stroke="#e2dcdf"/>
+  <text x="24" y="36" class="heading">桌面下载自动切换线路（1/2）</text>
+  <text x="24" y="59" class="sub">首选线路连不上时，Biu 会依次尝试备用线路，用第一条可用线路继续下载。</text>
+  <path d="M24 77H976" stroke="#e2dcdf"/>
+
+  <text x="24" y="103" class="section">下载记录里看到的进度</text>
+  <g data-fit="24 116 220 63">
+    <rect x="24" y="116" width="220" height="63" rx="10" fill="#f4f2f5" stroke="#c3bcc6"/>
+    <text x="38" y="141" class="label neutral">「下载 0%」</text>
+    <text x="38" y="161" class="body neutral">点下载，任务开始。</text>
+  </g>
+  <g data-fit="268 116 220 63">
+    <rect x="268" y="116" width="220" height="63" rx="10" fill="#f4f2f5" stroke="#c3bcc6"/>
+    <text x="282" y="141" class="label neutral">仍显示「下载 0%」</text>
+    <text x="282" y="161" class="body neutral">等线路就绪，可以暂停。</text>
+  </g>
+  <g data-fit="512 116 220 63">
+    <rect x="512" y="116" width="220" height="63" rx="10" fill="#edf7f1" stroke="#7fad91"/>
+    <text x="526" y="141" class="label green">「下载」进度开始增加</text>
+    <text x="526" y="161" class="body green">文件开始传输。</text>
+  </g>
+  <g data-fit="756 116 220 63">
+    <rect x="756" y="116" width="220" height="63" rx="10" fill="#edf7f1" stroke="#7fad91"/>
+    <text x="770" y="141" class="label green">「下载完成」</text>
+    <text x="770" y="161" class="body green">可以打开已保存的文件。</text>
+  </g>
+  <path d="M249 147h14m-4-4 4 4-4 4M493 147h14m-4-4 4 4-4 4M737 147h14m-4-4 4 4-4 4" fill="none" stroke="#8f8792" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <text x="24" y="207" class="section">Biu 此时在做什么</text>
+  <g data-fit="24 220 220 81">
+    <rect x="24" y="220" width="220" height="81" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+    <text x="38" y="243" class="label blue">获取同一音轨的候选线路</text>
+    <text x="38" y="263" class="body blue">先检查首选线路的首字节。</text>
+    <text x="38" y="281" class="body blue">首选可用时直接开始下载。</text>
+  </g>
+  <g data-fit="268 220 220 81">
+    <rect x="268" y="220" width="220" height="81" rx="10" fill="#fdeef0" stroke="#d99aa5"/>
+    <text x="282" y="243" class="label red">首选连接断开</text>
+    <text x="282" y="263" class="body red">每次换源随机等 1–3 秒。</text>
+    <text x="282" y="281" class="body red">上一条失败才检查下一条。</text>
+  </g>
+  <g data-fit="512 220 220 81">
+    <rect x="512" y="220" width="220" height="81" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+    <text x="526" y="243" class="label blue">用第一条可用线路下载</text>
+    <text x="526" y="263" class="body blue">传输中断后仍可换备用。</text>
+    <text x="526" y="281" class="body blue">换源重下该轨，防止分片混用。</text>
+  </g>
+  <g data-fit="756 220 220 81">
+    <rect x="756" y="220" width="220" height="81" rx="10" fill="#edf7f1" stroke="#7fad91"/>
+    <text x="770" y="243" class="label green">合并并保存成品</text>
+    <text x="770" y="263" class="body green">下载齐后合并和转换。</text>
+    <text x="770" y="281" class="body green">输出成功后标为完成。</text>
+  </g>
+  <path d="M249 260h14m-4-4 4 4-4 4M493 260h14m-4-4 4 4-4 4M737 260h14m-4-4 4 4-4 4" fill="none" stroke="#8f8792" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <g data-fit="24 321 952 42">
+    <rect x="24" y="321" width="952" height="42" rx="10" fill="#edf7f1" stroke="#7fad91"/>
+    <text x="38" y="347" class="label green">《到此为止》Windows 开发版实测</text>
+    <text x="316" y="347" class="body green">首选连接被重置，第一条备用下载 6,882,949 字节。生成的 .m4a 时长 3 分 39.6 秒，整首解码通过。</text>
+  </g>
+</svg>
