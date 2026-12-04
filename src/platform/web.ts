@@ -1,3 +1,5 @@
+import type { PlaybackHosts } from "@/common/utils/playback-memory";
+
 import { isOfflineDemo, isSandbox } from "@/common/offline-demo";
 import {
   getWebNeteaseLyrics,
@@ -137,6 +139,52 @@ const accountPlaylistStores = [StoreNameMap.LocalFavorites, StoreNameMap.LocalFa
 const isAccountPlaylistStore = (name: StoreName) =>
   !isOfflineDemo && (accountPlaylistStores as readonly StoreName[]).includes(name);
 const accountKey = (mid: number, name: string) => `${STORE_KEY_PREFIX}account:${mid}:${name}`;
+export type WebPlaybackClient = "desktop" | "mobile";
+
+const webPlaybackKey = (mid: number, client: WebPlaybackClient) => accountKey(mid, `playback-source:${client}`);
+
+export async function readWebPlaybackHosts(mid: number, client: WebPlaybackClient) {
+  try {
+    const database = await openDatabase();
+    return database && (await readIndexedValue<PlaybackHosts>(database, webPlaybackKey(mid, client)));
+  } catch (error) {
+    console.warn("[web.store] 无法读取播放源记忆", error);
+    return undefined;
+  }
+}
+
+export async function updateWebPlaybackHosts(
+  mid: number,
+  client: WebPlaybackClient,
+  update: (current: PlaybackHosts) => PlaybackHosts,
+) {
+  const database = await openDatabase();
+  if (!database) return;
+  try {
+    await new Promise<void>((resolve, reject) => {
+      // 两个网页同时换歌也不能让较早读取的快照覆盖另一个标签页的新记录。
+      const transaction = database.transaction(WEB_STORE_OBJECT_STORE, "readwrite");
+      const store = transaction.objectStore(WEB_STORE_OBJECT_STORE);
+      const key = webPlaybackKey(mid, client);
+      const read = store.get(key);
+      read.onsuccess = () => {
+        try {
+          const current: PlaybackHosts = read.result ?? {};
+          const next = update(current);
+          if (next !== current) store.put(next, key);
+        } catch (error) {
+          transaction.abort();
+          reject(error);
+        }
+      };
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () => reject(transaction.error);
+    });
+  } catch (error) {
+    console.warn("[web.store] 无法保存播放源记忆", error);
+  }
+}
+
 const legacyClaimKey = `${STORE_KEY_PREFIX}legacy-playlists-claimed`;
 
 // 网页版本地歌单按账号各存一份，未登录时没有歌单（读出空、写入丢弃）。

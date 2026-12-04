@@ -40,8 +40,6 @@ const startMidSong = () => {
   expect(audio.src).toMatch(/^blob:/);
   expect(usePlayList.getState().isPlaying).toBe(true);
 };
-const settle = () => vi.advanceTimersByTimeAsync(0);
-
 describe("iOS 前台播放中断", () => {
   beforeEach(async () => {
     vi.useFakeTimers();
@@ -87,7 +85,7 @@ describe("iOS 前台播放中断", () => {
   test("已开播的流断开且没有备用源时，停在原曲和断点", async () => {
     startMidSong();
     stream.error(new TypeError("Load failed"));
-    await settle();
+    await vi.advanceTimersByTimeAsync(3000);
     expect(audio.paused).toBe(true);
     expect(usePlayList.getState().playId).toBe("one");
     expect(usePlayProgress.getState().currentTime).toBe(46);

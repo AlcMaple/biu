@@ -1,5 +1,7 @@
 import { log } from "@/platform";
-import { BILIBILI_MEDIA_TOKEN_MISS_HEADER } from "@shared/bilibili-web-proxy";
+import { BILIBILI_MEDIA_TOKEN_MISS_HEADER, isRejectedBilibiliMediaSource } from "@shared/bilibili-web-proxy";
+
+import { waitForPlaybackSourceSwitch } from "./playback-source-probe";
 
 export class MediaReadError extends Error {
   url?: string;
@@ -9,6 +11,7 @@ export class MediaFetchError extends MediaReadError {
   constructor(
     readonly status: number,
     readonly tokenMiss = false,
+    readonly sourceRejected = false,
   ) {
     super(`media fetch failed: ${status}`);
   }
@@ -19,7 +22,11 @@ export class InvalidMediaRange extends MediaReadError {}
 export function assertMediaResponseOk(response: Response) {
   if (response.ok) return;
   const { status, headers } = response;
-  throw new MediaFetchError(status, status === 404 && headers.get(BILIBILI_MEDIA_TOKEN_MISS_HEADER) === "1");
+  throw new MediaFetchError(
+    status,
+    status === 404 && headers.get(BILIBILI_MEDIA_TOKEN_MISS_HEADER) === "1",
+    isRejectedBilibiliMediaSource(status, headers),
+  );
 }
 
 type Comparison = string | number;
@@ -350,8 +357,9 @@ export async function* streamMediaBytes(
       abort();
       reader?.releaseLock();
     }
-    // 再试同一地址时留一点恢复时间；换到新镜像可以马上接上。
-    if (repairs === MAX_REPAIRS && !nextIsMirror) {
+    if (nextIsMirror) {
+      await waitForPlaybackSourceSwitch(signal);
+    } else if (repairs === MAX_REPAIRS) {
       const ms = Math.min(2500, Math.max(0, ((bufferSeconds() ?? 0) - 2) * 1000));
       if (ms > 0 && !signal.aborted) {
         await new Promise<void>(resolve => {

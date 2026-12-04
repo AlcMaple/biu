@@ -55,6 +55,7 @@ describe("Web Bilibili BFF integration", () => {
   const updateFromSetCookie = vi.fn();
   let upstreamCancelled: (() => void) | undefined;
   let authenticated = true;
+  let authSessionId = "auth-session";
   let mockOrigin = "";
   let proxyOrigin = "";
   let mockServer: Server;
@@ -149,6 +150,7 @@ describe("Web Bilibili BFF integration", () => {
         response.statusCode = 206;
         response.setHeader("Accept-Ranges", "bytes");
         response.setHeader("Content-Length", ranged.length);
+        response.setHeader("Cache-Control", "public, max-age=600");
         response.setHeader("Content-Range", `bytes ${start}-${end}/${FILE_BYTES.length}`);
         // B 站 CDN 实际把音频 m4s 标成 octet-stream；代理应将其改写为 audio/mp4 供 iOS 播放
         response.setHeader("Content-Type", "application/octet-stream");
@@ -174,7 +176,7 @@ describe("Web Bilibili BFF integration", () => {
         authenticated
           ? {
               cookieHeaderFor: () => "SESSDATA=server-only-session; bili_jct=server-csrf",
-              sessionId: "auth-session",
+              sessionId: authSessionId,
               updateFromSetCookie,
             }
           : undefined,
@@ -339,11 +341,50 @@ describe("Web Bilibili BFF integration", () => {
       expect(response.status).toBe(206);
       expect(response.headers.get("accept-ranges")).toBe("bytes");
       expect(response.headers.get("content-range")).toBe("bytes 4-7/10");
+      expect(response.headers.get("cache-control")).toBe("no-store");
       // 关键：iOS 的 <audio> 靠这个正确的音频类型才肯解码（上游是 octet-stream）
       expect(response.headers.get("content-type")).toBe("audio/mp4");
       expect(Buffer.from(await response.arrayBuffer()).toString()).toBe("4567");
     },
   );
+
+  it("keeps authenticated media scoped to the issuing login and supports guest streams", async () => {
+    const { mediaCookie, stream } = await issueMediaToken();
+    const read = (url: string, cookie: string) =>
+      fetch(`${proxyOrigin}${url}`, { headers: { Cookie: cookie, Range: "bytes=0-0" } });
+    const initial = await read(stream.backupUrl[0], mediaCookie);
+    expect(initial.status).toBe(206);
+    await initial.arrayBuffer();
+
+    const beforeLogout = mappedTargets.length;
+    try {
+      authenticated = false;
+      const signedOut = await read(stream.backupUrl[0], mediaCookie);
+      expect(signedOut.status).toBe(404);
+      expect(signedOut.headers.get(BILIBILI_MEDIA_TOKEN_MISS_HEADER)).toBe("1");
+
+      authenticated = true;
+      authSessionId = "another-auth-session";
+      const switched = await read(stream.backupUrl[0], mediaCookie);
+      expect(switched.status).toBe(404);
+      expect(switched.headers.get(BILIBILI_MEDIA_TOKEN_MISS_HEADER)).toBe("1");
+      expect(mappedTargets).toHaveLength(beforeLogout);
+
+      const renewed = await issueMediaToken();
+      const fresh = await read(renewed.stream.backupUrl[0], renewed.mediaCookie);
+      expect(fresh.status).toBe(206);
+      await fresh.arrayBuffer();
+
+      authenticated = false;
+      const guest = await issueMediaToken();
+      const anonymous = await read(guest.stream.backupUrl[0], guest.mediaCookie);
+      expect(anonymous.status).toBe(206);
+      await anonymous.arrayBuffer();
+    } finally {
+      authenticated = true;
+      authSessionId = "auth-session";
+    }
+  });
 
   it("rejects URL query proxies, wrong media sessions, and non-UPOS redirects", async () => {
     const { mediaCookie, stream } = await issueMediaToken("redirect");

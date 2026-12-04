@@ -1,12 +1,13 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 
-import { BILIBILI_MEDIA_PROXY_PREFIX } from "../shared/bilibili-web-proxy.js";
+import { BILIBILI_MEDIA_PROXY_PREFIX, BILIBILI_MEDIA_SOURCE_TOKEN_PREFIX } from "../shared/bilibili-web-proxy.js";
 import { isAllowedBilibiliMediaUrl } from "./routes.js";
 
 export const DEFAULT_MEDIA_TOKEN_TTL_MS = 2 * 60 * 60 * 1000;
 const REDIRECT_REJECTED_TTL_MS = 30_000;
 
 interface MediaTokenRecord {
+  authSessionId?: string;
   bandwidth?: number;
   expiresAt: number;
   redirectRejectedUntil?: number;
@@ -46,12 +47,13 @@ export class MediaTokenStore {
     this.tokenTtlMs = options.tokenTtlMs ?? DEFAULT_MEDIA_TOKEN_TTL_MS;
   }
 
-  register(target: string, sessionId: string, bandwidth?: number): string | undefined {
+  register(target: string, sessionId: string, bandwidth?: number, authSessionId?: string): string | undefined {
     if (!isAllowedBilibiliMediaUrl(target)) return undefined;
     this.deleteExpired();
 
     const now = this.now();
-    const expiresAt = targetExpiry(new URL(target), now, this.tokenTtlMs);
+    const targetUrl = new URL(target);
+    const expiresAt = targetExpiry(targetUrl, now, this.tokenTtlMs);
     if (expiresAt <= now) return undefined;
 
     while (this.tokens.size >= this.maxEntries) {
@@ -60,11 +62,20 @@ export class MediaTokenStore {
       this.tokens.delete(oldest);
     }
 
-    let token = this.randomToken();
-    if (!TOKEN_PATTERN.test(token)) throw new Error("generated media proxy token has an invalid shape");
-    while (this.tokens.has(token)) token = this.randomToken();
+    const sourceId = createHash("sha256").update(targetUrl.hostname.replace(/\.$/, "")).digest("hex").slice(0, 16);
+    // 旧客户端仍按原形状读取 token。前缀只供新客户端识别线路，鉴权仍使用完整随机 token。
+    const issueToken = () => {
+      const random = this.randomToken();
+      const token = `${BILIBILI_MEDIA_SOURCE_TOKEN_PREFIX}${sourceId}_${random}`;
+      if (!TOKEN_PATTERN.test(random) || !TOKEN_PATTERN.test(token)) {
+        throw new Error("generated media proxy token has an invalid shape");
+      }
+      return token;
+    };
+    let token = issueToken();
+    while (this.tokens.has(token)) token = issueToken();
 
-    this.tokens.set(token, { bandwidth, expiresAt, sessionId, target });
+    this.tokens.set(token, { authSessionId, bandwidth, expiresAt, sessionId, target });
     // 附带到期秒数：客户端据此判断旧地址是否该重新取址，而不是把同源地址视为永久有效
     return `${BILIBILI_MEDIA_PROXY_PREFIX}/${token}?e=${Math.floor(expiresAt / 1000)}`;
   }
@@ -73,7 +84,7 @@ export class MediaTokenStore {
     return this.resolveRecord(token, sessionId)?.target;
   }
 
-  resolveRecord(token: string, sessionId: string) {
+  resolveRecord(token: string, sessionId: string, authSessionId?: string) {
     if (!TOKEN_PATTERN.test(token)) return undefined;
 
     const record = this.tokens.get(token);
@@ -83,6 +94,7 @@ export class MediaTokenStore {
       return undefined;
     }
     if (record.sessionId !== sessionId) return undefined;
+    if (record.authSessionId !== undefined && record.authSessionId !== authSessionId) return undefined;
     if (!isAllowedBilibiliMediaUrl(record.target)) {
       this.tokens.delete(token);
       return undefined;
@@ -95,9 +107,11 @@ export class MediaTokenStore {
     };
   }
 
-  rejectRedirect(token: string, sessionId: string) {
+  rejectRedirect(token: string, sessionId: string, authSessionId?: string) {
     const record = this.tokens.get(token);
-    if (record?.sessionId === sessionId) record.redirectRejectedUntil = this.now() + REDIRECT_REJECTED_TTL_MS;
+    if (!record || record.sessionId !== sessionId) return;
+    if (record.authSessionId !== undefined && record.authSessionId !== authSessionId) return;
+    record.redirectRejectedUntil = this.now() + REDIRECT_REJECTED_TTL_MS;
   }
 
   get size() {

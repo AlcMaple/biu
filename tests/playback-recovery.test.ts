@@ -107,6 +107,73 @@ describe("播放源故障恢复", () => {
     expect(usePlayList.getState().playId).toBe("a");
   });
 
+  it("第一次和后续自动换源分别遵守随机间隔，正常点歌立即使用首源", async () => {
+    usePlayList.setState({ list: [track("a", primary, [primary, backup, fresh])], playId: "a" });
+    expect(audio.src).toBe(primary);
+    const random = vi.spyOn(Math, "random").mockReturnValue(0);
+
+    mediaError();
+    await vi.advanceTimersByTimeAsync(999);
+    expect(audio.src).toBe(primary);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(audio.src).toBe(backup);
+
+    random.mockReturnValue(0.9999);
+    mediaError();
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(audio.src).toBe(backup);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(audio.src).toBe(fresh);
+    expect(getDashUrl).not.toHaveBeenCalled();
+  });
+
+  it("自动换源等待期间点暂停，定时到期后也不挂载备用源", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    usePlayList.setState({ list: [track("a", primary, [primary, backup])], playId: "a" });
+    audio.currentTime = 42;
+    mediaError();
+    await vi.advanceTimersByTimeAsync(0);
+
+    await usePlayList.getState().togglePlay();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(audio.src).toBe(primary);
+    expect(audio.paused).toBe(true);
+    expect(usePlayProgress.getState().currentTime).toBe(42);
+  });
+
+  it.each(["原生", "iPhone 分段"])("%s收到明确的源拒绝后，刷新签名不会重回同一个 CDN", async mode => {
+    const attach = mode === "原生" ? undefined : mockMse();
+    const sourceId = "a".repeat(16);
+    const rejectedUrl = mediaUrl(`s1_${sourceId}_${"a".repeat(43)}`);
+    const refreshedTokenForRejectedCdn = mediaUrl(`s1_${sourceId}_${"b".repeat(43)}`);
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    vi.mocked(getDashUrl).mockResolvedValue({
+      audioUrl: refreshedTokenForRejectedCdn,
+      audioUrlCandidates: [fresh],
+      isLossless: false,
+    });
+    usePlayList.setState({
+      list: [track("a", rejectedUrl, [refreshedTokenForRejectedCdn])],
+      playId: "a",
+    });
+
+    if (attach) {
+      attach.mock.lastCall?.[2]?.onError?.(new mediaSource.MediaFetchError(422, false, true));
+    } else {
+      probe.mockResolvedValueOnce(
+        new Response(null, { status: 422, headers: { [BILIBILI_MEDIA_SOURCE_REJECTED_HEADER]: "1" } }),
+      );
+      mediaError();
+    }
+    await vi.advanceTimersByTimeAsync(999);
+    expect(getDashUrl).not.toHaveBeenCalled();
+    expect(usePlayList.getState().getPlayItem()?.audioUrl).toBe(rejectedUrl);
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(getDashUrl).toHaveBeenCalledTimes(1);
+    expect(usePlayList.getState().getPlayItem()?.audioUrl).toBe(fresh);
+  });
+
   it.each([false, true])("媒体 404 按 token 状态选择恢复动作（token 失效：%s）", async missingToken => {
     status = 404;
     tokenMiss = missingToken;
@@ -145,10 +212,34 @@ describe("播放源故障恢复", () => {
     }
   });
 
+  it("Web 早先的 206 诊断结束后，后续错误读到当前的 429 并停手", async () => {
+    const networkState = Object.getOwnPropertyDescriptor(audio, "networkState");
+    Object.defineProperty(audio, "networkState", { configurable: true, value: HTMLMediaElement.NETWORK_LOADING });
+    try {
+      usePlayList.setState({ list: [track("a", primary, [primary, backup])], playId: "a" });
+      audio.onwaiting?.(new Event("waiting"));
+      await vi.advanceTimersByTimeAsync(12_000);
+      expect(probe.mock.calls.map(([url]) => url)).toEqual([primary]);
+
+      status = 429;
+      mediaError();
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(probe.mock.calls.map(([url]) => url)).toEqual([primary, primary]);
+      expect(audio.src).toBe(primary);
+      expect(audio.paused).toBe(true);
+      expect(getDashUrl).not.toHaveBeenCalled();
+    } finally {
+      if (networkState) Object.defineProperty(audio, "networkState", networkState);
+      else Reflect.deleteProperty(audio, "networkState");
+    }
+  });
+
   it("Web 歌尾只检查同源候选，跳过被拒绝的源并切到已确认的备用源", async () => {
     vi.spyOn(Math, "random").mockReturnValue(0.25);
     probe
-      .mockResolvedValueOnce(new Response(null, { status: 422 }))
+      .mockResolvedValueOnce(
+        new Response(null, { status: 422, headers: { [BILIBILI_MEDIA_SOURCE_REJECTED_HEADER]: "1" } }),
+      )
       .mockResolvedValueOnce(
         new Response(new Uint8Array([1]), { status: 206, headers: { "Content-Range": "bytes 0-0/9" } }),
       );
@@ -170,6 +261,82 @@ describe("播放源故障恢复", () => {
     audio.onended?.(new Event("ended"));
     expect(usePlayList.getState().playId).toBe("b");
     expect(audio.src).toBe(backup);
+    expect(usePlayList.getState().getPlayItem()?.audioUrlCandidates).toEqual([
+      "https://media.example.com/track",
+      backup,
+      fresh,
+    ]);
+    expect(getDashUrl).not.toHaveBeenCalled();
+  });
+
+  it("Web 自然切歌先撤掉在途单字节探测，再同步挂载同一个地址", async () => {
+    let probeSignal: AbortSignal | null | undefined;
+    probe.mockImplementationOnce(async (url, options) => {
+      expect(url).toBe(next);
+      const signal = options?.signal;
+      probeSignal = signal;
+      return new Promise((_, reject) => {
+        signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+      });
+    });
+    const load = audio.load.bind(audio);
+    vi.spyOn(audio, "load").mockImplementation(() => {
+      if (audio.src === next) expect(probeSignal?.aborted).toBe(true);
+      load();
+    });
+    usePlayList.setState({ list: [track("a", primary), track("b", next, [next, backup])], playId: "a" });
+    audio.currentTime = 101;
+    audio.ontimeupdate?.(new Event("timeupdate"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(probeSignal?.aborted).toBe(false);
+
+    audio.onended?.(new Event("ended"));
+    expect(audio.src).toBe(next);
+    expect(probeSignal?.aborted).toBe(true);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(probe).toHaveBeenCalledTimes(1);
+    expect(getDashUrl).not.toHaveBeenCalled();
+  });
+
+  it("Web 切歌时已拒绝的旧地址全部剔除，只重新取一次播放地址", async () => {
+    const rejected = () =>
+      new Response(null, { status: 422, headers: { [BILIBILI_MEDIA_SOURCE_REJECTED_HEADER]: "1" } });
+    probe.mockResolvedValueOnce(rejected()).mockResolvedValueOnce(rejected());
+    vi.mocked(getDashUrl).mockResolvedValue({ audioUrl: fresh, isLossless: false });
+    const play = vi.spyOn(audio, "play");
+    usePlayList.setState({ list: [track("a", primary), track("b", next, [backup])], playId: "a" });
+    audio.currentTime = 101;
+    audio.ontimeupdate?.(new Event("timeupdate"));
+    await vi.advanceTimersByTimeAsync(3500);
+    expect(probe.mock.calls.map(([url]) => url)).toEqual([next, backup]);
+    expect(usePlayList.getState().list[1].audioUrl).toBeUndefined();
+    expect(usePlayList.getState().list[1].audioUrlCandidates).toEqual([]);
+    expect(getDashUrl).not.toHaveBeenCalled();
+
+    play.mockClear();
+    audio.onended?.(new Event("ended"));
+    expect(play).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(play).toHaveBeenCalledTimes(1);
+    expect(getDashUrl).toHaveBeenCalledTimes(1);
+    expect(audio.src).toBe(fresh);
+  });
+
+  it.each(["未标记的 422", "探测超时"])("Web 保留没有被 BFF 明确拒绝的源（%s）", async result => {
+    if (result === "未标记的 422") probe.mockResolvedValueOnce(new Response(null, { status: 422 }));
+    else probe.mockRejectedValueOnce(new DOMException("Probe timed out", "TimeoutError"));
+    probe.mockResolvedValueOnce(
+      new Response(null, { status: 422, headers: { [BILIBILI_MEDIA_SOURCE_REJECTED_HEADER]: "1" } }),
+    );
+    usePlayList.setState({ list: [track("a", primary), track("b", next, [next, backup])], playId: "a" });
+    audio.currentTime = 101;
+    audio.ontimeupdate?.(new Event("timeupdate"));
+    await vi.advanceTimersByTimeAsync(3500);
+    expect(probe.mock.calls.map(([url]) => url)).toEqual([next, backup]);
+
+    audio.onended?.(new Event("ended"));
+    expect(audio.src).toBe(next);
+    expect(usePlayList.getState().getPlayItem()?.audioUrlCandidates).toEqual([next]);
     expect(getDashUrl).not.toHaveBeenCalled();
   });
 

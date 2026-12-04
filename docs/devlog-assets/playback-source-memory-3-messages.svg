@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:lang="zh-CN" width="1000" height="578" viewBox="0 0 1000 578" role="img" aria-labelledby="title desc">
+  <title id="title">遇到播放问题时会看到什么（3/3）</title>
+  <desc id="desc">对照电脑右下角和窄屏底部的通知原文，说明尝试备用源、重新取址、限流和上游服务异常时播放器的行为，以及用户可以做什么。</desc>
+  <style>
+    text { font-family: -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif; }
+    .heading { font-size: 19px; font-weight: 700; fill: #282529; }
+    .sub { font-size: 12.5px; fill: #756f73; }
+    .label { font-size: 12.5px; font-weight: 700; }
+    .body { font-size: 11px; }
+    .neutral { fill: #4a4450; }
+    .blue { fill: #36566d; }
+    .green { fill: #316247; }
+    .yellow { fill: #7a6234; }
+    .red { fill: #96434f; }
+  </style>
+  <rect x="1" y="1" width="998" height="576" rx="14" fill="#fbfafb" stroke="#e2dcdf"/>
+  <text x="24" y="36" class="heading">遇到播放问题时会看到什么（3/3）</text>
+  <text x="24" y="59" class="sub">单条线路被拦时仍可尝试恢复。遇到 B 站限流或上游服务异常时，停止自动请求。</text>
+  <path d="M24 77H976" stroke="#e2dcdf"/>
+
+  <text x="38" y="103" class="label neutral">应用通知（宽屏右下角，窄屏底部居中）</text>
+  <text x="429" y="103" class="label neutral">什么时候出现</text>
+  <text x="747" y="103" class="label neutral">用户可以做什么</text>
+
+  <rect x="24" y="116" width="952" height="58" rx="9" fill="#eef4f8" stroke="#91adc1"/>
+  <text x="38" y="149" class="label blue">播放卡顿，正在切换播放源…</text>
+  <text x="429" y="141" class="body blue">正式播放失败后，</text>
+  <text x="429" y="158" class="body blue">开始尝试已有的备用地址。</text>
+  <text x="747" y="141" class="body blue">等播放器从原进度续播，</text>
+  <text x="747" y="158" class="body blue">也可以随时暂停或切歌。</text>
+
+  <rect x="24" y="182" width="952" height="58" rx="9" fill="#eef4f8" stroke="#91adc1"/>
+  <text x="38" y="215" class="label blue">播放卡顿，正在重新获取播放源…</text>
+  <text x="429" y="207" class="body blue">媒体令牌失效或备用地址用尽后，</text>
+  <text x="429" y="224" class="body blue">已取到可用的新地址，准备续播。</text>
+  <text x="747" y="215" class="body blue">等待原曲从断点继续。</text>
+
+  <rect x="24" y="248" width="952" height="58" rx="9" fill="#fff8e8" stroke="#d9bd85"/>
+  <text x="38" y="281" class="label yellow">播放中断，点击播放从断点继续</text>
+  <text x="429" y="273" class="body yellow">自动恢复结束仍无法播放，</text>
+  <text x="429" y="290" class="body yellow">当前歌曲停在原进度。</text>
+  <text x="747" y="281" class="body yellow">点播放，从断点重试。</text>
+
+  <rect x="24" y="314" width="952" height="58" rx="9" fill="#fff8e8" stroke="#d9bd85"/>
+  <text x="38" y="339" class="label yellow">播放源拒绝了连接，点击播放从断点继续</text>
+  <text x="38" y="356" class="label yellow">播放源连不上，点击播放从断点继续</text>
+  <text x="429" y="339" class="body yellow">恢复失败，分别对应源返回 403</text>
+  <text x="429" y="356" class="body yellow">或媒体连接异常。</text>
+  <text x="747" y="347" class="body yellow">点播放，从断点重试。</text>
+
+  <rect x="24" y="380" width="952" height="58" rx="9" fill="#fdeef0" stroke="#d99aa5"/>
+  <text x="38" y="413" class="label red">被 B 站限流了，已暂停播放，请过几分钟再点播放</text>
+  <text x="429" y="405" class="body red">收到 HTTP 412 或 429。</text>
+  <text x="429" y="422" class="body red">歌尾检查遇到限流时，当前歌曲播完再停。</text>
+  <text x="747" y="413" class="body red">过几分钟再手动播放。</text>
+
+  <rect x="24" y="446" width="952" height="58" rx="9" fill="#fdeef0" stroke="#d99aa5"/>
+  <text x="38" y="479" class="label red">播放服务暂时不可用（HTTP 503），请稍后再点播放</text>
+  <text x="429" y="471" class="body red">收到上游 5xx，通知显示当时的状态码。</text>
+  <text x="429" y="488" class="body red">歌尾检查遇到服务故障时，当前歌曲播完再停。</text>
+  <text x="747" y="479" class="body red">稍后再手动播放。</text>
+
+  <rect x="24" y="520" width="952" height="34" rx="9" fill="#edf7f1" stroke="#7fad91"/>
+  <text x="38" y="542" class="body green">正常播放及歌尾检查跳过某条被拦线路时，播放器照常工作，听众无需操作。</text>
+</svg>

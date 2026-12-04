@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { attachMediaSourceAudio, MediaFetchError } from "@/common/utils/media-source";
-import { BILIBILI_MEDIA_TOKEN_MISS_HEADER } from "@shared/bilibili-web-proxy";
+import { BILIBILI_MEDIA_SOURCE_REJECTED_HEADER, BILIBILI_MEDIA_TOKEN_MISS_HEADER } from "@shared/bilibili-web-proxy";
 
 vi.mock("@/platform", () => ({ log: { warn: vi.fn() } }));
 
@@ -138,8 +138,13 @@ describe("iOS 分段播放保留原缓冲续取", () => {
       nextMirror,
       repair: start => partial(start, undefined, { ETag: '"mirror-local-tag"' }),
     });
+    vi.useFakeTimers();
+    vi.spyOn(Math, "random").mockReturnValue(0);
     first.error(new TypeError("Load failed"));
-    await vi.waitFor(() => expect(eos).toHaveBeenCalledOnce());
+    await vi.advanceTimersByTimeAsync(999);
+    expect(requestedUrls).toEqual(["/test-media"]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(eos).toHaveBeenCalledOnce();
     expect(nextMirror).toHaveBeenCalledExactlyOnceWith("/test-media");
     expect(requestedUrls).toEqual(["/test-media", "/mirror"]);
     expect(ranges).toEqual(["initial", `bytes=${cut - 32}-`]);
@@ -165,8 +170,10 @@ describe("iOS 分段播放保留原缓冲续取", () => {
         return partial(start, wrong);
       },
     });
+    vi.useFakeTimers();
     first.error(new TypeError("Load failed"));
-    await vi.waitFor(() => expect(failed).toHaveBeenCalledOnce());
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(failed).toHaveBeenCalledOnce();
     expect(requestedUrls).toEqual(["/test-media", "/mirror"]);
     expect(Buffer.compare(flatten(appended), data.slice(0, 65536))).toBe(0);
     expect(eos).not.toHaveBeenCalled();
@@ -301,13 +308,16 @@ describe("iOS 分段播放保留原缓冲续取", () => {
     expect(eos).not.toHaveBeenCalled();
   });
 
-  test.each([412, 429, 503])("续流返回 HTTP %i，原状态交给播放器，不再重试", async status => {
+  test.each([412, 422, 429, 503])("续流返回 HTTP %i，原状态交给播放器，不再重试", async status => {
     const nextMirror = vi.fn(() => "/mirror");
-    const { first, failed } = await mount({ nextMirror, repair: () => new Response(null, { status }) });
+    const headers = status === 422 ? { [BILIBILI_MEDIA_SOURCE_REJECTED_HEADER]: "1" } : undefined;
+    const { first, failed } = await mount({ nextMirror, repair: () => new Response(null, { status, headers }) });
+    vi.useFakeTimers();
     first.error(new TypeError("Load failed"));
-    await vi.waitFor(() => expect(failed).toHaveBeenCalledOnce());
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(failed).toHaveBeenCalledOnce();
     expect(failed.mock.calls[0][0]).toBeInstanceOf(MediaFetchError);
-    expect(failed.mock.calls[0][0].status).toBe(status);
+    expect(failed.mock.calls[0][0]).toMatchObject({ status, sourceRejected: status === 422 });
     expect(ranges).toHaveLength(2);
     expect(nextMirror).toHaveBeenCalledTimes(1);
   });
@@ -317,8 +327,10 @@ describe("iOS 分段播放保留原缓冲续取", () => {
       nextMirror: () => "/mirror",
       repair: () => new Response(null, { status: 404, headers: { [BILIBILI_MEDIA_TOKEN_MISS_HEADER]: "1" } }),
     });
+    vi.useFakeTimers();
     first.error(new TypeError("Load failed"));
-    await vi.waitFor(() => expect(failed).toHaveBeenCalledOnce());
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(failed).toHaveBeenCalledOnce();
     expect(failed.mock.calls[0][0]).toMatchObject({ status: 404, tokenMiss: true });
     expect(requestedUrls).toEqual(["/test-media", "/mirror"]);
   });

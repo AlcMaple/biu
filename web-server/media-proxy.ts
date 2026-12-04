@@ -45,6 +45,10 @@ export interface BilibiliMediaProxyHandlerOptions extends MediaProxyRuntime {
   /** 单条媒体流的速率上限（字节/秒）；0 关闭限速 */
   maxMediaRateBytes?: number;
   mapUpstreamForTest?: UpstreamMapper;
+  resolveAuthSessionId: (
+    request: IncomingMessage,
+    response: ServerResponse,
+  ) => string | undefined | Promise<string | undefined>;
 }
 
 export type BilibiliMediaProxyHandler = (
@@ -57,7 +61,7 @@ export function createMediaApiResponseTransformer(runtime: MediaProxyRuntime): A
   return {
     matches: isBilibiliMediaResponse,
     maxBytes: MAX_MEDIA_JSON_BYTES,
-    transform(body, { request, response, status }) {
+    transform(body, { request, response, session, status }) {
       // 风控 412 / 限流 429 回的是 HTML，不是 JSON；原样带着上游状态码交给前端，前端才能认出限流并停手，
       // 改成 502 会被当成普通故障继续重试
       if (status < 200 || status >= 300) return body;
@@ -71,7 +75,7 @@ export function createMediaApiResponseTransformer(runtime: MediaProxyRuntime): A
       let mediaSessionId: string | undefined;
       const rewritten = rewriteBilibiliMediaPayload(payload, (target, bandwidth) => {
         mediaSessionId ??= runtime.mediaSessions.resolveOrCreate(request, response);
-        return runtime.mediaTokens.register(target, mediaSessionId, bandwidth);
+        return runtime.mediaTokens.register(target, mediaSessionId, bandwidth, session?.sessionId);
       });
       return Buffer.from(JSON.stringify(rewritten.payload));
     },
@@ -101,12 +105,15 @@ export function createBilibiliMediaProxyHandler(options: BilibiliMediaProxyHandl
     response.once("close", abortOnPrematureClose);
     const token = matchBilibiliMediaProxyToken(request.url ?? "/");
     const mediaSessionId = options.mediaSessions.resolve(request);
+    let authSessionId: string | undefined;
 
     try {
       const method = request.method ?? "GET";
       if (!MEDIA_METHODS.has(method)) throw new ProxyRequestError("Bilibili media method is not allowed", 405);
 
-      const record = token && mediaSessionId ? options.mediaTokens.resolveRecord(token, mediaSessionId) : undefined;
+      if (token && mediaSessionId) authSessionId = await options.resolveAuthSessionId(request, response);
+      const record =
+        token && mediaSessionId ? options.mediaTokens.resolveRecord(token, mediaSessionId, authSessionId) : undefined;
       if (!record) {
         response.setHeader(BILIBILI_MEDIA_TOKEN_MISS_HEADER, "1");
         throw new ProxyRequestError("Bilibili media token was not found", 404);
@@ -138,7 +145,7 @@ export function createBilibiliMediaProxyHandler(options: BilibiliMediaProxyHandl
       }
       if (error instanceof RejectedMediaRedirect) {
         // 原生媒体失败后会再读一次状态，复用拦截结果以免为同一个 token 再请求上游。
-        if (token && mediaSessionId) options.mediaTokens.rejectRedirect(token, mediaSessionId);
+        if (token && mediaSessionId) options.mediaTokens.rejectRedirect(token, mediaSessionId, authSessionId);
         logger.warn("[web-media] blocked CDN redirect", {
           reason: error.reason,
           sourceHost: error.sourceHost,

@@ -1,69 +1,18 @@
-import type { PlayData } from "@/store/play-list";
-
 import { isAllowedBilibiliMediaUrl } from "@shared/bilibili-media-source";
 
-const HOST_MEMORY_SLOTS = 128;
-const HOST_MEMORY_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
 const DURATION_SAMPLE_LIMIT = 8;
 const DURATION_SAMPLE_LIFETIME_MS = 24 * 60 * 60 * 1000;
 const PREFETCH_MARGIN_SECONDS = 3;
 const MAX_PREFETCH_LEAD_SECONDS = 60;
 export const DEFAULT_PREFETCH_LEAD_SECONDS = 25;
 
-type TrackIdentity = Pick<PlayData, "type" | "bvid" | "cid" | "sid" | "source">;
-type AudioRepresentation = Pick<PlayData, "audioCodecs" | "audioBandwidth" | "isLossless" | "isDolby">;
-
-interface LastPlaybackHost {
-  host: string;
-  playedAt: number;
-}
-
-export type DesktopPlaybackHosts = Record<string, LastPlaybackHost>;
-
 export interface DesktopPreparationSample {
   elapsedMs: number;
   measuredAt: number;
 }
 
-export function desktopPlaybackKey(track: TrackIdentity, representation: AudioRepresentation, mid: number) {
-  if (track.source === "local") return undefined;
-  const identity =
-    track.type === "mv" ? track.bvid && track.cid && [track.bvid, String(track.cid)] : track.sid && [track.sid];
-  if (!identity) return undefined;
-  return JSON.stringify([
-    mid,
-    track.type,
-    ...identity,
-    representation.audioCodecs ?? "",
-    representation.audioBandwidth ?? 0,
-    Boolean(representation.isLossless),
-    Boolean(representation.isDolby),
-  ]);
-}
-
-function playbackHost(url: string) {
+export function desktopPlaybackHost(url: string) {
   return isAllowedBilibiliMediaUrl(url) ? new URL(url).hostname : undefined;
-}
-
-export function rememberedDesktopUrl(hosts: DesktopPlaybackHosts, key: string, candidates: string[]) {
-  const remembered = hosts[key];
-  if (!remembered || Date.now() - remembered.playedAt >= HOST_MEMORY_LIFETIME_MS) return undefined;
-  return candidates.find(url => playbackHost(url) === remembered.host);
-}
-
-export function rememberDesktopHost(hosts: DesktopPlaybackHosts, key: string, url: string) {
-  const host = playbackHost(url);
-  if (!host) return hosts;
-  const playedAt = Date.now();
-  const recent = Object.entries(hosts)
-    .filter(([other, entry]) => other !== key && playedAt - entry.playedAt < HOST_MEMORY_LIFETIME_MS)
-    .slice(-(HOST_MEMORY_SLOTS - 1));
-  return Object.fromEntries([...recent, [key, { host, playedAt }]]);
-}
-
-export function forgetDesktopHost(hosts: DesktopPlaybackHosts, key: string, url: string) {
-  if (!hosts[key] || hosts[key].host !== playbackHost(url)) return hosts;
-  return Object.fromEntries(Object.entries(hosts).filter(([other]) => other !== key));
 }
 
 export function rememberDesktopPreparation(samples: DesktopPreparationSample[], elapsedMs: number) {

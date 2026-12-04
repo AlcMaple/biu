@@ -39,6 +39,7 @@ function waitForBuffer() {
 describe("桌面播放中断流", () => {
   beforeEach(async () => {
     vi.useFakeTimers();
+    vi.spyOn(Math, "random").mockReturnValue(0);
     usePlayList.getState().clear();
     await usePlayList.getState().togglePlay();
     await usePlayList.getState().init();
@@ -81,9 +82,12 @@ describe("桌面播放中断流", () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(audio.src).toBe(primary);
 
-    await vi.advanceTimersByTimeAsync(500);
-    expect(audio.src).toBe(backup);
+    await vi.advanceTimersByTimeAsync(250);
     expect(readStatus).toHaveBeenCalledExactlyOnceWith(primary);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(audio.src).toBe(primary);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(audio.src).toBe(backup);
     expect(getDashUrl).not.toHaveBeenCalled();
     audio.currentTime = 0;
     audio.dispatchEvent(new Event("loadedmetadata"));
@@ -98,7 +102,7 @@ describe("桌面播放中断流", () => {
     expect(audio.src).toBe(primary);
     expect(readStatus).toHaveBeenCalledTimes(1);
 
-    await vi.advanceTimersByTimeAsync(1);
+    await vi.advanceTimersByTimeAsync(1001);
     expect(audio.src).toBe(backup);
     expect(readStatus).toHaveBeenCalledTimes(2);
   });

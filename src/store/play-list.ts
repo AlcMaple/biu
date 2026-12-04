@@ -22,13 +22,9 @@ import {
 import { tryBv2av } from "@/common/utils/bv";
 import {
   DEFAULT_PREFETCH_LEAD_SECONDS,
-  desktopPlaybackKey,
+  desktopPlaybackHost,
   desktopPrefetchLeadSeconds,
-  forgetDesktopHost,
-  rememberedDesktopUrl,
-  rememberDesktopHost,
   rememberDesktopPreparation,
-  type DesktopPlaybackHosts,
   type DesktopPreparationSample,
 } from "@/common/utils/desktop-playback-memory";
 import { InvalidMediaRange, MediaReadError } from "@/common/utils/media-byte-stream";
@@ -40,8 +36,20 @@ import {
   type MediaSourceController,
 } from "@/common/utils/media-source";
 import { beginPlayReport, endPlayReport, reportHeartbeat } from "@/common/utils/play-report";
+import {
+  forgetPlaybackHost,
+  playbackMemoryKey,
+  rememberedPlaybackUrl,
+  rememberPlaybackHost,
+  type PlaybackHosts,
+} from "@/common/utils/playback-memory";
 import { createPlaybackRequests } from "@/common/utils/playback-requests";
-import { probeWebPlaybackSource, schedulePlaybackSourceProbe } from "@/common/utils/playback-source-probe";
+import {
+  probeWebPlaybackSource,
+  schedulePlaybackSourceProbe,
+  waitForPlaybackSourceSwitch,
+  type NextPlaybackSourceProbe,
+} from "@/common/utils/playback-source-probe";
 import {
   isPlaybackUrlExpiring,
   isSamePlaybackUrl,
@@ -55,7 +63,12 @@ import { getAudioSongInfo } from "@/service/audio-song-info";
 import { getPlayerPagelist } from "@/service/player-pagelist";
 import { getWebInterfaceView } from "@/service/web-interface-view";
 import { isAllowedBilibiliMediaUrl } from "@shared/bilibili-media-source";
-import { BILIBILI_MEDIA_TOKEN_MISS_HEADER, isBilibiliMediaProxyUrl } from "@shared/bilibili-web-proxy";
+import {
+  BILIBILI_MEDIA_TOKEN_MISS_HEADER,
+  getBilibiliMediaSourceId,
+  isBilibiliMediaProxyUrl,
+  isRejectedBilibiliMediaSource,
+} from "@shared/bilibili-web-proxy";
 
 import { useLocalFavItemsStore } from "./local-fav-items";
 import { usePlayProgress } from "./play-progress";
@@ -63,6 +76,12 @@ import { recordPlayCount } from "./play-ranking";
 import { createPlayRankingTracker } from "./play-ranking-tracker";
 import { bindSleepTimer, consumeSleepTimerOnEnded } from "./sleep-timer";
 import { getUserSessionSignal, useUser } from "./user";
+import {
+  forgetWebPlaybackHost,
+  preferWebPlaybackSource,
+  rememberWebPlaybackHost,
+  webPlaybackAccount,
+} from "./web-playback-memory";
 
 export type PlayDataType = "mv" | "audio";
 
@@ -148,7 +167,7 @@ interface State {
   randomFuture: string[];
   /** 本轮随机已播歌曲 id 集合：用于「播完全部歌曲前不重复」，全部播完后清空开启新一轮 */
   randomPlayedIds: string[];
-  desktopPlaybackHosts: DesktopPlaybackHosts;
+  desktopPlaybackHosts: PlaybackHosts;
   desktopPreparationSamples: DesktopPreparationSample[];
 }
 
@@ -218,31 +237,43 @@ type AudioSources = Pick<
   "audioUrl" | "audioUrlCandidates" | "audioCodecs" | "audioBandwidth" | "isLossless" | "isDolby"
 >;
 
-function preferDesktopSource<T extends AudioSources>(source: T, track: Parameters<typeof desktopPlaybackKey>[0]): T {
+function preferDesktopSource<T extends AudioSources>(source: T, track: Parameters<typeof playbackMemoryKey>[0]): T {
   if (!source) return source;
-  const key = desktopPlaybackKey(track, source, useUser.getState().user?.mid ?? 0);
+  const key = playbackMemoryKey(track, source, useUser.getState().user?.mid ?? 0);
   if (!key) return source;
   const candidates = [source.audioUrl, ...(source.audioUrlCandidates ?? [])].filter((url): url is string =>
     Boolean(url && !isPlaybackUrlExpiring(url)),
   );
-  const preferred = rememberedDesktopUrl(usePlayList.getState().desktopPlaybackHosts, key, candidates);
+  const preferred = rememberedPlaybackUrl(
+    usePlayList.getState().desktopPlaybackHosts,
+    key,
+    candidates,
+    desktopPlaybackHost,
+  );
   return preferred && preferred !== source.audioUrl ? { ...source, audioUrl: preferred } : source;
+}
+
+function preferPlaybackSource<T extends AudioSources>(
+  response: Promise<T>,
+  track: Parameters<typeof playbackMemoryKey>[0],
+) {
+  if (isElectron) return response.then(source => preferDesktopSource(source, track));
+  const account = webPlaybackAccount();
+  return account ? response.then(source => preferWebPlaybackSource(source, track, account)) : response;
 }
 
 const getQueuedDashUrl = (bvid: string, cid: string | number, signal: AbortSignal) => {
   const response = shareQueuedDashRequest(JSON.stringify([bvid, String(cid)]), signal, requestSignal =>
     getDashUrl(bvid, cid, undefined, { signal: requestSignal }),
   );
-  return isElectron
-    ? response.then(source => preferDesktopSource(source, { type: "mv", bvid, cid: String(cid) }))
-    : response;
+  return preferPlaybackSource(response, { type: "mv", bvid, cid: String(cid) });
 };
 
 const getQueuedAudioUrl = (sid: number, signal: AbortSignal) => {
   const response = shareQueuedAudioRequest(String(sid), signal, requestSignal =>
     getAudioUrl(sid, { signal: requestSignal }),
   );
-  return isElectron ? response.then(source => preferDesktopSource(source, { type: "audio", sid })) : response;
+  return preferPlaybackSource(response, { type: "audio", sid });
 };
 
 const getMVData = async (bvid: string, existing?: PlayData, signal?: AbortSignal): Promise<PlayData[]> => {
@@ -592,6 +623,7 @@ interface MediaMount {
   failed: boolean;
   hasPlayed?: boolean;
   playingFrom?: number;
+  rememberedWebHost?: string;
   pendingSeek?: number;
   probe?: Promise<MediaProbe>;
 }
@@ -804,7 +836,7 @@ const setAudioSource = (
           const failedUrl = invalidRange ? currentSourceUrl : (error.url ?? currentSourceUrl);
           const probe =
             error instanceof MediaFetchError
-              ? { httpStatus: error.status, tokenMiss: error.tokenMiss }
+              ? { httpStatus: error.status, tokenMiss: error.tokenMiss, sourceRejected: error.sourceRejected }
               : { httpStatus: invalidRange ? undefined : 0 };
           void handlePlaybackFailure(playId, failedUrl, { message: error.message }, mediaMount, probe);
           return;
@@ -882,13 +914,16 @@ const logMediaCapabilityOnce = () => {
 
 interface MediaProbe extends PlaybackMediaStatus {
   tokenMiss?: boolean;
+  sourceRejected?: boolean;
 }
 
 function probeMediaResponse(url: string, mount: MediaMount): Promise<MediaProbe> {
   // Chromium 的请求可能先收到 206，随后才断流；本地 IPC 可以刷新快照。
   if (isElectron) return readMediaStatus(url, mount.controller.signal);
-  // Web 探测会发媒体请求，同一挂载的多个错误入口共用一次。
-  return (mount.probe ??= readMediaStatus(url, mount.controller.signal));
+  // 同一次故障的多个入口共用尚未完成的请求。后续报错时，旧的 206 无法表示当前状态。
+  return (mount.probe ??= readMediaStatus(url, mount.controller.signal).finally(() => {
+    mount.probe = undefined;
+  }));
 }
 
 async function readMediaStatus(url: string, signal: AbortSignal): Promise<MediaProbe> {
@@ -906,6 +941,7 @@ async function readMediaStatus(url: string, signal: AbortSignal): Promise<MediaP
     return {
       httpStatus: res.status,
       tokenMiss: res.status === 404 && res.headers.get(BILIBILI_MEDIA_TOKEN_MISS_HEADER) === "1",
+      ...(isRejectedBilibiliMediaSource(res.status, res.headers) && { sourceRejected: true }),
     };
   } catch {
     return { httpStatus: 0 };
@@ -1316,6 +1352,28 @@ export const usePlayList = create<State & Action>()(
 
             audio.ontimeupdate = () => {
               const currentTime = Math.round(audio.currentTime * 100) / 100;
+              const playItem = get().getPlayItem?.();
+              if (
+                !isElectron &&
+                playItem &&
+                mediaMount.playingFrom !== undefined &&
+                currentTime > mediaMount.playingFrom &&
+                !mediaMount.failed &&
+                !sourceNeedsReload &&
+                !audio.paused &&
+                !audio.seeking &&
+                !metadataSeek &&
+                pendingSeekDisplayTime === undefined
+              ) {
+                const host = getBilibiliMediaSourceId(currentSourceUrl);
+                if (
+                  host &&
+                  host !== mediaMount.rememberedWebHost &&
+                  rememberWebPlaybackHost(playItem, host, mediaMount.userSession)
+                ) {
+                  mediaMount.rememberedWebHost = host;
+                }
+              }
               if (mediaMount.playingFrom !== undefined && currentTime - mediaMount.playingFrom >= 5 && !audio.seeking) {
                 resetFailoverHistory();
                 mediaMount.playingFrom = undefined;
@@ -1324,7 +1382,6 @@ export const usePlayList = create<State & Action>()(
               if (pendingSeekDisplayTime === undefined && !metadataSeek && !sourceNeedsReload) {
                 usePlayProgress.getState().setCurrentTime(currentTime);
               }
-              const playItem = get().getPlayItem?.();
               if (shouldReportPlayRecord(playItem)) {
                 void reportHeartbeat(playItem, currentTime, audio.duration, 0);
               }
@@ -1361,12 +1418,10 @@ export const usePlayList = create<State & Action>()(
                 mediaMount.playingFrom = audio.currentTime;
                 if (firstPlaying && isElectron && !mediaMount.userSession.aborted) {
                   const item = get().getPlayItem();
-                  const key = item && desktopPlaybackKey(item, item, useUser.getState().user?.mid ?? 0);
-                  if (key) {
-                    const previous = get().desktopPlaybackHosts;
-                    const hosts = rememberDesktopHost(previous, key, currentSourceUrl);
-                    if (hosts !== previous) set({ desktopPlaybackHosts: hosts });
-                  }
+                  const key = item && playbackMemoryKey(item, item, useUser.getState().user?.mid ?? 0);
+                  const host = desktopPlaybackHost(currentSourceUrl);
+                  if (key && host)
+                    set({ desktopPlaybackHosts: rememberPlaybackHost(get().desktopPlaybackHosts, key, host) });
                 }
               }
               if (isAppleMobileWebKit()) watchIosPlayback();
@@ -2331,24 +2386,15 @@ export const usePlayList = create<State & Action>()(
 let failoverTriedUrls = new Set<string>();
 let failoverRefreshed = false;
 let failoverAttempts = 0;
-let lastFailoverAt: number | undefined;
+let failoverRejectedSources = new Set<string>();
 
-const FAILOVER_MIN_INTERVAL_MS = 2000;
 const FAILOVER_MAX_ATTEMPTS = 3;
 
 function resetFailoverHistory() {
   failoverTriedUrls = new Set();
   failoverRefreshed = false;
   failoverAttempts = 0;
-  lastFailoverAt = undefined;
-}
-
-async function waitFailoverSlot(signal: AbortSignal) {
-  if (lastFailoverAt !== undefined) {
-    const remaining = FAILOVER_MIN_INTERVAL_MS - (performance.now() - lastFailoverAt);
-    if (remaining > 0) await new Promise<void>(resolve => setTimeout(resolve, remaining));
-  }
-  if (!signal.aborted) lastFailoverAt = performance.now();
+  failoverRejectedSources = new Set();
 }
 
 async function handlePlaybackFailure(
@@ -2389,12 +2435,19 @@ async function handlePlaybackFailure(
     !mount.userSession.aborted &&
     (probe.netError || httpStatus === 403 || httpStatus === 404)
   ) {
-    const key = desktopPlaybackKey(item, item, useUser.getState().user?.mid ?? 0);
+    const key = playbackMemoryKey(item, item, useUser.getState().user?.mid ?? 0);
     const previous = usePlayList.getState().desktopPlaybackHosts;
-    if (key) {
-      const hosts = forgetDesktopHost(previous, key, failedSrc);
+    const host = desktopPlaybackHost(failedSrc);
+    if (key && host) {
+      const hosts = forgetPlaybackHost(previous, key, host);
       if (hosts !== previous) usePlayList.setState({ desktopPlaybackHosts: hosts });
     }
+  }
+  const rejectedSource = probe.sourceRejected ? getBilibiliMediaSourceId(failedSrc) : undefined;
+  if (rejectedSource) failoverRejectedSources.add(rejectedSource);
+
+  if (!isElectron && item && (httpStatus === 403 || httpStatus === 422)) {
+    forgetWebPlaybackHost(item, failedSrc, mount.userSession);
   }
 
   if (item?.source !== "local" && (await tryFailoverAudioSource(playId, failedSrc, probe, mount))) return;
@@ -2422,12 +2475,16 @@ async function tryFailoverAudioSource(playId: string, failedSrc: string, probe: 
   if (failedSrc) failoverTriedUrls.add(normalizePlaybackUrl(failedSrc));
 
   // BFF 明确找不到媒体 token 时，同批 token 可能一起失效；单个 CDN 拒绝仍可先试备用源。
-  const nextUrl = probe.tokenMiss ? undefined : findAvailableAudioUrl(item.audioUrlCandidates);
+  const nextUrl = probe.tokenMiss
+    ? undefined
+    : findAvailableAudioUrl(item.audioUrlCandidates, failoverTriedUrls, failoverRejectedSources);
 
   if (!nextUrl && failoverRefreshed) return false;
   failoverAttempts += 1;
-  await waitFailoverSlot(mount.controller.signal);
-  if (!isActiveMediaMount(mount, playId) || awaitingUserGesture || pauseForPlaybackHold()) return true;
+  const signal = AbortSignal.any([mount.controller.signal, mount.userSession]);
+  await waitForPlaybackSourceSwitch(signal);
+  if (signal.aborted || !isActiveMediaMount(mount, playId) || awaitingUserGesture || pauseForPlaybackHold())
+    return true;
 
   if (nextUrl) {
     failoverTriedUrls.add(normalizePlaybackUrl(nextUrl));
@@ -2439,7 +2496,7 @@ async function tryFailoverAudioSource(playId: string, failedSrc: string, probe: 
 
   failoverRefreshed = true;
   log.warn("音频播放失败，重新获取播放地址", { playId, ...probe });
-  if (!(await refreshCurrentAudioSource(failoverTriedUrls))) return false;
+  if (!(await refreshCurrentAudioSource(failoverTriedUrls, failoverRejectedSources))) return false;
   toastInfo("播放卡顿，正在重新获取播放源…");
   void playAudioSafely();
   return true;
@@ -2447,11 +2504,14 @@ async function tryFailoverAudioSource(playId: string, failedSrc: string, probe: 
 
 function findAvailableAudioUrl(
   candidates: ReadonlyArray<string | undefined> | undefined,
-  excludedUrls: ReadonlySet<string> = failoverTriedUrls,
+  excludedUrls: ReadonlySet<string>,
+  rejectedSources?: ReadonlySet<string>,
 ) {
-  return candidates?.find((url): url is string =>
-    Boolean(url && !isPlaybackUrlExpiring(url) && !excludedUrls.has(normalizePlaybackUrl(url))),
-  );
+  return candidates?.find((url): url is string => {
+    if (!url || isPlaybackUrlExpiring(url) || excludedUrls.has(normalizePlaybackUrl(url))) return false;
+    const sourceId = getBilibiliMediaSourceId(url);
+    return !sourceId || !rejectedSources?.has(sourceId);
+  });
 }
 
 function getCachedPlaybackUrl(item?: PlayData) {
@@ -2466,7 +2526,11 @@ function takeMseMirror(failedUrl: string) {
   if (!isSamePlaybackUrl(item?.audioUrl, currentSourceUrl)) return undefined;
 
   failoverTriedUrls.add(normalizePlaybackUrl(failedUrl));
-  const next = findAvailableAudioUrl(item?.audioUrlCandidates?.filter(isBilibiliMediaProxyUrl));
+  const next = findAvailableAudioUrl(
+    item?.audioUrlCandidates?.filter(isBilibiliMediaProxyUrl),
+    failoverTriedUrls,
+    failoverRejectedSources,
+  );
   if (!next) return undefined;
   failoverAttempts += 1;
   return next;
@@ -2544,7 +2608,10 @@ function seekAudioTo(time: number) {
 
 const audioSourceRefreshFlights = new WeakMap<MediaMount, Promise<boolean>>();
 
-export function refreshCurrentAudioSource(excludedUrls: ReadonlySet<string> = new Set()): Promise<boolean> {
+export function refreshCurrentAudioSource(
+  excludedUrls: ReadonlySet<string> = new Set(),
+  rejectedSources?: ReadonlySet<string>,
+): Promise<boolean> {
   const { getPlayItem, playId } = usePlayList.getState();
   const item = getPlayItem();
   if (!item || !playId || item.source === "local") return Promise.resolve(false);
@@ -2553,7 +2620,7 @@ export function refreshCurrentAudioSource(excludedUrls: ReadonlySet<string> = ne
   const existing = audioSourceRefreshFlights.get(mount);
   if (existing) return existing;
 
-  const refresh = resolveCurrentAudioSource(playId, item, mount, excludedUrls).finally(() => {
+  const refresh = resolveCurrentAudioSource(playId, item, mount, excludedUrls, rejectedSources).finally(() => {
     audioSourceRefreshFlights.delete(mount);
   });
   audioSourceRefreshFlights.set(mount, refresh);
@@ -2565,18 +2632,24 @@ async function resolveCurrentAudioSource(
   item: PlayData,
   mount: MediaMount,
   excludedUrls: ReadonlySet<string>,
+  rejectedSources: ReadonlySet<string> | undefined,
 ): Promise<boolean> {
+  const signal = AbortSignal.any([mount.controller.signal, mount.userSession]);
   try {
-    const config = { signal: mount.controller.signal };
+    const config = { signal };
     const source: Partial<PlayData> | undefined =
       item.type === "mv" && item.bvid && item.cid
         ? await getDashUrl(item.bvid, item.cid, undefined, config)
         : item.type === "audio" && item.sid
           ? await getAudioUrl(item.sid, config)
           : undefined;
-    if (!source || !isActiveMediaMount(mount, playId) || automaticPlaybackHold) return false;
+    if (!source || signal.aborted || !isActiveMediaMount(mount, playId) || automaticPlaybackHold) return false;
 
-    const url = findAvailableAudioUrl([source.audioUrl, ...(source.audioUrlCandidates ?? [])], excludedUrls);
+    const url = findAvailableAudioUrl(
+      [source.audioUrl, ...(source.audioUrlCandidates ?? [])],
+      excludedUrls,
+      rejectedSources,
+    );
     if (!url) return false;
 
     const position = interruptedPosition();
@@ -2587,7 +2660,7 @@ async function resolveCurrentAudioSource(
     setAudioSource(url, { ...source, duration: item.duration, resumeTime: position });
     return true;
   } catch (error) {
-    if (!isActiveMediaMount(mount, playId)) return false;
+    if (signal.aborted || !isActiveMediaMount(mount, playId)) return false;
     const status = isAxiosError(error) ? error.response?.status : undefined;
     if (isBiliRateLimitError(error) || (status && status >= 500)) handlePlayError(error);
     else
@@ -2666,7 +2739,8 @@ interface NextSourcePreparation {
   key: string;
   session: AbortSignal;
   status: "running" | "interrupted" | "finished";
-  probeResults: Map<string, PlaybackSourceProbe | undefined>;
+  probeResults: Map<string, NextPlaybackSourceProbe | undefined>;
+  probeController: AbortController;
   elapsedMs: number;
 }
 
@@ -2698,8 +2772,10 @@ function maybePrefetchNextSource(currentTime: number, peekNextPlayId: () => stri
     session,
     status: "running",
     probeResults: new Map(),
+    probeController: new AbortController(),
     elapsedMs: 0,
   };
+  if (!existing) prefetchedPair?.probeController.abort();
   preparation.status = "running";
   prefetchedPair = preparation;
   const isStillNext = () => prefetchedPair === preparation && peekNextPlayId() === nextPlayId;
@@ -2733,7 +2809,7 @@ async function prefetchAudioSource(
     (item.cid === playItem.cid || item.cid === cid);
   const controller = new AbortController();
   const { signal } = controller;
-  const probeSignal = AbortSignal.any([signal, session]);
+  const probeSignal = AbortSignal.any([signal, session, preparation.probeController.signal]);
   const unsubscribe = usePlayList.subscribe(state => {
     if (!state.list.some(matchesTarget)) controller.abort();
   });
@@ -2769,13 +2845,19 @@ async function prefetchAudioSource(
 
   const probeNextSource = async (source: AudioSources): Promise<NextSourceProbeOutcome> => {
     if (!canProbe()) return "interrupted";
-    const preferred = isElectron ? preferDesktopSource(source, { ...playItem, cid }) : source;
+    const target = { ...playItem, cid };
+    const preferred = isElectron
+      ? preferDesktopSource(source, target)
+      : cachedUrl
+        ? await preferWebPlaybackSource(source, target)
+        : source;
     const isProbeCandidate = isElectron ? isAllowedBilibiliMediaUrl : isBilibiliMediaProxyUrl;
     const candidates = [
       ...new Set([preferred.audioUrl, source.audioUrl, ...(source.audioUrlCandidates ?? [])].filter(isUrlValid)),
     ].filter(isProbeCandidate);
     if (candidates.length < 2 && !probeResults.size) return "skipped";
 
+    let expectedUrl = source.audioUrl;
     for (const url of candidates) {
       if (!canProbe()) return "interrupted";
       // 暂停后继续时复用已收到的结果，避免再次请求失败过的地址。
@@ -2801,10 +2883,22 @@ async function prefetchAudioSource(
         log.warn("预取下一首媒体遇到服务异常，停止自动请求", { targetPlayId, httpStatus });
         return "finished";
       }
+      if (result?.sourceRejected && isStillNext()) {
+        forgetWebPlaybackHost({ ...target, ...source }, url, session);
+        const audioUrlCandidates = source.audioUrlCandidates?.filter(
+          candidate => !probeResults.get(candidate)?.sourceRejected,
+        );
+        const audioUrl =
+          source.audioUrl && !probeResults.get(source.audioUrl)?.sourceRejected
+            ? source.audioUrl
+            : audioUrlCandidates?.find(candidate => isProbeCandidate(candidate) && isUrlValid(candidate));
+        applyToItem({ audioUrl, audioUrlCandidates }, expectedUrl);
+        expectedUrl = audioUrl;
+      }
       if (!canProbe()) return "interrupted";
       if (!result?.reachable) continue;
+      if (url !== expectedUrl) applyToItem({ audioUrl: url }, expectedUrl);
       if (url !== source.audioUrl) {
-        applyToItem({ audioUrl: url }, source.audioUrl);
         log.info("已提前选好下一首的备用地址", { targetPlayId, mediaHost: describeMediaHost(url) });
       }
       recordPreparationTime();
@@ -2893,10 +2987,26 @@ usePlayList.subscribe((state, prevState) => {
   if (state.playId !== prevState.playId) coverLookupTried.clear();
 });
 
+useUser.subscribe(({ user }, previous) => {
+  if (isElectron || !previous.user || user?.mid === previous.user.mid) return;
+  // 队列可能在登录态变化后继续存在，旧账号已选中的 Web 地址不能参与新账号的播放。
+  usePlayList.setState(state => {
+    state.list = state.list.map(sanitizePersistedPlaybackUrls);
+  });
+  if (isBilibiliMediaProxyUrl(currentSourceUrl)) {
+    pauseInterruptedSource(interruptedPosition());
+    currentSourceUrl = "";
+    audio.removeAttribute("src");
+    audio.load();
+  }
+});
+
 // 切换歌曲时，更新当前播放的歌曲信息
 usePlayList.subscribe(createPlayRankingTracker(recordPlayCount));
 usePlayList.subscribe(async (state, prevState) => {
   if (state.playId !== prevState.playId && !isStaticDemo) {
+    // 取址仍可被切歌复用；只撤掉无需与正式拉流并行的单字节请求。
+    prefetchedPair?.probeController.abort();
     prefetchedPair = undefined;
     let mount = mediaMount;
     const session = getUserSessionSignal();

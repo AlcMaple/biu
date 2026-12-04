@@ -6,7 +6,7 @@ import {
   createBilibiliApiProxyHandler,
   type BilibiliApiProxyHandlerOptions,
 } from "./api-proxy.js";
-import { resolveSession } from "./auth/handler.js";
+import { defaultWebSessionStore, resolveSession } from "./auth/handler.js";
 import { createGaiaApiResponseTransformer } from "./gaia-response.js";
 import { createBilibiliMediaProxyHandler, createMediaApiResponseTransformer } from "./media-proxy.js";
 import { MediaSessionStore } from "./media-session-store.js";
@@ -31,10 +31,15 @@ export function createBilibiliProxyHandler(options: BilibiliProxyHandlerOptions 
   const mediaSessions = options.mediaSessions ?? new MediaSessionStore();
   const mediaTokens = options.mediaTokens ?? new MediaTokenStore();
   const runtime = { mediaSessions, mediaTokens };
+  const { sessionProvider } = options;
   const mediaHandler = createBilibiliMediaProxyHandler({
     ...runtime,
     logger: options.logger,
     mapUpstreamForTest: options.mapUpstreamForTest,
+    // 媒体分段只需校验当前会话，由 API 请求负责上游登录续期。
+    resolveAuthSessionId: sessionProvider
+      ? async (request, response) => (await sessionProvider(request, response))?.sessionId
+      : request => defaultWebSessionStore.resolveSessionRecord(request)?.sessionId,
   });
   const apiHandler = createBilibiliApiProxyHandler({
     logger: options.logger,
@@ -44,7 +49,7 @@ export function createBilibiliProxyHandler(options: BilibiliProxyHandlerOptions 
       createMediaApiResponseTransformer(runtime),
       createGaiaApiResponseTransformer(),
     ),
-    sessionProvider: options.sessionProvider ?? (async (request, response) => resolveSession(request, response)),
+    sessionProvider: sessionProvider ?? resolveSession,
   });
 
   return async (request, response, next) => {
