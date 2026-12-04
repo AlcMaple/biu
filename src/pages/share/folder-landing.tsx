@@ -14,13 +14,6 @@ export type FolderLandingState =
   | { status: "ready"; title: string; cover?: string; ownerName?: string; medias: PlayItem[] }
   | { status: "error"; message: string };
 
-export const describeShareFailure = (error: unknown) => {
-  const status = (error as { response?: { status?: number } })?.response?.status;
-  if (status === 412 || status === 429) return "请求过于频繁被限流，请等一两分钟后再打开链接，不要连续刷新";
-  if (status && status >= 500) return "服务暂时不可用，稍后再打开链接试试";
-  return "没能连上服务，请检查网络后重新打开链接";
-};
-
 interface Props {
   state: FolderLandingState;
   // index 缺省时从头播放整个歌单；给了就从这一首开始

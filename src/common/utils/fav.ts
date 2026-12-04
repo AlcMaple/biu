@@ -1,4 +1,3 @@
-import { usePlaylistSession } from "@/store/playlist-session";
 import { chunk } from "es-toolkit/array";
 
 import type { FavSelectModalData } from "@/store/modal/fav-select-modal";
@@ -11,6 +10,7 @@ import { parseDuration } from "@/common/utils/time";
 import { getFavResourceIds, type FavMedia } from "@/service/fav-resource";
 import { getFavResourceInfos, type FavResourceInfo } from "@/service/fav-resource-infos";
 import { type LocalFavItem, useLocalFavItemsStore } from "@/store/local-fav-items";
+import { usePlaylistSession } from "@/store/playlist-session";
 
 /** 是否个人私密收藏夹 */
 export const isPrivateFav = (attr: number) => {
@@ -372,22 +372,32 @@ export const getLocalFavMedia = (folderId: number) => {
     .filter((item): item is NonNullable<typeof item> => item !== null);
 };
 
-export const getAllFavMedia = async ({ id: favFolderId }: { id: string }) => {
+export class FavMediaResponseError extends Error {
+  constructor(readonly code?: number) {
+    super(code ? `Favorite media response code ${code}` : "Invalid favorite media response");
+    this.name = "FavMediaResponseError";
+  }
+}
+
+export const getAllFavMedia = async ({
+  id: favFolderId,
+  throwOnLoadFailure = false,
+}: {
+  id: string;
+  throwOnLoadFailure?: boolean;
+}) => {
   const idsRes = await getFavResourceIds({
     media_id: Number(favFolderId),
     platform: "web",
   });
 
-  if (idsRes.code !== 0 || !idsRes.data) {
+  const { code, data: ids } = idsRes ?? {};
+  if (code !== 0 || (ids !== null && !Array.isArray(ids))) {
+    if (throwOnLoadFailure) throw new FavMediaResponseError(code);
     return [];
   }
 
-  const allIds = idsRes.data;
-  if (allIds.length === 0) {
-    return [];
-  }
-
-  const validIds = allIds.filter(item => item.type === 2 || item.type === 12);
+  const validIds = (ids ?? []).filter(item => item.type === 2 || item.type === 12);
   if (validIds.length === 0) {
     return [];
   }
@@ -402,10 +412,17 @@ export const getAllFavMedia = async ({ id: favFolderId }: { id: string }) => {
   );
 
   const allInfos: FavResourceInfo[] = [];
-
+  let loadFailure: { cause: unknown } | undefined;
   for (const result of results) {
-    if (result.status === "fulfilled" && result.value.code === 0 && result.value.data) {
-      allInfos.push(...result.value.data);
+    if (result.status === "rejected") {
+      loadFailure ??= { cause: result.reason };
+      continue;
+    }
+    const { code, data } = result.value ?? {};
+    if (code !== 0 || (data !== null && !Array.isArray(data))) {
+      loadFailure ??= { cause: new FavMediaResponseError(code) };
+    } else if (data) {
+      allInfos.push(...data);
     }
   }
 
@@ -414,7 +431,7 @@ export const getAllFavMedia = async ({ id: favFolderId }: { id: string }) => {
   const rank = (item: FavResourceInfo) => order.get(`${item.id}:${item.type}`) ?? Number.MAX_SAFE_INTEGER;
   allInfos.sort((a, b) => rank(a) - rank(b));
 
-  return allInfos
+  const medias = allInfos
     .filter(item => [2, 12].includes(item.type) && !isInvalidFavResource(item.attr))
     .map(item => {
       if (item.type === 2) {
@@ -440,4 +457,8 @@ export const getAllFavMedia = async ({ id: favFolderId }: { id: string }) => {
         duration: parseDuration(item.duration),
       };
     });
+
+  // 分享页要区分加载失败和真正的空歌单，已有曲目时可以先听。
+  if (throwOnLoadFailure && medias.length === 0 && loadFailure) throw loadFailure.cause;
+  return medias;
 };
