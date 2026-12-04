@@ -69,6 +69,24 @@ const Share = () => {
       return;
     }
     let cancelled = false;
+    let pendingAutoplay: { bvid: string; cid: string } | undefined;
+    let autoplayTimer: number | undefined;
+    const audio = usePlayList.getState().getAudio();
+    const finishAutoplay = () => {
+      if (!pendingAutoplay) return;
+      pendingAutoplay = undefined;
+      setSuppressAutoplayBlockedToast(false);
+    };
+    const openOnPlaying = () => {
+      if (!pendingAutoplay) return;
+      const playing = usePlayList.getState().getPlayItem();
+      if (playing?.bvid !== pendingAutoplay.bvid || playing.cid !== pendingAutoplay.cid) return;
+      window.clearTimeout(autoplayTimer);
+      finishAutoplay();
+      useModalStore.getState().openFullScreenPlayer();
+    };
+    audio.addEventListener("playing", openOnPlaying);
+
     setState({ status: "loading" });
     const { cid: wantedCid, pageIndex } = parseShareParams(search);
     getWebInterfaceView({ bvid })
@@ -91,20 +109,9 @@ const Share = () => {
           autoPlayed.current = key;
           // 浏览器可能拒绝无手势的自动播放，此时停在已加载状态，由下方按钮完成播放
           setSuppressAutoplayBlockedToast(true);
+          pendingAutoplay = { bvid: res.data.bvid, cid };
+          autoplayTimer = window.setTimeout(finishAutoplay, 5000);
           start(res.data, cid);
-          // 落地页的重点是歌词：真的播起来了再展开全屏播放器；被浏览器拦下时留在这个页面，
-          // 由页面上的「播放」按钮（真实手势）起播，而不是盖一个没在播放的全屏页再弹报错
-          const unsubscribe = usePlayList.subscribe(s => {
-            if (!s.isPlaying) return;
-            cleanup();
-            useModalStore.getState().openFullScreenPlayer();
-          });
-          const timer = window.setTimeout(() => cleanup(), 5000);
-          const cleanup = () => {
-            unsubscribe();
-            window.clearTimeout(timer);
-            setSuppressAutoplayBlockedToast(false);
-          };
         }
       })
       .catch(error => {
@@ -112,6 +119,9 @@ const Share = () => {
       });
     return () => {
       cancelled = true;
+      audio.removeEventListener("playing", openOnPlaying);
+      window.clearTimeout(autoplayTimer);
+      finishAutoplay();
     };
   }, [bvid, search, start]);
 
@@ -147,7 +157,10 @@ const Share = () => {
         <span className="text-default-500 text-sm">{data.owner?.name}</span>
       </div>
       <div className="flex gap-3">
-        <Button color="primary" startContent={<RiPlayFill size={18} />} onPress={() => {
+        <Button
+          color="primary"
+          startContent={<RiPlayFill size={18} />}
+          onPress={() => {
             start(data, cid);
             useModalStore.getState().openFullScreenPlayer();
           }}
