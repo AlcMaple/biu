@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
   BILIBILI_MEDIA_PROXY_PREFIX,
+  BILIBILI_MEDIA_SOURCE_REJECTED_HEADER,
   BILIBILI_MEDIA_TOKEN_MISS_HEADER,
   BILIBILI_UPSTREAMS,
 } from "@shared/bilibili-web-proxy";
@@ -24,6 +25,8 @@ const FILE_BYTES = Buffer.from("0123456789");
 const RANGE_TARGET = "https://upos-sz-mirror08h.bilivideo.com/upgcxcode/range.m4s";
 const REGIONAL_TARGET = "https://cn-gdjm-cm-01-01.bilivideo.com/upgcxcode/range.m4s";
 const REDIRECT_TARGET = "https://upos-sz-mirror08h.bilivideo.com/upgcxcode/redirect.m4s";
+const ALLOWED_REDIRECT_TARGET = "https://upos-sz-mirror08h.bilivideo.com/upgcxcode/allowed-redirect.m4s";
+const UPSTREAM_ERROR_TARGET = "https://upos-sz-mirror08h.bilivideo.com/upgcxcode/upstream-error.m4s";
 const SLOW_TARGET = "https://upos-sz-mirror08h.bilivideo.com/upgcxcode/slow.m4s";
 const PCDN_TARGET = "https://xy123.mcdn.bilivideo.cn:8082/upgcxcode/pcdn.m4s";
 
@@ -64,14 +67,14 @@ describe("Web Bilibili BFF integration", () => {
       const url = new URL(request.url ?? "/", "http://mock.local");
 
       if (url.pathname === "/x/player/playurl") {
-        const target =
-          url.searchParams.get("case") === "redirect"
-            ? REDIRECT_TARGET
-            : url.searchParams.get("case") === "slow"
-              ? SLOW_TARGET
-              : url.searchParams.get("case") === "regional"
-                ? REGIONAL_TARGET
-                : RANGE_TARGET;
+        const cases = new Map([
+          ["redirect", REDIRECT_TARGET],
+          ["allowed-redirect", ALLOWED_REDIRECT_TARGET],
+          ["slow", SLOW_TARGET],
+          ["regional", REGIONAL_TARGET],
+          ["upstream-error", UPSTREAM_ERROR_TARGET],
+        ]);
+        const target = cases.get(url.searchParams.get("case") ?? "") ?? RANGE_TARGET;
         response.setHeader("Content-Type", "application/json");
         response.setHeader("Set-Cookie", ["SESSDATA=rotated-secret; HttpOnly", "bili_jct=rotated-csrf; HttpOnly"]);
         response.end(
@@ -106,6 +109,18 @@ describe("Web Bilibili BFF integration", () => {
       if (url.pathname === "/upgcxcode/redirect.m4s") {
         response.statusCode = 302;
         response.setHeader("Location", "https://evil.example/private/file.m4s");
+        response.end();
+        return;
+      }
+
+      if (url.pathname === "/upgcxcode/allowed-redirect.m4s") {
+        response.writeHead(302, { Location: REGIONAL_TARGET });
+        response.end();
+        return;
+      }
+
+      if (url.pathname === "/upgcxcode/upstream-error.m4s") {
+        response.writeHead(503, { [BILIBILI_MEDIA_SOURCE_REJECTED_HEADER]: "1" });
         response.end();
         return;
       }
@@ -347,9 +362,36 @@ describe("Web Bilibili BFF integration", () => {
 
     const beforeRedirect = mappedTargets.length;
     const redirected = await fetch(`${proxyOrigin}${stream.backupUrl[0]}`, { headers: { Cookie: mediaCookie } });
-    expect(redirected.status).toBe(502);
+    expect(redirected.status).toBe(422);
+    expect(redirected.headers.get(BILIBILI_MEDIA_SOURCE_REJECTED_HEADER)).toBe("1");
     expect(redirected.headers.has(BILIBILI_MEDIA_TOKEN_MISS_HEADER)).toBe(false);
+    expect(redirected.headers.has("location")).toBe(false);
+
+    const statusProbe = await fetch(`${proxyOrigin}${stream.backupUrl[0]}`, {
+      headers: { Cookie: mediaCookie, Range: "bytes=0-0" },
+    });
+    expect(statusProbe.status).toBe(422);
+    expect(statusProbe.headers.get(BILIBILI_MEDIA_SOURCE_REJECTED_HEADER)).toBe("1");
     expect(mappedTargets.slice(beforeRedirect)).toEqual([{ kind: "media", target: REDIRECT_TARGET }]);
+  });
+
+  it("preserves an upstream 503 and reserves the candidate rejection marker for the BFF", async () => {
+    const { mediaCookie, stream } = await issueMediaToken("upstream-error");
+    const response = await fetch(`${proxyOrigin}${stream.backupUrl[0]}`, { headers: { Cookie: mediaCookie } });
+    expect(response.status).toBe(503);
+    expect(response.headers.has(BILIBILI_MEDIA_SOURCE_REJECTED_HEADER)).toBe(false);
+  });
+
+  it("follows an allowed CDN redirect and relays the one-byte range", async () => {
+    const { mediaCookie, stream } = await issueMediaToken("allowed-redirect");
+    const before = mappedTargets.length;
+    const response = await fetch(`${proxyOrigin}${stream.backupUrl[0]}`, {
+      headers: { Cookie: mediaCookie, Range: "bytes=0-0" },
+    });
+    expect(response.status).toBe(206);
+    expect(response.headers.get("content-range")).toBe("bytes 0-0/10");
+    expect(await response.text()).toBe("0");
+    expect(mappedTargets.slice(before).map(entry => entry.target)).toEqual([ALLOWED_REDIRECT_TARGET, REGIONAL_TARGET]);
   });
 
   it("cancels the upstream media stream when the browser disconnects", async () => {

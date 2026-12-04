@@ -1,6 +1,6 @@
 import type { PlayData } from "@/store/play-list";
 
-import { isAllowedBilibiliMediaUrl, PLAYBACK_SOURCE_PROBE_MIN_INTERVAL_MS } from "@shared/bilibili-media-source";
+import { isAllowedBilibiliMediaUrl } from "@shared/bilibili-media-source";
 
 const HOST_MEMORY_SLOTS = 128;
 const HOST_MEMORY_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
@@ -85,30 +85,4 @@ export function desktopPrefetchLeadSeconds(samples: DesktopPreparationSample[]) 
     MAX_PREFETCH_LEAD_SECONDS,
     Math.max(DEFAULT_PREFETCH_LEAD_SECONDS, longest / 1000 + PREFETCH_MARGIN_SECONDS),
   );
-}
-
-const MAX_PROBE_INTERVAL_MS = 3000;
-
-let nextProbeAt = 0;
-let queuedProbe: Promise<PlaybackSourceProbe | undefined> = Promise.resolve(undefined);
-
-export function scheduleDesktopPlaybackProbe(
-  probe: () => Promise<PlaybackSourceProbe | undefined>,
-  canProbe: () => boolean,
-) {
-  const result = queuedProbe.then(async () => {
-    if (!canProbe()) return undefined;
-    const waitMs = Math.ceil(nextProbeAt - performance.now());
-    if (waitMs > 0) await new Promise<void>(resolve => setTimeout(resolve, waitMs));
-    if (!canProbe()) return undefined;
-    try {
-      return await probe();
-    } finally {
-      const range = MAX_PROBE_INTERVAL_MS - PLAYBACK_SOURCE_PROBE_MIN_INTERVAL_MS + 1;
-      const intervalMs = PLAYBACK_SOURCE_PROBE_MIN_INTERVAL_MS + Math.floor(Math.random() * range);
-      nextProbeAt = performance.now() + intervalMs;
-    }
-  });
-  queuedProbe = result.catch(() => undefined);
-  return result;
 }

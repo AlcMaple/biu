@@ -2,13 +2,18 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 
 import type { ApiResponseTransformer } from "./api-proxy.js";
 
-import { BILIBILI_MEDIA_PROXY_PREFIX, BILIBILI_MEDIA_TOKEN_MISS_HEADER } from "../shared/bilibili-web-proxy.js";
+import {
+  BILIBILI_MEDIA_PROXY_PREFIX,
+  BILIBILI_MEDIA_SOURCE_REJECTED_HEADER,
+  BILIBILI_MEDIA_TOKEN_MISS_HEADER,
+} from "../shared/bilibili-web-proxy.js";
 import { resolveMediaRate } from "./media-pacer.js";
 import { isBilibiliMediaResponse, rewriteBilibiliMediaPayload } from "./media-response.js";
 import { MediaSessionStore } from "./media-session-store.js";
 import { MediaTokenStore } from "./media-token-store.js";
 import {
   ProxyRequestError,
+  RejectedMediaRedirect,
   createUpstreamRequestHeaders,
   requestAndRelayStream,
   sendProxyJson,
@@ -24,6 +29,11 @@ const MAX_MEDIA_JSON_BYTES = 4 * 1024 * 1024;
 const MAX_MEDIA_REDIRECTS = 3;
 // 3 Mbps 部署机的约 40%；单条流再快也只是让浏览器多囤缓冲，换来的是接口被挤超时
 const DEFAULT_MAX_MEDIA_RATE_BYTES = 160 * 1024;
+
+function sendRejectedSource(response: ServerResponse) {
+  response.setHeader(BILIBILI_MEDIA_SOURCE_REJECTED_HEADER, "1");
+  sendProxyJson(response, 422, { code: -422, message: "Media source redirect rejected" });
+}
 
 export interface MediaProxyRuntime {
   mediaSessions: MediaSessionStore;
@@ -89,17 +99,21 @@ export function createBilibiliMediaProxyHandler(options: BilibiliMediaProxyHandl
     };
     request.once("aborted", abortUpstream);
     response.once("close", abortOnPrematureClose);
+    const token = matchBilibiliMediaProxyToken(request.url ?? "/");
+    const mediaSessionId = options.mediaSessions.resolve(request);
 
     try {
       const method = request.method ?? "GET";
       if (!MEDIA_METHODS.has(method)) throw new ProxyRequestError("Bilibili media method is not allowed", 405);
 
-      const token = matchBilibiliMediaProxyToken(request.url ?? "/");
-      const mediaSessionId = options.mediaSessions.resolve(request);
       const record = token && mediaSessionId ? options.mediaTokens.resolveRecord(token, mediaSessionId) : undefined;
       if (!record) {
         response.setHeader(BILIBILI_MEDIA_TOKEN_MISS_HEADER, "1");
         throw new ProxyRequestError("Bilibili media token was not found", 404);
+      }
+      if (record.redirectRejected) {
+        sendRejectedSource(response);
+        return true;
       }
 
       const input: UpstreamRequestInput = {
@@ -120,6 +134,17 @@ export function createBilibiliMediaProxyHandler(options: BilibiliMediaProxyHandl
       if (controller.signal.aborted || response.writableEnded) return true;
       if (response.headersSent) {
         response.destroy(error instanceof Error ? error : undefined);
+        return true;
+      }
+      if (error instanceof RejectedMediaRedirect) {
+        // 原生媒体失败后会再读一次状态，复用拦截结果以免为同一个 token 再请求上游。
+        if (token && mediaSessionId) options.mediaTokens.rejectRedirect(token, mediaSessionId);
+        logger.warn("[web-media] blocked CDN redirect", {
+          reason: error.reason,
+          sourceHost: error.sourceHost,
+          destination: error.destination,
+        });
+        sendRejectedSource(response);
         return true;
       }
       if (error instanceof ProxyRequestError) {

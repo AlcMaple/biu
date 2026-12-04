@@ -44,6 +44,16 @@ const RESPONSE_HEADER_ALLOWLIST = new Set([
 
 export type ProxyKind = "api" | "media";
 
+export class RejectedMediaRedirect extends Error {
+  constructor(
+    readonly reason: "invalid-location" | "destination" | "redirect-limit",
+    readonly sourceHost: string,
+    readonly destination?: { host: string; protocol: string; port: string },
+  ) {
+    super("Media source could not be reached through an allowed redirect");
+  }
+}
+
 export interface ProxyLogger {
   error: (...args: unknown[]) => void;
   warn: (...args: unknown[]) => void;
@@ -268,10 +278,22 @@ export function requestAndRelayStream(
 
         if (location && [301, 302, 303, 307, 308].includes(status) && options.validateRedirect) {
           upstream.resume();
-          if ((options.redirectsLeft ?? 0) <= 0) throw new ProxyRequestError("too many upstream redirects", 502);
+          if ((options.redirectsLeft ?? 0) <= 0)
+            throw new RejectedMediaRedirect("redirect-limit", input.target.hostname);
 
-          const redirected = new URL(location, input.target);
-          if (!options.validateRedirect(redirected)) throw new ProxyRequestError("redirect target is not allowed", 502);
+          let redirected: URL;
+          try {
+            redirected = new URL(location, input.target);
+          } catch {
+            throw new RejectedMediaRedirect("invalid-location", input.target.hostname);
+          }
+          if (!options.validateRedirect(redirected)) {
+            throw new RejectedMediaRedirect("destination", input.target.hostname, {
+              host: redirected.hostname.slice(0, 253),
+              protocol: redirected.protocol.slice(0, 16),
+              port: redirected.port,
+            });
+          }
           await requestAndRelayStream({ ...input, target: redirected }, downstream, {
             ...options,
             redirectsLeft: (options.redirectsLeft ?? 0) - 1,

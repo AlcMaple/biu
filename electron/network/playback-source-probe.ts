@@ -1,9 +1,8 @@
 import type { Session } from "electron";
 
 import { isAllowedBilibiliMediaUrl, PLAYBACK_SOURCE_PROBE_MIN_INTERVAL_MS } from "../../shared/bilibili-media-source";
+import { PLAYBACK_SOURCE_PROBE_TIMEOUT_MS, readPlaybackSourceProbe } from "../../shared/playback-source-probe";
 
-const PLAYBACK_PROBE_TIMEOUT_MS = 2000;
-const FIRST_BYTE_RANGE = /^bytes 0-0\/[1-9]\d*$/i;
 const nextProbeAt = new WeakMap<Pick<Session, "fetch">, number>();
 
 export async function probePlaybackSource(
@@ -22,17 +21,9 @@ export async function probePlaybackSource(
       credentials: "omit",
       redirect: "error",
       cache: "no-store",
-      signal: AbortSignal.timeout(PLAYBACK_PROBE_TIMEOUT_MS),
+      signal: AbortSignal.timeout(PLAYBACK_SOURCE_PROBE_TIMEOUT_MS),
     });
-    const reader = response.body?.getReader();
-    try {
-      const matchingRange =
-        response.status === 206 && FIRST_BYTE_RANGE.test(response.headers.get("content-range") ?? "");
-      const firstByte = matchingRange && reader ? (await reader.read()).value : undefined;
-      return { httpStatus: response.status, reachable: firstByte?.byteLength === 1 };
-    } finally {
-      void reader?.cancel().catch(() => undefined);
-    }
+    return await readPlaybackSourceProbe(response);
   } catch {
     return undefined;
   } finally {

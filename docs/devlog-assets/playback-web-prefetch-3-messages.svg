@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:lang="zh-CN" width="1000" height="430" viewBox="0 0 1000 430" role="img" aria-labelledby="title desc">
+  <title id="title">网页版换源与暂停提示（3/3）</title>
+  <desc id="desc">表格对照单条播放源被拦、Web 正式播放换源、B 站限流和上游服务故障的提示位置、触发条件和用户可以采取的操作。</desc>
+  <style>
+    text { font-family: -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif; }
+    .heading { font-size: 19px; font-weight: 700; fill: #282529; }
+    .sub { font-size: 12.5px; fill: #756f73; }
+    .section { font-size: 14px; font-weight: 700; fill: #282529; }
+    .label { font-size: 12.5px; font-weight: 700; }
+    .body { font-size: 11px; }
+    .neutral { fill: #4a4450; }
+    .blue { fill: #36566d; }
+    .green { fill: #316247; }
+    .yellow { fill: #7a6234; }
+    .red { fill: #96434f; }
+  </style>
+  <rect x="1" y="1" width="998" height="428" rx="14" fill="#fbfafb" stroke="#e2dcdf"/>
+  <text x="24" y="36" class="heading">网页版换源与暂停提示（3/3）</text>
+  <text x="24" y="59" class="sub">歌尾检查遇到限流或服务故障，先让当前歌曲播完，到本应切歌时再提示并暂停。</text>
+  <path d="M24 77H976" stroke="#e2dcdf"/>
+
+  <text x="38" y="109" class="section">用户看到的文案</text>
+  <text x="408" y="109" class="section">出现位置</text>
+  <text x="505" y="109" class="section">出现条件</text>
+  <text x="772" y="109" class="section">用户可以做什么</text>
+
+  <rect x="24" y="123" width="952" height="61" rx="10" fill="#f4f2f5" stroke="#c3bcc6"/>
+  <path d="M394 132V175M491 132V175M758 132V175" stroke="#c3bcc6" stroke-opacity=".5"/>
+  <text x="38" y="146" class="label neutral">无提示，当前歌曲继续播</text>
+  <text x="408" y="146" class="body neutral">播放栏</text>
+  <text x="505" y="146" class="body neutral">歌尾检查时，单条源的跳转被拦。</text>
+  <text x="505" y="163" class="body neutral">后台继续检查剩余候选。</text>
+  <text x="772" y="146" class="body neutral">照常听歌或手动切歌。</text>
+  <rect x="24" y="193" width="952" height="61" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+  <path d="M394 202V245M491 202V245M758 202V245" stroke="#91adc1" stroke-opacity=".5"/>
+  <text x="38" y="216" class="label blue">播放卡顿，正在切换播放源…</text>
+  <text x="408" y="216" class="body blue">弹出通知</text>
+  <text x="505" y="216" class="body blue">正式播放的源被拦，</text>
+  <text x="505" y="233" class="body blue">还有可尝试的备用源。</text>
+  <text x="772" y="216" class="body blue">等播放器从原进度续播。</text>
+  <rect x="24" y="263" width="952" height="61" rx="10" fill="#fdeef0" stroke="#d99aa5"/>
+  <path d="M394 272V315M491 272V315M758 272V315" stroke="#d99aa5" stroke-opacity=".5"/>
+  <text x="38" y="286" class="label red">被 B 站限流了，已暂停播放，请过几分钟再点播放</text>
+  <text x="408" y="286" class="body red">弹出通知</text>
+  <text x="505" y="286" class="body red">后台检查收到 HTTP 412 或 429。</text>
+  <text x="505" y="303" class="body red">停止自动检查，播完后停在原曲。</text>
+  <text x="772" y="286" class="body red">过几分钟再点播放。</text>
+  <rect x="24" y="333" width="952" height="61" rx="10" fill="#fdeef0" stroke="#d99aa5"/>
+  <path d="M394 342V385M491 342V385M758 342V385" stroke="#d99aa5" stroke-opacity=".5"/>
+  <text x="38" y="356" class="label red">播放服务暂时不可用（HTTP 503），请稍后再点播放</text>
+  <text x="408" y="356" class="body red">弹出通知</text>
+  <text x="505" y="356" class="body red">后台检查收到上游 HTTP 5xx。</text>
+  <text x="505" y="373" class="body red">停止自动检查，播完后停在原曲。</text>
+  <text x="772" y="356" class="body red">稍后点播放，恢复操作。</text>
+  <text x="24" y="415" class="body neutral">服务异常提示里的状态码随实际响应变化。正常的提前检查无需用户操作。</text>
+</svg>

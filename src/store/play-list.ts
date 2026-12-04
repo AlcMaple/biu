@@ -28,7 +28,6 @@ import {
   rememberedDesktopUrl,
   rememberDesktopHost,
   rememberDesktopPreparation,
-  scheduleDesktopPlaybackProbe,
   type DesktopPlaybackHosts,
   type DesktopPreparationSample,
 } from "@/common/utils/desktop-playback-memory";
@@ -42,6 +41,7 @@ import {
 } from "@/common/utils/media-source";
 import { beginPlayReport, endPlayReport, reportHeartbeat } from "@/common/utils/play-report";
 import { createPlaybackRequests } from "@/common/utils/playback-requests";
+import { probeWebPlaybackSource, schedulePlaybackSourceProbe } from "@/common/utils/playback-source-probe";
 import {
   isPlaybackUrlExpiring,
   isSamePlaybackUrl,
@@ -2666,7 +2666,7 @@ interface NextSourcePreparation {
   key: string;
   session: AbortSignal;
   status: "running" | "interrupted" | "finished";
-  probeResults?: Map<string, PlaybackSourceProbe | undefined>;
+  probeResults: Map<string, PlaybackSourceProbe | undefined>;
   elapsedMs: number;
 }
 
@@ -2680,24 +2680,24 @@ function maybePrefetchNextSource(currentTime: number, peekNextPlayId: () => stri
   if (!Number.isFinite(duration) || duration <= 0) return;
 
   const { playId, desktopPreparationSamples } = usePlayList.getState();
-  const remaining = isElectron ? (duration - currentTime) / audio.playbackRate : duration - currentTime;
+  const remaining = (duration - currentTime) / audio.playbackRate;
   const lead = isElectron ? desktopPrefetchLeadSeconds(desktopPreparationSamples) : DEFAULT_PREFETCH_LEAD_SECONDS;
   if (remaining > lead) return;
 
   if (!playId) return;
-  if (isElectron && (audio.paused || audio.ended || automaticPlaybackHold)) return;
+  if (audio.ended || automaticPlaybackHold || (isElectron && audio.paused)) return;
   const nextPlayId = peekNextPlayId();
   if (!nextPlayId) return;
 
   const pairKey = `${playId}->${nextPlayId}`;
   const session = getUserSessionSignal();
   const existing = prefetchedPair?.key === pairKey && prefetchedPair.session === session ? prefetchedPair : undefined;
-  if (existing && existing.status !== "interrupted") return;
+  if (existing && (existing.status !== "interrupted" || audio.paused)) return;
   const preparation: NextSourcePreparation = existing ?? {
     key: pairKey,
     session,
     status: "running",
-    probeResults: isElectron ? new Map() : undefined,
+    probeResults: new Map(),
     elapsedMs: 0,
   };
   preparation.status = "running";
@@ -2708,7 +2708,7 @@ function maybePrefetchNextSource(currentTime: number, peekNextPlayId: () => stri
   });
 }
 
-// 原生媒体会等完整握手失败才报错，桌面预取避开把这段等待留到切歌后。
+// 把坏源的等待提前到上一首仍在播的时候，切歌时可同步挂载已选好的地址。
 async function prefetchAudioSource(
   targetPlayId: string,
   preparation: NextSourcePreparation,
@@ -2721,7 +2721,6 @@ async function prefetchAudioSource(
   if (!playItem) return;
   if (playItem.source === "local" || automaticPlaybackHold) return;
   const cachedUrl = getCachedPlaybackUrl(playItem);
-  if (cachedUrl && !isElectron) return;
 
   const startedAt = performance.now();
   let cid = playItem.cid;
@@ -2734,6 +2733,7 @@ async function prefetchAudioSource(
     (item.cid === playItem.cid || item.cid === cid);
   const controller = new AbortController();
   const { signal } = controller;
+  const probeSignal = AbortSignal.any([signal, session]);
   const unsubscribe = usePlayList.subscribe(state => {
     if (!state.list.some(matchesTarget)) controller.abort();
   });
@@ -2768,12 +2768,12 @@ async function prefetchAudioSource(
   };
 
   const probeNextSource = async (source: AudioSources): Promise<NextSourceProbeOutcome> => {
-    if (!probeResults) return "skipped";
     if (!canProbe()) return "interrupted";
-    const preferred = preferDesktopSource(source, { ...playItem, cid });
+    const preferred = isElectron ? preferDesktopSource(source, { ...playItem, cid }) : source;
+    const isProbeCandidate = isElectron ? isAllowedBilibiliMediaUrl : isBilibiliMediaProxyUrl;
     const candidates = [
       ...new Set([preferred.audioUrl, source.audioUrl, ...(source.audioUrlCandidates ?? [])].filter(isUrlValid)),
-    ].filter(isAllowedBilibiliMediaUrl);
+    ].filter(isProbeCandidate);
     if (candidates.length < 2 && !probeResults.size) return "skipped";
 
     for (const url of candidates) {
@@ -2781,9 +2781,11 @@ async function prefetchAudioSource(
       // 暂停后继续时复用已收到的结果，避免再次请求失败过的地址。
       const result = probeResults.has(url)
         ? probeResults.get(url)
-        : await scheduleDesktopPlaybackProbe(
+        : await schedulePlaybackSourceProbe(
             async () => {
-              const probe = await platform.probePlaybackSource(url);
+              const probe = isElectron
+                ? await platform.probePlaybackSource(url)
+                : await probeWebPlaybackSource(url, probeSignal);
               probeResults.set(url, probe);
               return probe;
             },
@@ -2895,7 +2897,7 @@ usePlayList.subscribe((state, prevState) => {
 usePlayList.subscribe(createPlayRankingTracker(recordPlayCount));
 usePlayList.subscribe(async (state, prevState) => {
   if (state.playId !== prevState.playId && !isStaticDemo) {
-    if (prefetchedPair?.probeResults) prefetchedPair = undefined;
+    prefetchedPair = undefined;
     let mount = mediaMount;
     const session = getUserSessionSignal();
     const isStillSelected = () => isCurrentSourceLoad(mount, session, state.playId);

@@ -1,6 +1,7 @@
 export const BILIBILI_WEB_PROXY_ROOT = "/__biu_proxy/bilibili";
 export const BILIBILI_MEDIA_PROXY_PREFIX = `${BILIBILI_WEB_PROXY_ROOT}/media`;
 export const BILIBILI_MEDIA_TOKEN_MISS_HEADER = "X-Biu-Media-Token-Miss";
+export const BILIBILI_MEDIA_SOURCE_REJECTED_HEADER = "X-Biu-Media-Source-Rejected";
 
 export const BILIBILI_UPSTREAMS = {
   search: {

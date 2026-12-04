@@ -4,10 +4,12 @@ import { BILIBILI_MEDIA_PROXY_PREFIX } from "../shared/bilibili-web-proxy.js";
 import { isAllowedBilibiliMediaUrl } from "./routes.js";
 
 export const DEFAULT_MEDIA_TOKEN_TTL_MS = 2 * 60 * 60 * 1000;
+const REDIRECT_REJECTED_TTL_MS = 30_000;
 
 interface MediaTokenRecord {
   bandwidth?: number;
   expiresAt: number;
+  redirectRejectedUntil?: number;
   sessionId: string;
   target: string;
 }
@@ -71,7 +73,7 @@ export class MediaTokenStore {
     return this.resolveRecord(token, sessionId)?.target;
   }
 
-  resolveRecord(token: string, sessionId: string): { bandwidth?: number; target: URL } | undefined {
+  resolveRecord(token: string, sessionId: string) {
     if (!TOKEN_PATTERN.test(token)) return undefined;
 
     const record = this.tokens.get(token);
@@ -86,7 +88,16 @@ export class MediaTokenStore {
       return undefined;
     }
 
-    return { bandwidth: record.bandwidth, target: new URL(record.target) };
+    return {
+      bandwidth: record.bandwidth,
+      target: new URL(record.target),
+      redirectRejected: (record.redirectRejectedUntil ?? 0) > this.now(),
+    };
+  }
+
+  rejectRedirect(token: string, sessionId: string) {
+    const record = this.tokens.get(token);
+    if (record?.sessionId === sessionId) record.redirectRejectedUntil = this.now() + REDIRECT_REJECTED_TTL_MS;
   }
 
   get size() {

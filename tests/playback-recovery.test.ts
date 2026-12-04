@@ -7,7 +7,7 @@ import * as mediaSource from "@/common/utils/media-source";
 import { getWebInterfaceView } from "@/service/web-interface-view";
 import { audio, refreshCurrentAudioSource, usePlayList, type PlayData } from "@/store/play-list";
 import { usePlayProgress } from "@/store/play-progress";
-import { BILIBILI_MEDIA_TOKEN_MISS_HEADER } from "@shared/bilibili-web-proxy";
+import { BILIBILI_MEDIA_SOURCE_REJECTED_HEADER, BILIBILI_MEDIA_TOKEN_MISS_HEADER } from "@shared/bilibili-web-proxy";
 
 vi.mock("@heroui/react", () => ({ addToast: vi.fn() }));
 vi.mock("@/platform/web-log-transport", () => ({ reportWebLog: vi.fn(), installWebLogTransport: vi.fn() }));
@@ -38,6 +38,7 @@ const track = (id: string, url: string, audioUrlCandidates?: string[]): PlayData
 });
 let status: number;
 let tokenMiss: boolean;
+let probeClock = 0;
 const probe = vi.fn<typeof fetch>(
   async () =>
     new Response(null, {
@@ -64,12 +65,15 @@ function mockMse() {
 describe("播放源故障恢复", () => {
   beforeEach(async () => {
     vi.useFakeTimers();
+    probeClock += 120_000;
+    await vi.advanceTimersByTimeAsync(probeClock);
     vi.stubGlobal("fetch", probe);
     status = 206;
     tokenMiss = false;
     usePlayList.getState().clear();
     await usePlayList.getState().togglePlay();
     await usePlayList.getState().init();
+    audio.currentTime = 0;
     Object.defineProperty(audio, "error", { configurable: true, value: null });
   });
 
@@ -113,6 +117,74 @@ describe("播放源故障恢复", () => {
 
     expect(getDashUrl).toHaveBeenCalledTimes(missingToken ? 1 : 0);
     expect(audio.src).toBe(missingToken ? fresh : backup);
+  });
+
+  it.each(["原生", "iPhone 分段"])("%s播放跳过被 BFF 拒绝的源并保留断点", async mode => {
+    const attach = mode === "原生" ? undefined : mockMse();
+    usePlayList.setState({ list: [track("a", primary, [primary, backup])], playId: "a" });
+    audio.currentTime = 60.84;
+
+    const rejected = new Response(null, { status: 422, headers: { [BILIBILI_MEDIA_SOURCE_REJECTED_HEADER]: "1" } });
+    if (attach) {
+      const options = attach.mock.calls[0][2];
+      options?.onError?.(new mediaSource.MediaFetchError(rejected.status));
+    } else {
+      probe.mockResolvedValueOnce(rejected);
+      mediaError();
+    }
+    await vi.advanceTimersByTimeAsync(4000);
+
+    expect(getDashUrl).not.toHaveBeenCalled();
+    expect(usePlayList.getState().getPlayItem()?.audioUrl).toBe(backup);
+    if (attach) {
+      expect(attach).toHaveBeenLastCalledWith(audio, backup, expect.objectContaining({ startTime: 60.84 }));
+    } else {
+      audio.currentTime = 0;
+      audio.dispatchEvent(new Event("loadedmetadata"));
+      expect(audio.currentTime).toBe(60.84);
+    }
+  });
+
+  it("Web 歌尾只检查同源候选，跳过被拒绝的源并切到已确认的备用源", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.25);
+    probe
+      .mockResolvedValueOnce(new Response(null, { status: 422 }))
+      .mockResolvedValueOnce(
+        new Response(new Uint8Array([1]), { status: 206, headers: { "Content-Range": "bytes 0-0/9" } }),
+      );
+    usePlayList.setState({
+      list: [track("a", primary), track("b", next, [next, "https://media.example.com/track", backup, fresh])],
+      playId: "a",
+    });
+
+    audio.currentTime = 101;
+    audio.ontimeupdate?.(new Event("timeupdate"));
+    await vi.advanceTimersByTimeAsync(1499);
+    expect(probe.mock.calls).toEqual([
+      [next, expect.objectContaining({ credentials: "same-origin", headers: { Range: "bytes=0-0" } })],
+    ]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(probe.mock.calls.map(([url]) => url)).toEqual([next, backup]);
+    expect(audio.src).toBe(primary);
+
+    audio.onended?.(new Event("ended"));
+    expect(usePlayList.getState().playId).toBe("b");
+    expect(audio.src).toBe(backup);
+    expect(getDashUrl).not.toHaveBeenCalled();
+  });
+
+  it.each([412, 429, 503])("Web 提前检查收到 HTTP %i 后停止检查，上一首播完后暂停", async httpStatus => {
+    probe.mockResolvedValueOnce(new Response(null, { status: httpStatus }));
+    usePlayList.setState({ list: [track("a", primary), track("b", next, [next, backup])], playId: "a" });
+    audio.currentTime = 101;
+    audio.ontimeupdate?.(new Event("timeupdate"));
+    await vi.advanceTimersByTimeAsync(3500);
+    expect(probe.mock.calls.map(([url]) => url)).toEqual([next]);
+    expect(audio.paused).toBe(false);
+
+    audio.onended?.(new Event("ended"));
+    expect(audio.paused).toBe(true);
+    expect(usePlayList.getState().playId).toBe("a");
   });
 
   it("iOS 首次取址和拖到缓冲区外时使用选中音轨的分段索引", async () => {

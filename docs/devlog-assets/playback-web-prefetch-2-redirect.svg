@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:lang="zh-CN" width="1000" height="431" viewBox="0 0 1000 431" role="img" aria-labelledby="title desc">
+  <title id="title">网页代理怎样处理播放源重定向（2/3）</title>
+  <desc id="desc">网页经同源媒体代理请求候选。代理核验每一跳，放行合规 CDN，给被拦的候选返回 HTTP 422。下半区解释为什么单条拦截独立标记，以及怎样复用拦截结果。</desc>
+  <style>
+    text { font-family: -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif; }
+    .heading { font-size: 19px; font-weight: 700; fill: #282529; }
+    .sub { font-size: 12.5px; fill: #756f73; }
+    .section { font-size: 14px; font-weight: 700; fill: #282529; }
+    .label { font-size: 12.5px; font-weight: 700; }
+    .body { font-size: 11px; }
+    .neutral { fill: #4a4450; }
+    .blue { fill: #36566d; }
+    .green { fill: #316247; }
+    .yellow { fill: #7a6234; }
+    .red { fill: #96434f; }
+  </style>
+  <rect x="1" y="1" width="998" height="429" rx="14" fill="#fbfafb" stroke="#e2dcdf"/>
+  <text x="24" y="36" class="heading">网页代理怎样处理播放源重定向（2/3）</text>
+  <text x="24" y="59" class="sub">单条源的重定向被拦时，网页可以继续用备用源。上游服务错误仍会暂停自动请求。</text>
+  <path d="M24 77H976" stroke="#e2dcdf"/>
+
+  <text x="24" y="103" class="section">网页发起一次候选检查</text>
+  <rect x="24" y="118" width="296" height="91" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+  <text x="38" y="141" class="label blue">浏览器请求本站的媒体地址</text>
+  <text x="38" y="161" class="body blue">地址绑定当前媒体会话。</text>
+  <text x="38" y="178" class="body blue">B 站签名地址留在代理服务端。</text>
+  <text x="38" y="195" class="body blue">检查只请求音频的首字节。</text>
+  <rect x="352" y="118" width="296" height="91" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+  <text x="366" y="141" class="label blue">代理逐跳核验目标</text>
+  <text x="366" y="161" class="body blue">每一跳都检查协议、端口和 CDN 范围。</text>
+  <text x="366" y="178" class="body blue">超出允许范围、地址无效或跳转</text>
+  <text x="366" y="195" class="body blue">超限时结束这一条候选。</text>
+  <rect x="680" y="118" width="296" height="91" rx="10" fill="#edf7f1" stroke="#7fad91"/>
+  <text x="694" y="141" class="label green">合规跳转继续转发 Range</text>
+  <text x="694" y="161" class="body green">返回内容范围相符的部分响应，</text>
+  <text x="694" y="178" class="body green">并确实读到首字节，候选才算可读。</text>
+  <path d="M330 163h12m-4-4 4 4-4 4M658 163h12m-4-4 4 4-4 4" fill="none" stroke="#8f8792" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <text x="24" y="246" class="section">代理拦截单条源时</text>
+  <rect x="24" y="261" width="463" height="96" rx="10" fill="#fdeef0" stroke="#d99aa5"/>
+  <text x="38" y="284" class="label red">单条源被拦，返回 HTTP 422</text>
+  <text x="38" y="304" class="body red">旧版把代理拦截报成 HTTP 502，会触发整条播放链路暂停。</text>
+  <text x="38" y="321" class="body red">新状态让播放器继续检查备用源，或从原进度换源。</text>
+  <text x="38" y="338" class="body red">上游真实返回的限流及服务错误保留原状态。</text>
+  <rect x="513" y="261" width="463" height="96" rx="10" fill="#fff8e8" stroke="#d9bd85"/>
+  <text x="527" y="284" class="label yellow">本次拦截结果短时复用</text>
+  <text x="527" y="304" class="body yellow">原生播放失败后，会再向本站读取一次媒体状态。</text>
+  <text x="527" y="321" class="body yellow">同一会话的同一媒体地址可以直接复用拦截结果，</text>
+  <text x="527" y="338" class="body yellow">这次状态查询便无需再请求上游。</text>
+  <text x="24" y="389" class="body neutral">本地代理集成测试中，首次请求触发拦截，紧接着查询状态，两次请求合计只访问上游一次。</text>
+  <text x="24" y="407" class="body neutral">媒体地址失效走独立标记，实际播放恢复时会重新取址。</text>
+</svg>
