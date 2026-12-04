@@ -62,6 +62,7 @@ export interface ProxyLogger {
 export interface ProxyWebSession {
   cookieHeaderFor: (target: string | URL) => string;
   sessionId: string;
+  user?: { id: string };
   updateFromSetCookie: (setCookies: string[], responseUrl: string | URL) => Promise<void> | void;
 }
 

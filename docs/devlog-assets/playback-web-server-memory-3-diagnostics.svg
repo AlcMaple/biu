@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:lang="zh-CN" width="1000" height="413" viewBox="0 0 1000 413" role="img" aria-labelledby="title desc">
+  <title id="title">正常播完也会先收到暂停信号（3/3）</title>
+  <desc id="desc">两个正常场景不会产生误报。后台正在播放却意外暂停仍会上报；冷启动发现上一会话在后台播放且未正常离页时记录为疑似中断。</desc>
+  <style>
+    text { font-family: -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif; }
+    .heading { font-size: 19px; font-weight: 700; fill: #282529; }
+    .sub { font-size: 12.5px; fill: #756f73; }
+    .section { font-size: 14px; font-weight: 700; fill: #282529; }
+    .label { font-size: 12.5px; font-weight: 700; }
+    .body { font-size: 11px; }
+    .neutral { fill: #4a4450; }
+    .blue { fill: #36566d; }
+    .green { fill: #316247; }
+    .red { fill: #96434f; }
+    .yellow { fill: #7a6234; }
+  </style>
+  <rect x="1" y="1" width="998" height="411" rx="14" fill="#fbfafb" stroke="#e2dcdf"/>
+  <text x="24" y="36" class="heading">正常播完也会先收到暂停信号（3/3）</text>
+  <text x="24" y="59" class="sub">判断后台中断前，先看歌曲是否已经播完，以及暂停发生前是否还在播放。</text>
+  <path d="M24 77H976" stroke="#e2dcdf"/>
+  <text x="24" y="103" class="section">用户经历与后台日志如何对应</text>
+  <g class="green">
+    <rect x="24" y="119" width="463" height="81" rx="10" fill="#edf7f1" stroke="#7fad91"/>
+    <text x="38" y="142" class="label">歌已播到结尾，正常切下一首</text>
+    <text x="38" y="162" class="body">系统会先发暂停信号，再通知播完。</text>
+    <text x="38" y="179" class="body">音频已到结尾，无需上报后台暂停。</text>
+  </g>
+  <g class="green">
+    <rect x="513" y="119" width="463" height="81" rx="10" fill="#edf7f1" stroke="#7fad91"/>
+    <text x="527" y="142" class="label">先点暂停，再锁屏或切到后台</text>
+    <text x="527" y="162" class="body">快照记下的是已暂停。</text>
+    <text x="527" y="179" class="body">再开网页时，无需补报上次会话中断。</text>
+  </g>
+  <g class="yellow">
+    <rect x="24" y="217" width="463" height="105" rx="10" fill="#fff8e8" stroke="#d9bd85"/>
+    <text x="38" y="240" class="label">后台仍在播放，歌还没播完就暂停</text>
+    <text x="38" y="260" class="body">后台诊断记录「后台中音频被暂停」。</text>
+  </g>
+  <g class="yellow">
+    <rect x="513" y="217" width="463" height="105" rx="10" fill="#fff8e8" stroke="#d9bd85"/>
+    <text x="527" y="240" class="label">重新打开网页，上一会话在后台播放时消失</text>
+    <text x="527" y="260" class="body">后台诊断记录</text>
+    <text x="527" y="277" class="body">「上次会话在后台中断（疑似被系统杀掉或冻结）」。</text>
+    <text x="527" y="294" class="body">正常离开页面的会话无需补报这条。</text>
+  </g>
+  <text x="24" y="357" class="section">实测与诊断的边界</text>
+  <text x="24" y="381" class="sub">这些文案出现在诊断日志中。iPhone 这次的两处转场均未记录后台暂停或会话中断。</text>
+</svg>

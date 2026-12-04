@@ -9,6 +9,7 @@ import { pipeline } from "node:stream/promises";
 import { createWebApplicationHandler } from "./application.js";
 import { gzipBody, markGzipped, shouldGzip } from "./compression.js";
 import { captureWebRequestError, ensureWebRequestId, withWebRequestMonitoring } from "./monitoring.js";
+import { openPlaybackMemory } from "./playback-memory-db.js";
 import { sendProxyJson } from "./proxy-common.js";
 
 const CONTENT_TYPES: Record<string, string> = {
@@ -48,6 +49,7 @@ export interface ProductionWebServerOptions {
   clientLogDir?: string;
   clientLogMaxTotalBytes?: number;
   clientLogRetentionDays?: number;
+  playbackMemoryFile?: string;
   publicOrigin?: string;
   staticRoot: string;
 }
@@ -186,16 +188,17 @@ export async function createStaticWebHandler(staticRoot: string) {
 }
 
 export async function createProductionWebServer(options: ProductionWebServerOptions): Promise<Server> {
+  const staticHandler = await createStaticWebHandler(options.staticRoot);
+  const playbackMemory = options.playbackMemoryFile ? openPlaybackMemory(options.playbackMemoryFile) : undefined;
   const application = createWebApplicationHandler({
     clientIpHeader: options.clientIpHeader,
     clientLogDir: options.clientLogDir,
     clientLogMaxTotalBytes: options.clientLogMaxTotalBytes,
     clientLogRetentionDays: options.clientLogRetentionDays,
+    playbackMemory,
     publicOrigin: options.publicOrigin,
   });
-  const staticHandler = await createStaticWebHandler(options.staticRoot);
-
-  return createServer((request, response) => {
+  const server = createServer((request, response) => {
     response.setHeader("Referrer-Policy", "no-referrer");
     response.setHeader("X-Content-Type-Options", "nosniff");
     response.setHeader("X-Frame-Options", "DENY");
@@ -214,6 +217,8 @@ export async function createProductionWebServer(options: ProductionWebServerOpti
       sendProxyJson(response, 500, { code: -500, message: "Web server request failed", requestId });
     });
   });
+  server.once("close", () => playbackMemory?.close());
+  return server;
 }
 
 export function closeProductionWebServer(server: Server, forceAfterMs = 5_000) {

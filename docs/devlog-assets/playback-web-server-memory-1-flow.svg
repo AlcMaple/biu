@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:lang="zh-CN" width="1000" height="460" viewBox="0 0 1000 460" role="img" aria-labelledby="title desc">
+  <title id="title">换个浏览器也能沿用播过的线路（1/3）</title>
+  <desc id="desc">分上下两行展示用户的播放与重播体验，以及服务器保存线路标识、从新候选选择地址、分组与导入的规则。</desc>
+  <style>
+    text { font-family: -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif; }
+    .heading { font-size: 19px; font-weight: 700; fill: #282529; }
+    .sub { font-size: 12.5px; fill: #756f73; }
+    .section { font-size: 14px; font-weight: 700; fill: #282529; }
+    .label { font-size: 12.5px; font-weight: 700; }
+    .body { font-size: 11px; }
+    .neutral { fill: #4a4450; }
+    .blue { fill: #36566d; }
+    .green { fill: #316247; }
+    .red { fill: #96434f; }
+    .yellow { fill: #7a6234; }
+  </style>
+  <rect x="1" y="1" width="998" height="458" rx="14" fill="#fbfafb" stroke="#e2dcdf"/>
+  <text x="24" y="36" class="heading">换个浏览器也能沿用播过的线路（1/3）</text>
+  <text x="24" y="59" class="sub">用同一账号在另一手机浏览器重播同一音轨时，服务器从本次可用地址中优先选上次播过的线路。</text>
+  <path d="M24 77H976" stroke="#e2dcdf"/>
+  <text x="24" y="103" class="section">从第一次播放到换浏览器重播</text>
+  <text x="24" y="150" class="label neutral">用户看到的</text>
+  <g class="neutral">
+    <rect x="132" y="116" width="264" height="61" rx="10" fill="#f4f2f5" stroke="#c3bcc6"/>
+    <text x="146" y="139" class="label">在手机网页登录并点歌</text>
+    <text x="146" y="159" class="body">播放器按候选顺序加载音频。</text>
+  </g>
+  <path d="M402 146h14m-4-4 4 4-4 4" fill="none" stroke="#8f8792" stroke-linecap="round" stroke-linejoin="round"/>
+  <g class="green">
+    <rect x="422" y="116" width="264" height="61" rx="10" fill="#edf7f1" stroke="#7fad91"/>
+    <text x="436" y="139" class="label">歌曲开播，进度条向前走</text>
+    <text x="436" y="159" class="body">这次使用的线路可以被记住。</text>
+  </g>
+  <path d="M692 146h14m-4-4 4 4-4 4" fill="none" stroke="#8f8792" stroke-linecap="round" stroke-linejoin="round"/>
+  <g class="green">
+    <rect x="712" y="116" width="264" height="61" rx="10" fill="#edf7f1" stroke="#7fad91"/>
+    <text x="726" y="139" class="label">换手机浏览器重播</text>
+    <text x="726" y="159" class="body">登录同一账号，点同一首歌。</text>
+  </g>
+  <text x="24" y="230" class="label blue">背后在做的</text>
+  <g class="blue">
+    <rect x="132" y="193" width="264" height="80" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+    <text x="146" y="216" class="label">给线路一个稳定标识</text>
+    <text x="146" y="236" class="body">同一线路拿到的新临时地址，</text>
+    <text x="146" y="253" class="body">仍能对应到同一个线路标识。</text>
+  </g>
+  <path d="M402 231h14m-4-4 4 4-4 4" fill="none" stroke="#8f8792" stroke-linecap="round" stroke-linejoin="round"/>
+  <g class="blue">
+    <rect x="422" y="193" width="264" height="80" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+    <text x="436" y="216" class="label">进度前进后，由服务器保存</text>
+    <text x="436" y="236" class="body">歌尾探测只确认地址可读。</text>
+    <text x="436" y="253" class="body">等下一首真的开播才记住线路。</text>
+  </g>
+  <path d="M692 231h14m-4-4 4 4-4 4" fill="none" stroke="#8f8792" stroke-linecap="round" stroke-linejoin="round"/>
+  <g class="blue">
+    <rect x="712" y="193" width="264" height="80" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+    <text x="726" y="216" class="label">用上次线路的本次新地址</text>
+    <text x="726" y="236" class="body">候选里有这条线路就优先用。</text>
+    <text x="726" y="253" class="body">地址缺失或已过期时沿用默认顺序。</text>
+  </g>
+  <text x="24" y="303" class="section">同一条记录在哪些情况下可用</text>
+  <g class="neutral">
+    <rect x="24" y="318" width="463" height="87" rx="10" fill="#f4f2f5" stroke="#c3bcc6"/>
+    <text x="38" y="341" class="label">账号、网页设备类型、曲目分集和音轨规格分别记</text>
+    <text x="38" y="361" class="body">手机与电脑网页各用各的记录，游客按默认顺序播放。</text>
+    <text x="38" y="378" class="body">同一手机分组可以跨浏览器沿用。</text>
+  </g>
+  <g class="yellow">
+    <rect x="513" y="318" width="463" height="87" rx="10" fill="#fff8e8" stroke="#d9bd85"/>
+    <text x="527" y="341" class="label">旧浏览器记录在后台补入</text>
+    <text x="527" y="361" class="body">服务器已有的成功记录和淘汰记录优先。</text>
+    <text x="527" y="378" class="body">网页线路由服务器长期保存，无固定期限和条数。</text>
+  </g>
+  <text x="24" y="433" class="sub">本地验收：写入 130 条后重启测试库，测试时钟推进 8 天仍命中。换浏览器命中同线路的新地址也已通过本地验证。</text>
+</svg>

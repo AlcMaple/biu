@@ -2,45 +2,45 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { UserInfo } from "@/service/user-info";
 
-import { getDashUrl } from "@/common/utils/audio";
 import { playbackMemoryKey, type PlaybackHosts } from "@/common/utils/playback-memory";
-import { readWebPlaybackHosts, updateWebPlaybackHosts } from "@/platform/web";
 import { audio, usePlayList, type PlayData } from "@/store/play-list";
 import { getUserSessionSignal, useUser } from "@/store/user";
-import { preferWebPlaybackSource } from "@/store/web-playback-memory";
 import { BILIBILI_MEDIA_PROXY_PREFIX } from "@shared/bilibili-web-proxy";
+import { WEB_PLAYBACK_MEMORY_PATH } from "@shared/web-playback-memory";
 
-vi.mock("@/platform/web", async importOriginal => ({
-  ...(await importOriginal<typeof import("@/platform/web")>()),
-  readWebPlaybackHosts: vi.fn(),
-  updateWebPlaybackHosts: vi.fn(),
-}));
-vi.mock("@/common/utils/audio", async importOriginal => ({
-  ...(await importOriginal<typeof import("@/common/utils/audio")>()),
-  getDashUrl: vi.fn(),
-}));
-
-const endpoint = (host: string, id: string) => `${BILIBILI_MEDIA_PROXY_PREFIX}/s1_${host}_${id.repeat(43)}`;
-const hostA = "a".repeat(16);
-const hostB = "b".repeat(16);
-const oldA = endpoint(hostA, "a");
-const freshA = endpoint(hostA, "x");
-const freshB = endpoint(hostB, "y");
-const track: PlayData = { id: "song", type: "mv", bvid: "BV-song", cid: "1", title: "测试曲目", cover: "/cover.png" };
-const sources = { audioUrl: freshB, audioUrlCandidates: [freshA], isLossless: false };
-const getAccountKey = (mid: number, client: string) => `${mid}:${client}`;
+const host = "a".repeat(16);
+const oldUrl = `${BILIBILI_MEDIA_PROXY_PREFIX}/s1_${host}_${"x".repeat(43)}`;
+const backupUrl = `${BILIBILI_MEDIA_PROXY_PREFIX}/s1_${"b".repeat(16)}_${"y".repeat(43)}`;
+const track: PlayData = {
+  id: "song",
+  type: "mv",
+  bvid: "BV1FQQNByE1J",
+  cid: "1",
+  title: "测试曲目",
+  cover: "/cover.png",
+};
 const signIn = (mid: number) => useUser.setState({ user: { mid } as UserInfo });
-const disk = new Map<string, PlaybackHosts>();
+const fetchRequest = vi.fn<typeof fetch>();
 
-describe("网页播放源记忆", () => {
+function updates() {
+  return fetchRequest.mock.calls
+    .filter(([url]) => url === WEB_PLAYBACK_MEMORY_PATH)
+    .map(([, init]) => JSON.parse(String(init?.body)));
+}
+
+describe("网页线路记忆回写", () => {
+  let webStorage: typeof import("@/platform/web");
+
   beforeEach(async () => {
     vi.useFakeTimers();
+    webStorage = await import("@/platform/web");
+    vi.spyOn(webStorage, "readLegacyWebPlaybackHosts").mockResolvedValue(undefined);
+    vi.spyOn(webStorage, "markWebPlaybackHostsImported").mockResolvedValue(undefined);
+    fetchRequest.mockImplementation(async input =>
+      input === WEB_PLAYBACK_MEMORY_PATH ? Response.json({ code: 0 }) : new Response(null, { status: 422 }),
+    );
+    vi.stubGlobal("fetch", fetchRequest);
     await useUser.persist.rehydrate();
-    vi.mocked(readWebPlaybackHosts).mockImplementation(async (mid, client) => disk.get(getAccountKey(mid, client)));
-    vi.mocked(updateWebPlaybackHosts).mockImplementation(async (mid, client, update) => {
-      const key = getAccountKey(mid, client);
-      disk.set(key, update(disk.get(key) ?? {}));
-    });
     vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Chrome");
     signIn(11);
     usePlayList.getState().clear();
@@ -51,31 +51,26 @@ describe("网页播放源记忆", () => {
   afterEach(() => {
     usePlayList.getState().clear();
     useUser.getState().clear();
-    disk.clear();
     vi.unstubAllGlobals();
     vi.useRealTimers();
   });
 
-  it("实际走过播放时间才记住线路，下次取址优先用同线路的新 token", async () => {
-    usePlayList.setState({ list: [{ ...track, audioUrl: oldA }], playId: track.id });
+  it("播放进度前进才记录线路，失败时只移除失败的线路偏好", async () => {
+    usePlayList.setState({
+      list: [{ ...track, audioUrl: oldUrl, audioUrlCandidates: [oldUrl, backupUrl] }],
+      playId: track.id,
+    });
     audio.onplaying?.(new Event("playing"));
     audio.ontimeupdate?.(new Event("timeupdate"));
-    expect(updateWebPlaybackHosts).not.toHaveBeenCalled();
+    expect(updates()).toEqual([]);
 
     audio.currentTime = 1;
     audio.ontimeupdate?.(new Event("timeupdate"));
-    const key = playbackMemoryKey(track, track, 11)!;
-    expect(disk.get("11:desktop")?.[key]?.host).toBe(hostA);
-    expect(JSON.stringify(disk.get("11:desktop"))).not.toContain(oldA);
+    audio.currentTime = 2;
+    audio.ontimeupdate?.(new Event("timeupdate"));
+    const key = playbackMemoryKey(track, track, 11);
+    expect(updates()).toEqual([{ mid: "11", client: "desktop", update: { action: "played", key, host } }]);
 
-    usePlayList.getState().clear();
-    vi.mocked(getDashUrl).mockResolvedValue(sources);
-    usePlayList.setState({ list: [track], playId: track.id });
-    await vi.advanceTimersByTimeAsync(0);
-    expect(audio.src).toBe(freshA);
-
-    const probe = vi.fn(async () => new Response(null, { status: 422 }));
-    vi.stubGlobal("fetch", probe);
     Object.defineProperty(audio, "error", {
       configurable: true,
       value: { code: MediaError.MEDIA_ERR_NETWORK, message: "media request failed" },
@@ -83,45 +78,41 @@ describe("网页播放源记忆", () => {
     audio.onerror?.(new Event("error"));
     await vi.advanceTimersByTimeAsync(3000);
     Object.defineProperty(audio, "error", { configurable: true, value: null });
-    expect(audio.src).toBe(freshB);
-    expect(Object.keys(disk.get("11:desktop") ?? {})).toEqual([]);
+    expect(audio.src).toBe(backupUrl);
+    expect(updates()).toHaveLength(2);
+    expect(updates()[1]).toEqual({ mid: "11", client: "desktop", update: { action: "forget", key, host } });
   });
 
-  it("手机网页、PC 网页、另一账号和游客各走自己的记录", async () => {
-    const key = playbackMemoryKey(track, track, 11)!;
-    disk.set("11:desktop", { [key]: { host: hostA, playedAt: Date.now() } });
-    await expect(preferWebPlaybackSource(sources, track)).resolves.toMatchObject({ audioUrl: freshA });
-
-    vi.mocked(Object.getOwnPropertyDescriptor(navigator, "userAgent")!.get!).mockReturnValue(
-      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) CriOS/143 Mobile",
-    );
-    await expect(preferWebPlaybackSource(sources, track)).resolves.toBe(sources);
-    const mobileSources = { ...sources, audioUrl: freshA, audioUrlCandidates: [freshB] };
-    disk.set("11:mobile", { [key]: { host: hostB, playedAt: Date.now() } });
-    await expect(preferWebPlaybackSource(mobileSources, track)).resolves.toMatchObject({ audioUrl: freshB });
-
+  it("迁移已登录账号的手机记录，保留超过七天的条目，确认回执后才标记完成", async () => {
+    vi.mocked(Object.getOwnPropertyDescriptor(navigator, "userAgent")!.get!).mockReturnValue("iPhone Mobile");
+    const key = playbackMemoryKey(track, track, 12)!;
+    vi.mocked(webStorage.readLegacyWebPlaybackHosts).mockResolvedValueOnce({
+      [key]: { host, playedAt: Date.now() - 30 * 86400_000 },
+    });
     signIn(12);
-    await expect(preferWebPlaybackSource(mobileSources, track)).resolves.toBe(mobileSources);
-    useUser.getState().clear();
-    const reads = vi.mocked(readWebPlaybackHosts).mock.calls.length;
-    await expect(preferWebPlaybackSource(mobileSources, track)).resolves.toBe(mobileSources);
-    expect(readWebPlaybackHosts).toHaveBeenCalledTimes(reads);
+    expect(webStorage.markWebPlaybackHostsImported).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(updates()).toEqual([
+      { mid: "12", client: "mobile", update: { action: "import", records: [{ key, host }] } },
+    ]);
+    expect(webStorage.markWebPlaybackHostsImported).toHaveBeenCalledExactlyOnceWith(12, "mobile");
   });
 
-  it("换账号时清掉队列中旧地址，放弃未完成的旧账号偏好读取", async () => {
+  it("换账号时清掉旧的媒体地址，放弃尚未读取完成的旧账号记录", async () => {
     let finish!: (value: PlaybackHosts) => void;
-    vi.mocked(readWebPlaybackHosts).mockReturnValueOnce(new Promise(resolve => (finish = resolve)));
-    const key = playbackMemoryKey(track, track, 11)!;
-    const oldSession = getUserSessionSignal();
-    const reading = preferWebPlaybackSource(sources, track);
-    usePlayList.setState({ list: [{ ...track, audioUrl: oldA }], playId: track.id });
-    expect(audio.src).toBe(oldA);
+    vi.mocked(webStorage.readLegacyWebPlaybackHosts).mockReturnValueOnce(new Promise(resolve => (finish = resolve)));
     signIn(12);
+    const oldSession = getUserSessionSignal();
+    usePlayList.setState({ list: [{ ...track, audioUrl: oldUrl }], playId: track.id });
+    expect(audio.src).toBe(oldUrl);
+    signIn(13);
     expect(oldSession.aborted).toBe(true);
     expect(usePlayList.getState().list[0].audioUrl).toBeUndefined();
     expect(audio.src).toBe("");
     expect(usePlayList.getState().isPlaying).toBe(false);
-    finish({ [key]: { host: hostA, playedAt: Date.now() } });
-    await expect(reading).resolves.toBe(sources);
+    finish({ [playbackMemoryKey(track, track, 12)!]: { host, playedAt: Date.now() } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(updates()).toEqual([]);
+    expect(webStorage.markWebPlaybackHostsImported).not.toHaveBeenCalled();
   });
 });

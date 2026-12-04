@@ -3,6 +3,8 @@ export const BILIBILI_MEDIA_PROXY_PREFIX = `${BILIBILI_WEB_PROXY_ROOT}/media`;
 export const BILIBILI_MEDIA_SOURCE_TOKEN_PREFIX = "s1_";
 export const BILIBILI_MEDIA_TOKEN_MISS_HEADER = "X-Biu-Media-Token-Miss";
 export const BILIBILI_MEDIA_SOURCE_REJECTED_HEADER = "X-Biu-Media-Source-Rejected";
+// 新挂载后还会读取媒体 Range，给弱网起播和续流留出签名有效期。
+export const PLAYBACK_URL_EXPIRY_MARGIN_SECONDS = 300;
 
 export function isRejectedBilibiliMediaSource(status: number, headers: Pick<Headers, "get">) {
   return status === 422 && headers.get(BILIBILI_MEDIA_SOURCE_REJECTED_HEADER) === "1";

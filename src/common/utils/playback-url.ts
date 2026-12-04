@@ -1,13 +1,14 @@
-import { getBilibiliMediaProxyExpiry, isBilibiliMediaProxyUrl } from "@shared/bilibili-web-proxy";
+import {
+  getBilibiliMediaProxyExpiry,
+  isBilibiliMediaProxyUrl,
+  PLAYBACK_URL_EXPIRY_MARGIN_SECONDS,
+} from "@shared/bilibili-web-proxy";
 
 interface PersistedPlaybackUrls {
   audioUrl?: string;
   audioUrlCandidates?: string[];
   videoUrl?: string;
 }
-
-// 新挂载后还会读取媒体 Range，给弱网起播和续流留出签名有效期。
-const PLAYBACK_URL_EXPIRY_MARGIN_SECONDS = 300;
 
 export function normalizePlaybackUrl(url: string | undefined, base?: string) {
   if (!url) return "";

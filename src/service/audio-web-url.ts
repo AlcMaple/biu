@@ -1,3 +1,5 @@
+import { webPlaybackClientHeaders } from "@/common/utils/web-playback-client";
+
 import { apiRequest } from "./request";
 
 /**
@@ -81,5 +83,9 @@ export interface AudioStreamUrlResponse {
  * @param params 请求参数
  */
 export const getAudioWebStreamUrl = (params: AudioStreamUrlRequestParams, config?: { signal?: AbortSignal }) => {
-  return apiRequest.get<AudioStreamUrlResponse>("/audio/music-service-c/url", { params, signal: config?.signal });
+  return apiRequest.get<AudioStreamUrlResponse>("/audio/music-service-c/url", {
+    headers: webPlaybackClientHeaders(),
+    params,
+    signal: config?.signal,
+  });
 };

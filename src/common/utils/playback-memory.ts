@@ -1,10 +1,7 @@
-import type { PlayData } from "@/store/play-list";
+export { playbackMemoryKey } from "@shared/playback-memory-key";
 
 const HOST_MEMORY_SLOTS = 128;
 const HOST_MEMORY_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
-
-type TrackIdentity = Pick<PlayData, "type" | "bvid" | "cid" | "sid" | "source">;
-type AudioRepresentation = Pick<PlayData, "audioCodecs" | "audioBandwidth" | "isLossless" | "isDolby">;
 
 interface LastPlaybackHost {
   host: string;
@@ -12,22 +9,6 @@ interface LastPlaybackHost {
 }
 
 export type PlaybackHosts = Record<string, LastPlaybackHost>;
-
-export function playbackMemoryKey(track: TrackIdentity, representation: AudioRepresentation, mid: number) {
-  if (track.source === "local") return undefined;
-  const identity =
-    track.type === "mv" ? track.bvid && track.cid && [track.bvid, String(track.cid)] : track.sid && [track.sid];
-  if (!identity) return undefined;
-  return JSON.stringify([
-    mid,
-    track.type,
-    ...identity,
-    representation.audioCodecs ?? "",
-    representation.audioBandwidth ?? 0,
-    Boolean(representation.isLossless),
-    Boolean(representation.isDolby),
-  ]);
-}
 
 export function rememberedPlaybackUrl(
   hosts: PlaybackHosts,

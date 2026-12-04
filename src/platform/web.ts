@@ -1,4 +1,5 @@
 import type { PlaybackHosts } from "@/common/utils/playback-memory";
+import type { WebPlaybackClient } from "@shared/web-playback-memory";
 
 import { isOfflineDemo, isSandbox } from "@/common/offline-demo";
 import {
@@ -139,49 +140,28 @@ const accountPlaylistStores = [StoreNameMap.LocalFavorites, StoreNameMap.LocalFa
 const isAccountPlaylistStore = (name: StoreName) =>
   !isOfflineDemo && (accountPlaylistStores as readonly StoreName[]).includes(name);
 const accountKey = (mid: number, name: string) => `${STORE_KEY_PREFIX}account:${mid}:${name}`;
-export type WebPlaybackClient = "desktop" | "mobile";
-
 const webPlaybackKey = (mid: number, client: WebPlaybackClient) => accountKey(mid, `playback-source:${client}`);
 
-export async function readWebPlaybackHosts(mid: number, client: WebPlaybackClient) {
+export async function readLegacyWebPlaybackHosts(mid: number, client: WebPlaybackClient) {
   try {
     const database = await openDatabase();
-    return database && (await readIndexedValue<PlaybackHosts>(database, webPlaybackKey(mid, client)));
+    if (!database) return;
+    const key = webPlaybackKey(mid, client);
+    if (await readIndexedValue<boolean>(database, `${key}:imported`)) return;
+    return await readIndexedValue<PlaybackHosts>(database, key);
   } catch (error) {
     console.warn("[web.store] 无法读取播放源记忆", error);
     return undefined;
   }
 }
 
-export async function updateWebPlaybackHosts(
-  mid: number,
-  client: WebPlaybackClient,
-  update: (current: PlaybackHosts) => PlaybackHosts,
-) {
+export async function markWebPlaybackHostsImported(mid: number, client: WebPlaybackClient) {
   const database = await openDatabase();
   if (!database) return;
   try {
-    await new Promise<void>((resolve, reject) => {
-      // 两个网页同时换歌也不能让较早读取的快照覆盖另一个标签页的新记录。
-      const transaction = database.transaction(WEB_STORE_OBJECT_STORE, "readwrite");
-      const store = transaction.objectStore(WEB_STORE_OBJECT_STORE);
-      const key = webPlaybackKey(mid, client);
-      const read = store.get(key);
-      read.onsuccess = () => {
-        try {
-          const current: PlaybackHosts = read.result ?? {};
-          const next = update(current);
-          if (next !== current) store.put(next, key);
-        } catch (error) {
-          transaction.abort();
-          reject(error);
-        }
-      };
-      transaction.oncomplete = () => resolve();
-      transaction.onabort = () => reject(transaction.error);
-    });
+    await writeIndexedValue(database, `${webPlaybackKey(mid, client)}:imported`, true);
   } catch (error) {
-    console.warn("[web.store] 无法保存播放源记忆", error);
+    console.warn("[web.store] 无法保存播放源记忆迁移状态", error);
   }
 }
 

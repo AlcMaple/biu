@@ -76,12 +76,7 @@ import { recordPlayCount } from "./play-ranking";
 import { createPlayRankingTracker } from "./play-ranking-tracker";
 import { bindSleepTimer, consumeSleepTimerOnEnded } from "./sleep-timer";
 import { getUserSessionSignal, useUser } from "./user";
-import {
-  forgetWebPlaybackHost,
-  preferWebPlaybackSource,
-  rememberWebPlaybackHost,
-  webPlaybackAccount,
-} from "./web-playback-memory";
+import { forgetWebPlaybackHost, initWebPlaybackMemoryMigration, rememberWebPlaybackHost } from "./web-playback-memory";
 
 export type PlayDataType = "mv" | "audio";
 
@@ -257,9 +252,7 @@ function preferPlaybackSource<T extends AudioSources>(
   response: Promise<T>,
   track: Parameters<typeof playbackMemoryKey>[0],
 ) {
-  if (isElectron) return response.then(source => preferDesktopSource(source, track));
-  const account = webPlaybackAccount();
-  return account ? response.then(source => preferWebPlaybackSource(source, track, account)) : response;
+  return isElectron ? response.then(source => preferDesktopSource(source, track)) : response;
 }
 
 const getQueuedDashUrl = (bvid: string, cid: string | number, signal: AbortSignal) => {
@@ -1183,6 +1176,7 @@ export const usePlayList = create<State & Action>()(
         desktopPlaybackHosts: {},
         desktopPreparationSamples: [],
         init: async () => {
+          initWebPlaybackMemoryMigration();
           logMediaCapabilityOnce();
           if (audio) {
             audio.volume = get().volume;
@@ -2740,6 +2734,7 @@ interface NextSourcePreparation {
   session: AbortSignal;
   status: "running" | "interrupted" | "finished";
   probeResults: Map<string, NextPlaybackSourceProbe | undefined>;
+  rejectedSources: Set<string>;
   probeController: AbortController;
   elapsedMs: number;
 }
@@ -2772,6 +2767,7 @@ function maybePrefetchNextSource(currentTime: number, peekNextPlayId: () => stri
     session,
     status: "running",
     probeResults: new Map(),
+    rejectedSources: new Set(),
     probeController: new AbortController(),
     elapsedMs: 0,
   };
@@ -2790,7 +2786,7 @@ async function prefetchAudioSource(
   preparation: NextSourcePreparation,
   isStillNext: () => boolean,
 ) {
-  const { session, probeResults } = preparation;
+  const { session, probeResults, rejectedSources } = preparation;
   const { list, playId: originPlayId } = usePlayList.getState();
   const originMount = mediaMount;
   const playItem = list.find(item => item.id === targetPlayId);
@@ -2846,20 +2842,21 @@ async function prefetchAudioSource(
   const probeNextSource = async (source: AudioSources): Promise<NextSourceProbeOutcome> => {
     if (!canProbe()) return "interrupted";
     const target = { ...playItem, cid };
-    const preferred = isElectron
-      ? preferDesktopSource(source, target)
-      : cachedUrl
-        ? await preferWebPlaybackSource(source, target)
-        : source;
+    const preferred = isElectron ? preferDesktopSource(source, target) : source;
     const isProbeCandidate = isElectron ? isAllowedBilibiliMediaUrl : isBilibiliMediaProxyUrl;
     const candidates = [
       ...new Set([preferred.audioUrl, source.audioUrl, ...(source.audioUrlCandidates ?? [])].filter(isUrlValid)),
     ].filter(isProbeCandidate);
     if (candidates.length < 2 && !probeResults.size) return "skipped";
 
+    const isRejected = (url: string) => {
+      const sourceId = getBilibiliMediaSourceId(url);
+      return (sourceId !== undefined && rejectedSources.has(sourceId)) || probeResults.get(url)?.sourceRejected;
+    };
     let expectedUrl = source.audioUrl;
     for (const url of candidates) {
       if (!canProbe()) return "interrupted";
+      if (isRejected(url)) continue;
       // 暂停后继续时复用已收到的结果，避免再次请求失败过的地址。
       const result = probeResults.has(url)
         ? probeResults.get(url)
@@ -2884,12 +2881,12 @@ async function prefetchAudioSource(
         return "finished";
       }
       if (result?.sourceRejected && isStillNext()) {
+        const sourceId = getBilibiliMediaSourceId(url);
+        if (sourceId) rejectedSources.add(sourceId);
         forgetWebPlaybackHost({ ...target, ...source }, url, session);
-        const audioUrlCandidates = source.audioUrlCandidates?.filter(
-          candidate => !probeResults.get(candidate)?.sourceRejected,
-        );
+        const audioUrlCandidates = source.audioUrlCandidates?.filter(candidate => !isRejected(candidate));
         const audioUrl =
-          source.audioUrl && !probeResults.get(source.audioUrl)?.sourceRejected
+          source.audioUrl && !isRejected(source.audioUrl)
             ? source.audioUrl
             : audioUrlCandidates?.find(candidate => isProbeCandidate(candidate) && isUrlValid(candidate));
         applyToItem({ audioUrl, audioUrlCandidates }, expectedUrl);

@@ -1,4 +1,5 @@
 import { log } from "@/platform";
+import { isAppleMobileWebKit } from "@/platform/detect";
 
 import { findDashAudioSeekRange, parseDashAudioIndex, type DashAudioSegmentBase } from "./dash-audio-index";
 import {
@@ -10,7 +11,7 @@ import {
   streamMediaBytes,
 } from "./media-byte-stream";
 
-export { MediaFetchError };
+export { isAppleMobileWebKit, MediaFetchError };
 
 /**
  * iOS 专用：通过 MSE 分段流式喂流播放 B 站的纯音频流（DASH audio baseUrl，本质是分片 MP4）。
@@ -53,14 +54,6 @@ const getCtor = (): ManagedMediaSourceCtor | undefined => {
 };
 
 /** iOS / iPadOS 的 WebKit（含 iPhone 上的 Chrome/Edge，都是 WKWebView 套壳） */
-export const isAppleMobileWebKit = (): boolean => {
-  if (typeof navigator === "undefined") return false;
-  const ua = navigator.userAgent;
-  if (/iPad|iPhone|iPod/.test(ua)) return true;
-  // iPadOS 13+ 默认桌面 UA 报成 Macintosh，用触点数区分真桌面
-  return /Macintosh/.test(ua) && typeof navigator.maxTouchPoints === "number" && navigator.maxTouchPoints > 1;
-};
-
 /**
  * 按音质挑一个 MSE 能解码的 MIME。
  * 注意 FLAC 在 mp4 里的 codecs 串是大小写敏感的 `fLaC`；AAC 用 `mp4a.40.2`；杜比 `ec-3`。

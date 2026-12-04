@@ -1,5 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 
+import type { PlaybackMemoryDatabase } from "./playback-memory-db.js";
+
 import { createAcmeChallengeProxyHandler, type AcmeChallengeProxyHandler } from "./acme-challenge-proxy.js";
 import { createBiuAlignProxyHandler, type BiuAlignProxyHandler } from "./align-proxy.js";
 import { createWebAuthHandler, type WebAuthHandler } from "./auth/handler.js";
@@ -22,6 +24,7 @@ export interface WebApplicationHandlerOptions {
   clientLogMaxTotalBytes?: number;
   clientLogRetentionDays?: number;
   lyricsProxyHandler?: WebLyricsProxyHandler;
+  playbackMemory?: PlaybackMemoryDatabase;
   proxyHandler?: BilibiliProxyHandler;
   publicOrigin?: string;
   syncProxyHandler?: BiuSyncProxyHandler;
@@ -38,7 +41,8 @@ export function createWebApplicationHandler(options: WebApplicationHandlerOption
   const acmeChallengeHandler = options.acmeChallengeHandler ?? createAcmeChallengeProxyHandler();
   const authHandler =
     options.authHandler ?? createWebAuthHandler({ clientIpHeader: options.clientIpHeader, publicOrigin });
-  const proxyHandler = options.proxyHandler ?? createBilibiliProxyHandler({ publicOrigin });
+  const proxyHandler =
+    options.proxyHandler ?? createBilibiliProxyHandler({ publicOrigin, playbackMemory: options.playbackMemory });
   const clientLogHandler =
     options.clientLogHandler ??
     (options.clientLogDir

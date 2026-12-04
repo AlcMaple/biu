@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import type { ApiResponseTransformer } from "./api-proxy.js";
+import type { PlaybackMemoryDatabase } from "./playback-memory-db.js";
 
 import {
   BILIBILI_MEDIA_PROXY_PREFIX,
@@ -11,6 +12,7 @@ import { resolveMediaRate } from "./media-pacer.js";
 import { isBilibiliMediaResponse, rewriteBilibiliMediaPayload } from "./media-response.js";
 import { MediaSessionStore } from "./media-session-store.js";
 import { MediaTokenStore } from "./media-token-store.js";
+import { preferRememberedMedia } from "./playback-memory.js";
 import {
   ProxyRequestError,
   RejectedMediaRedirect,
@@ -38,6 +40,7 @@ function sendRejectedSource(response: ServerResponse) {
 export interface MediaProxyRuntime {
   mediaSessions: MediaSessionStore;
   mediaTokens: MediaTokenStore;
+  playbackMemory?: PlaybackMemoryDatabase;
 }
 
 export interface BilibiliMediaProxyHandlerOptions extends MediaProxyRuntime {
@@ -61,7 +64,8 @@ export function createMediaApiResponseTransformer(runtime: MediaProxyRuntime): A
   return {
     matches: isBilibiliMediaResponse,
     maxBytes: MAX_MEDIA_JSON_BYTES,
-    transform(body, { request, response, session, status }) {
+    transform(body, context) {
+      const { request, response, session, status } = context;
       // 风控 412 / 限流 429 回的是 HTML，不是 JSON；原样带着上游状态码交给前端，前端才能认出限流并停手，
       // 改成 502 会被当成普通故障继续重试
       if (status < 200 || status >= 300) return body;
@@ -77,6 +81,13 @@ export function createMediaApiResponseTransformer(runtime: MediaProxyRuntime): A
         mediaSessionId ??= runtime.mediaSessions.resolveOrCreate(request, response);
         return runtime.mediaTokens.register(target, mediaSessionId, bandwidth, session?.sessionId);
       });
+      if (runtime.playbackMemory) {
+        try {
+          preferRememberedMedia(rewritten.payload, context, runtime.playbackMemory);
+        } catch (error) {
+          console.warn("[playback-memory] unable to read SQLite", error);
+        }
+      }
       return Buffer.from(JSON.stringify(rewritten.payload));
     },
   };

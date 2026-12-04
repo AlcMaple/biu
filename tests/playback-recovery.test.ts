@@ -298,6 +298,36 @@ describe("播放源故障恢复", () => {
     expect(getDashUrl).not.toHaveBeenCalled();
   });
 
+  it("Web 歌尾预检收到明确拒绝后，队列与后续探测都跳过同 CDN 的其他令牌", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.25);
+    const rejected = mediaUrl(`s1_${"a".repeat(16)}_${"a".repeat(43)}`);
+    const sameCdn = mediaUrl(`s1_${"a".repeat(16)}_${"b".repeat(43)}`);
+    const healthy = mediaUrl(`s1_${"b".repeat(16)}_${"c".repeat(43)}`);
+    probe
+      .mockResolvedValueOnce(
+        new Response(null, { status: 422, headers: { [BILIBILI_MEDIA_SOURCE_REJECTED_HEADER]: "1" } }),
+      )
+      .mockResolvedValueOnce(
+        new Response(new Uint8Array([1]), { status: 206, headers: { "Content-Range": "bytes 0-0/9" } }),
+      );
+    usePlayList.setState({
+      list: [track("a", primary), track("b", rejected, [rejected, sameCdn, healthy])],
+      playId: "a",
+    });
+
+    audio.currentTime = 101;
+    audio.ontimeupdate?.(new Event("timeupdate"));
+    await vi.advanceTimersByTimeAsync(1499);
+    expect(probe.mock.calls.map(([url]) => url)).toEqual([rejected]);
+    expect(usePlayList.getState().list[1]).toMatchObject({ audioUrl: healthy, audioUrlCandidates: [healthy] });
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(probe.mock.calls.map(([url]) => url)).toEqual([rejected, healthy]);
+    audio.onended?.(new Event("ended"));
+    expect(audio.src).toBe(healthy);
+    expect(getDashUrl).not.toHaveBeenCalled();
+  });
+
   it("Web 切歌时已拒绝的旧地址全部剔除，只重新取一次播放地址", async () => {
     const rejected = () =>
       new Response(null, { status: 422, headers: { [BILIBILI_MEDIA_SOURCE_REJECTED_HEADER]: "1" } });
