@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="445" viewBox="0 0 920 445" role="img" aria-labelledby="title desc">
+  <title id="title">本机歌曲怎样留在本机（2/2）</title>
+  <desc id="desc">说明播放器经站内地址读取选定歌曲，并展示陌生域名、旧地址和文件变化的处理。</desc>
+  <defs><marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0 L7 3.5 L0 7 Z" fill="#91adc1"/></marker></defs>
+  <g font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif">
+    <rect x="1" y="1" width="918" height="443" rx="14" fill="#fbfafb" stroke="#e2dcdf"/>
+    <text x="27" y="35" font-size="19" font-weight="700" fill="#282529">本机歌曲怎样留在本机（2/2）</text>
+    <text x="27" y="59" font-size="12.5" fill="#756f73">只提供选定的三首歌曲，播放器使用站内地址读取。</text>
+    <text x="27" y="89" font-size="14" font-weight="700" fill="#282529">播放经过哪些地方</text>
+    <rect x="25" y="104" width="274" height="76" rx="9" fill="#edf7f1" stroke="#7fad91"/>
+    <text x="39" y="128" font-size="12.5" font-weight="700" fill="#316247">用户点击播放</text>
+    <text x="39" y="151" font-size="11" fill="#316247">在沙箱中选择一首歌</text>
+    <rect x="323" y="104" width="274" height="76" rx="9" fill="#eef4f8" stroke="#91adc1"/>
+    <text x="337" y="128" font-size="12.5" font-weight="700" fill="#36566d">播放器取得站内地址</text>
+    <text x="337" y="151" font-size="11" fill="#36566d">页面不需要知道本机路径</text>
+    <rect x="621" y="104" width="274" height="76" rx="9" fill="#eef4f8" stroke="#91adc1"/>
+    <text x="635" y="128" font-size="12.5" font-weight="700" fill="#36566d">读取已选歌曲</text>
+    <text x="635" y="151" font-size="11" fill="#36566d">需要哪段就读取哪段</text>
+    <path d="M303 142 H317" fill="none" stroke="#91adc1" stroke-width="1.5" marker-end="url(#arrow)"/>
+    <path d="M601 142 H615" fill="none" stroke="#91adc1" stroke-width="1.5" marker-end="url(#arrow)"/>
+    <text x="27" y="215" font-size="14" font-weight="700" fill="#282529">为什么要限制读取</text>
+    <rect x="25" y="230" width="423" height="91" rx="9" fill="#fff8e8" stroke="#d9bd85"/>
+    <text x="39" y="254" font-size="12.5" font-weight="700" fill="#7a6234">为什么不直接暴露本机路径</text>
+    <text x="39" y="277" font-size="11" fill="#7a6234">路径包含本机信息，任意路径也会扩大读取范围。</text>
+    <text x="39" y="297" font-size="11" fill="#7a6234">沙箱只认事先选定的歌曲。</text>
+    <rect x="472" y="230" width="423" height="91" rx="9" fill="#fdeef0" stroke="#d99aa5"/>
+    <text x="486" y="254" font-size="12.5" font-weight="700" fill="#96434f">陌生域名和猜测地址</text>
+    <text x="486" y="277" font-size="11" fill="#96434f">这些请求会被拒绝；重启后旧读取凭据失效。</text>
+    <text x="486" y="297" font-size="11" fill="#96434f">继续播放时重新取得当前地址。</text>
+    <rect x="25" y="338" width="870" height="76" rx="9" fill="#f4f2f5" stroke="#c3bcc6"/>
+    <text x="39" y="362" font-size="12.5" font-weight="700" fill="#4a4450">文件变动与正常使用</text>
+    <text x="39" y="385" font-size="11" fill="#4a4450">文件缺失或被替换时停止读取，确认文件后重启沙箱。正常试听与拖动操作保持不变。</text>
+  </g>
+</svg>
