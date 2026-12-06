@@ -23,7 +23,11 @@ export const alignmentToLines = (lines: AlignedLyricLine[]): LyricLine[] =>
     time: Math.round(l.start * 1000),
     ...(l.end !== undefined ? { end: Math.round(l.end * 1000) } : {}),
     text: l.text,
-    words: l.words.map(w => ({ text: w.text, time: Math.round(w.start * 1000) })),
+    words: l.words.map(w => ({
+      text: w.text,
+      time: Math.round(w.start * 1000),
+      ...(w.continuesWord ? { continuesWord: true as const } : {}),
+    })),
   }));
 
 export const linesOfEntry = (entry?: MusicLyrics): LyricLine[] =>
@@ -64,7 +68,7 @@ export const isUserChosen = (entry: MusicLyrics | undefined) =>
 
 // 采用对齐结果：写进歌词缓存（Electron 的 electron-store / Web 的 IndexedDB 都走 platform.setStore）。
 // 第一次采用时把原来的歌词留进 preAlign，之后可以还原；连续采用不覆盖它，否则还原只能回到上一次对齐结果。
-// 偏移一并归零：手动调的偏移是在补原歌词的时间误差，对齐后的时间已经准了，留着反而错位；原值存进 preAlign，还原时带回来
+// 首次采用时偏移归零并随原歌词备份；同一份生效歌词更新音节时间时沿用用户调好的偏移。
 export async function adoptAlignment(
   key: string,
   alignment: LyricsAlignment,
@@ -74,12 +78,16 @@ export async function adoptAlignment(
   const lines = alignmentToLines(alignment.lines);
   const ownTranslation = alignmentTrack(alignment.lines, "translation");
   let tLines = ownTranslation;
+  let offset = 0;
   const next = await updateLyricsEntry(key, previous => {
     if (!canAdopt(previous)) return;
     const prev = previous ?? {};
+    const refreshing =
+      source === "approved" && prev.source === "approved" && prev.alignment?.lyricsHash === alignment.lyricsHash;
+    offset = refreshing && typeof prev.offset === "number" ? prev.offset : 0;
     const preAlign =
       prev.preAlign ??
-      (prev.lyrics || prev.tLyrics
+      (!refreshing && (prev.lyrics || prev.tLyrics)
         ? {
             lyrics: prev.lyrics,
             tLyrics: prev.tLyrics,
@@ -102,7 +110,7 @@ export async function adoptAlignment(
       autoVersion: undefined,
       alignment: { lyricsHash: alignment.lyricsHash, lines: alignment.lines },
       preAlign,
-      offset: 0,
+      offset,
       noAutoAlign: undefined,
     };
   });
@@ -111,6 +119,7 @@ export async function adoptAlignment(
     lines,
     tLines,
     rLines: alignmentTrack(alignment.lines, "romanization"),
+    offset,
     hasPreAlign: Boolean(next.preAlign),
     screenOrigin: next.screenOrigin,
   };

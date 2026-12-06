@@ -89,17 +89,19 @@ if LANG == 'en':
         fail('AUDIO_TOO_SHORT', '音频比歌词短，放不下这么多词')
     out, last = [], 0.0
     for li, text in enumerate(lines):
-        ts, sc = res[li]
+        ts, sc, tail = res[li]
         chars = al.lines[li][0]
         # 整行没有可发音的词（如纯数字）：沿用上一行的结束时间，和 MMS 路径对数字的处理一致
         out.append({'text': text, 'chars': chars, 't': ts or [last] * len(chars),
-                    'score': round(float(np.mean(sc)), 4) if sc else 0.0, 't0': ts[0] if ts else None})
+                    'score': round(float(np.mean(sc)), 4) if sc else 0.0, 't0': ts[0] if ts else None,
+                    **({'tail': tail} if tail is not None else {})})
         if out[-1]['t']: last = out[-1]['t'][-1]
     drop_bad_times(out)
     offset = 0.0
     if any(orig_t):
         offset = float(np.median([o['t0'] - t for o, t in zip(out, orig_t) if o['t0'] is not None]))
         repair_outliers(out, orig_t, al.has_tokens, al.align_line, singing.RES, al.n_frames, scan=True)
+    al.finish_tails(out)
     write_output(out, offset, round(singing.RES * 1000, 2))
     sys.exit(0)
 
@@ -224,7 +226,7 @@ if any(orig_t):
         def align_line(f0, f1, li):
             if f1 - f0 < 2 * len(line_tok[li]) + 2: raise ValueError('窗口太短')
             fr, sc = align(em[:, f0:f1], [li])[li]
-            return fill([None if f is None else round((f + f0) * spf, 3) for f in fr]), sc
+            return fill([None if f is None else round((f + f0) * spf, 3) for f in fr]), sc, None
         repair_outliers(out, orig_t, lambda i: bool(line_tok[i]), align_line, spf, em.shape[1])
 
 write_output(out, offset, round(spf * 1000, 2))

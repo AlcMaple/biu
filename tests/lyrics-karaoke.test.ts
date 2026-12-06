@@ -121,6 +121,34 @@ describe("timing for aligned lines", () => {
     const short = karaokeTiming({ ...line, end: 410 }, 1500);
     expect(wordProgress(short, 370)).toEqual([1, 1, 1, 0.75]);
   });
+
+  it("holds the second part of a sung compound until its acoustic onset", () => {
+    const timing = karaokeTiming(
+      {
+        time: 68_406,
+        end: 70_043,
+        text: "Fireflies",
+        words: [
+          { text: "Fire", time: 68_406 },
+          { text: "flies", time: 69_346, continuesWord: true },
+        ],
+      },
+      70_391,
+    );
+    expect(wordProgress(timing, 68_876)).toEqual([0.5, 0]);
+    expect(wordProgress(timing, 69_346)).toEqual([1, 0]);
+    expect(wordProgress(timing, 69_694)[1]).toBeCloseTo(0.5);
+    expect(wordProgress(timing, 70_043)).toEqual([1, 1]);
+  });
+
+  it("does not treat a legacy English compound with only a word onset as a short syllable", () => {
+    const timing = karaokeTiming(
+      { time: 68_371, text: "Fireflies", words: [{ text: "Fireflies", time: 68_371 }] },
+      70_322,
+    );
+    expect(wordProgress(timing, 68_611)[0]).toBeLessThan(0.2);
+    expect(wordProgress(timing, 70_322)).toEqual([1]);
+  });
 });
 
 it("uses platform word durations and leaves a pause before the next word", () => {

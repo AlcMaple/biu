@@ -17,6 +17,7 @@ PHONES = ['AA', 'AE', 'AH', 'AO', 'AW', 'AY', 'B', 'CH', 'D', 'DH', 'EH', 'ER', 
           'Z', 'ZH', ' ']
 P2I = {p: i for i, p in enumerate(PHONES)}
 SPACE, BLANK = P2I[' '], len(PHONES)
+VOWELS = {P2I[p] for p in ('AA', 'AE', 'AH', 'AO', 'AW', 'AY', 'EH', 'ER', 'EY', 'IH', 'IY', 'OW', 'OY', 'UH', 'UW')}
 CHECKPOINT = os.environ.get('BIU_SINGING_CHECKPOINT') or os.path.join(os.path.dirname(os.path.abspath(__file__)), 'models', 'checkpoint_MTL')
 
 
@@ -95,7 +96,10 @@ def emissions(vocals_path):
         mel = torchaudio.transforms.MelSpectrogram(sample_rate=SR, n_mels=128, n_fft=512)
     with torch.inference_mode():
         lp = torch.log_softmax(model(mel(w).unsqueeze(1)).sum(dim=3), dim=2)[0]
-    return lp[:int(w.shape[1] / SR // RES)]
+    hop = round(SR * RES)
+    frames = min(lp.shape[0], w.shape[1] // hop)
+    rms = w[0, :frames * hop].reshape(frames, hop).square().mean(dim=1).sqrt().numpy()
+    return lp[:frames], rms
 
 
 _g2p = None
@@ -112,13 +116,33 @@ def phones(word):
 PUNCT = re.compile(r'[\W_]', re.U)
 
 
+def compound_boundary(word, pronunciation):
+    if not word.isascii() or not word.isalpha():
+        return None
+
+    def pronunciations(part):
+        return [tuple(p.rstrip(string.digits) for p in ps) for ps in _g2p.cmu.get(part, ())
+                if any(p[-1].isdigit() for p in ps)]
+
+    # 切出来的两段必须都有元音，且词典读音拼起来和送去对齐的音素完全一致。
+    word = word.lower()
+    expected = tuple(pronunciation)
+    matches = set()
+    for i in range(2, len(word) - 1):
+        right = pronunciations(word[i:])
+        for left in pronunciations(word[:i]):
+            if expected[:len(left)] == left and expected[len(left):] in right:
+                matches.add((i, len(left)))
+    return next(iter(matches)) if len(matches) == 1 else None
+
+
 class Aligner:
     # 输出格式与 MMS 路径相同：每行 chars（去掉空格和标点的每个字）、t（每个字的时间）。
-    # 模型给的是词级时间，同一个词里的字共用词首时间；客户端本来就按词点亮拉丁字母
+    # 词首继续用于行定位和离群修复；词尾的结束和复合词分界另存，避免丢掉拖腔的音素时间。
     def __init__(self, vocals_path, texts):
-        self.lp = emissions(vocals_path)
+        self.lp, self.vocal_rms = emissions(vocals_path)
         self.n_frames = self.lp.shape[0]
-        self.lines, self.line_tok = [], []
+        self.lines, self.line_tok, self.tail_splits = [], [], []
         for text in texts:
             chars, wi_of, lt = [], [], []
             words, cur = [], ''
@@ -130,13 +154,19 @@ class Aligner:
                 elif cur:
                     words.append(cur); cur = ''
             if cur: words.append(cur)
+            split = None
             for wi, w in enumerate(words):
                 plain = unicodedata.normalize('NFKD', w.lower())
                 ps = phones(re.sub(r"[^a-z']", '', plain.replace('’', "'"))) if re.search('[a-z]', plain) else []
                 if ps:
                     if lt: lt.append((SPACE, None))
-                    lt += [(P2I[p], wi if k == 0 else None) for k, p in enumerate(ps)]
+                    lt += [(P2I[p], wi) for p in ps]
+                    if wi == len(words) - 1:
+                        boundary = compound_boundary(w, ps)
+                        if boundary is not None:
+                            split = (text.rfind(w) + boundary[0], boundary[1])
             self.lines.append((chars, wi_of)); self.line_tok.append(lt)
+            self.tail_splits.append(split)
 
     def has_tokens(self, li):
         return bool(self.line_tok[li])
@@ -158,18 +188,58 @@ class Aligner:
         if not tokens or f1 - f0 < 2 * len(tokens): raise ValueError('窗口放不下这些音素')
         al, sc = AF.forced_align(self.lp[None, f0:f1].contiguous(), torch.tensor([tokens], dtype=torch.int32), blank=BLANK)
         spans = AF.merge_tokens(al[0], sc[0].exp(), blank=BLANK)
-        got = {li: ({}, []) for li in which}
+        got = {li: ({}, [], []) for li in which}
+        last_words = {li: self.lines[li][1][-1] for li in which if self.lines[li][1]}
         for sp, ow in zip(spans, owner):
             if not ow: continue
-            ws, scs = got[ow[0]]
-            if ow[1] is not None: ws[ow[1]] = round((sp.start + f0) * RES, 3)
+            li, wi = ow
+            ws, scs, tail_spans = got[li]
+            if wi is not None:
+                ws.setdefault(wi, round((sp.start + f0) * RES, 3))
+                if wi == last_words.get(li): tail_spans.append(sp)
             scs.append(float(sp.score))
-        return {li: (self._times(li, ws), scs) for li, (ws, scs) in got.items()}
+        return {li: (self._times(li, ws), scs, self._tail(li, tail, f0)) for li, (ws, scs, tail) in got.items()}
+
+    def _tail(self, li, spans, f0):
+        if not spans:
+            return None
+        last = spans[-1]
+        tail = {'end': round((last.end + f0) * RES, 3)}
+        if last.token in VOWELS:
+            tail['vowel_start_frame'] = last.start + f0
+        split = self.tail_splits[li]
+        if split is not None:
+            index, phone = split
+            tail['split'] = {'index': index, 'start': round((spans[phone].start + f0) * RES, 3)}
+        return tail
+
+    def _vowel_end(self, start, end, limit):
+        if limit <= end:
+            return end
+        level = self.vocal_rms[start:min(end + 3, limit)].max()
+        if level == 0:
+            return end
+        # CTC 常只给元音一两个脉冲帧；分离人声仍有能量时继续填色，连续三帧落到起音峰值的四分之一才算收尾。
+        quiet = self.vocal_rms[end:limit] < level / 4
+        stops = np.flatnonzero(quiet[:-2] & quiet[1:-1] & quiet[2:])
+        return end + int(stops[0]) if len(stops) else limit
+
+    def finish_tails(self, lines):
+        next_onset = self.n_frames
+        for line in reversed(lines):
+            tail = line.get('tail')
+            if tail is not None:
+                vowel_start = tail.pop('vowel_start_frame', None)
+                if vowel_start is not None:
+                    end = self._vowel_end(vowel_start, round(tail['end'] / RES), next_onset)
+                    tail['end'] = round(end * RES, 3)
+            if line['t0'] is not None:
+                next_onset = round(line['t'][0] / RES)
 
     def align_all(self):
         return self._run(0, self.n_frames, range(len(self.lines)))
 
     def align_line(self, f0, f1, li):
-        ts, scs = self._run(f0, f1, [li])[li]
+        ts, scs, tail = self._run(f0, f1, [li])[li]
         if not ts: raise ValueError('这一行没有可对齐的词')
-        return ts, scs
+        return ts, scs, tail

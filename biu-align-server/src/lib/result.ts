@@ -12,6 +12,7 @@ export interface WorkerLine {
   chars: string[];
   t: number[];
   score: number;
+  tail?: { end: number; split?: { index: number; start: number } };
   repaired?: boolean;
 }
 
@@ -26,11 +27,12 @@ export interface WorkerOutput {
   timesIgnored?: boolean;
 }
 
-// 客户端按 words 逐段点亮：每段是一个汉字或一个拉丁词，标点和空格并进前一段，拼起来就是原文
+// 逐段点亮时仍能拼回原文，词内分段也可以在客户端排成一个词。
 export interface AlignedLine {
   start: number;
+  end?: number;
   text: string;
-  words: { text: string; start: number }[];
+  words: { text: string; start: number; continuesWord?: true }[];
   score: number;
   repaired?: true;
   /** 同一句的译文 / 罗马音，不参与对齐 */
@@ -80,9 +82,17 @@ export function toWords(line: WorkerLine): AlignedLine["words"] {
       continue;
     }
     const t = line.t[k++] ?? line.t[line.t.length - 1] ?? 0;
-    // 拉丁字母只在词首开新段，否则 Hello 会变成 5 段
-    if (isLatin(c) && isLatin(prev) && words.length) words[words.length - 1].text += c;
-    else words.push({ text: c, start: t });
+    const previous = words.at(-1);
+    if (isLatin(c) && isLatin(prev) && previous) {
+      const tail = line.tail;
+      if (tail?.split?.index === i && tail.split.start > previous.start && tail.split.start < tail.end) {
+        words.push({ text: c, start: tail.split.start, continuesWord: true });
+      } else {
+        previous.text += c;
+      }
+    } else {
+      words.push({ text: c, start: t });
+    }
     prev = c;
   }
   return words;
@@ -143,10 +153,13 @@ export function buildAlignment(
     const lead = Math.max(0, Math.min(TAG_LEAD_SEC, first - prevLast));
     const tagChars = tag ? [...tag] : [];
     const tagWords = tagChars.map((c, k) => ({ text: c, start: round3(first - lead + (lead * k) / tagChars.length) }));
-    prevLast = l.t[l.t.length - 1];
+    const last = l.t[l.t.length - 1];
+    const end = l.tail && l.tail.end > last ? l.tail.end : undefined;
+    prevLast = end ?? last;
     return [
       {
         start: tagWords[0]?.start ?? first,
+        ...(end !== undefined ? { end } : {}),
         text: tag ? tag + l.text : l.text,
         words: [...tagWords, ...toWords(l)],
         score: l.score,

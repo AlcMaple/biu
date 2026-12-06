@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:lang="zh-CN" width="920" height="457" viewBox="0 0 920 457" role="img" aria-labelledby="title desc">
+  <title id="title">英文长尾音跟着唱腔点亮（1/2）</title>
+  <desc id="desc">同一条音频复播时，修复前 Fireflies 在 1:08.62 已全部点亮。重对齐之后，flies 在 1:09.37 首亮，1:10.05 亮满。</desc>
+  <style>
+    text { font-family: -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif; }
+    .title { font-size: 19px; font-weight: 700; fill: #282529; }
+    .sub { font-size: 12.5px; fill: #756f73; }
+    .section { font-size: 14px; font-weight: 700; fill: #282529; }
+    .label { font-size: 12.5px; font-weight: 700; }
+    .body { font-size: 11px; }
+    .muted { fill: #756f73; }
+    .sample { font-size: 18px; font-weight: 700; }
+  </style>
+  <rect x="1" y="1" width="918" height="455" rx="14" fill="#fbfafb" stroke="#e2dcdf"/>
+  <text x="24" y="36" class="title" text-anchor="start">英文长尾音跟着唱腔点亮（1/2）</text>
+  <text x="24" y="59" class="sub" text-anchor="start">《Take Me Hand》的 Fireflies 连续排成一个词，唱到 flies 时，后半段才亮起。</text>
+  <line x1="24" y1="77" x2="896" y2="77" stroke="#e2dcdf" stroke-width="1" stroke-linecap="round"/>
+  <text x="24" y="102" class="section" text-anchor="start">同一段音频里的歌词画面</text>
+  <text x="892" y="102" class="body muted" text-anchor="end">约 1:09.34 的复播帧重绘</text>
+  <g data-fit="24 114 428 83">
+  <rect x="24" y="114" width="428" height="83" rx="10" fill="#fdeef0" stroke="#d99aa5"/>
+  <text x="38" y="138" class="label" text-anchor="start" fill="#96434f">修复前 · Fireflies 已经整词亮满</text>
+  <rect x="38" y="147" width="400" height="36" rx="6" fill="#282529"/>
+  <text x="52" y="171" class="sample" text-anchor="start" fill="#a3e635">Fireflies</text>
+  </g>
+  <g data-fit="468 114 428 83">
+  <rect x="468" y="114" width="428" height="83" rx="10" fill="#edf7f1" stroke="#7fad91"/>
+  <text x="482" y="138" class="label" text-anchor="start" fill="#316247">修复后 · Fire 随拖音渐亮，flies 等到开唱</text>
+  <rect x="482" y="147" width="400" height="36" rx="6" fill="#282529"/>
+  <text x="496" y="171" class="sample" text-anchor="start" fill="#eeedef">Fireflies</text>
+  <defs><clipPath id="sample-fire-fill" clipPathUnits="objectBoundingBox"><rect x="0" y="0" width="0.9868" height="1"/></clipPath></defs>
+  <text x="496" y="171" class="sample" text-anchor="start" fill="#a3e635" clip-path="url(#sample-fire-fill)" aria-hidden="true">Fire</text>
+  </g>
+  <text x="24" y="224" class="section" text-anchor="start">画面和唱腔对在同一条时间轴上</text>
+  <g data-fit="24 241 872 171">
+  <rect x="24" y="241" width="872" height="171" rx="10" fill="#fff" stroke="#e2dcdf"/>
+  <line x1="295.4" y1="259" x2="295.4" y2="372" stroke="#e4dde0" stroke-width="1" stroke-linecap="round" stroke-dasharray="2 5"/>
+  <line x1="581.2" y1="259" x2="581.2" y2="372" stroke="#e4dde0" stroke-width="1" stroke-linecap="round" stroke-dasharray="2 5"/>
+  <line x1="843.1" y1="259" x2="843.1" y2="372" stroke="#e4dde0" stroke-width="1" stroke-linecap="round" stroke-dasharray="2 5"/>
+  <line x1="190" y1="276" x2="862" y2="276" stroke="#e6dedf" stroke-width="5" stroke-linecap="round"/>
+  <line x1="190" y1="325" x2="862" y2="325" stroke="#e6dedf" stroke-width="5" stroke-linecap="round"/>
+  <line x1="190" y1="372" x2="862" y2="372" stroke="#e6dedf" stroke-width="5" stroke-linecap="round"/>
+  <text x="42" y="281" class="label" text-anchor="start" fill="#96434f">修复前的画面</text>
+  <text x="42" y="300" class="body" text-anchor="start" fill="#96434f">按短尾音估算整词</text>
+  <line x1="201.8" y1="276" x2="295.4" y2="276" stroke="#d99aa5" stroke-width="6" stroke-linecap="round"/>
+  <circle cx="201.8" cy="276" r="4" fill="#96434f"/>
+  <circle cx="295.4" cy="276" r="4" fill="#96434f"/>
+  <text x="295.4" y="265" class="body" text-anchor="middle" fill="#96434f">1:08.62 整词亮满</text>
+  <text x="42" y="330" class="label" text-anchor="start" fill="#316247">修复后的画面</text>
+  <line x1="224.3" y1="325" x2="575.3" y2="325" stroke="#7fad91" stroke-width="6" stroke-linecap="round"/>
+  <line x1="581.2" y1="325" x2="843.1" y2="325" stroke="#47835c" stroke-width="6" stroke-linecap="round"/>
+  <circle cx="224.3" cy="325" r="4" fill="#316247"/>
+  <circle cx="581.2" cy="325" r="4" fill="#316247"/>
+  <circle cx="843.1" cy="325" r="4" fill="#316247"/>
+  <text x="224.3" y="313" class="body" text-anchor="start" fill="#316247">1:08.44 Fire 首亮</text>
+  <text x="581.2" y="313" class="body" text-anchor="middle" fill="#316247">1:09.37 flies 首亮</text>
+  <text x="843.1" y="313" class="body" text-anchor="end" fill="#316247">1:10.05 整词亮满</text>
+  <text x="42" y="377" class="label" text-anchor="start" fill="#36566d">从录音对齐</text>
+  <line x1="211.5" y1="372" x2="572.5" y2="372" stroke="#91adc1" stroke-width="6" stroke-linecap="round"/>
+  <line x1="572.5" y1="372" x2="840.1" y2="372" stroke="#54768e" stroke-width="6" stroke-linecap="round"/>
+  <circle cx="211.5" cy="372" r="4" fill="#36566d"/>
+  <circle cx="572.5" cy="372" r="4" fill="#36566d"/>
+  <circle cx="840.1" cy="372" r="4" fill="#36566d"/>
+  <text x="211.5" y="394" class="body" text-anchor="start" fill="#36566d">Fire 起唱，接着拖音</text>
+  <text x="572.5" y="394" class="body" text-anchor="middle" fill="#36566d">录音里开始唱 flies</text>
+  <text x="840.1" y="394" class="body" text-anchor="end" fill="#36566d">词尾收声</text>
+  </g>
+  <text x="24" y="435" class="body muted" text-anchor="start">同一条 B 站音频在 Windows Electron 开发版复播。画面色条从首亮到亮满，对应首次达到 1% 和 100% 的帧。</text>
+</svg>

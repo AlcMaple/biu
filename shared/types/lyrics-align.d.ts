@@ -17,7 +17,7 @@ interface AlignedLyricLine {
   start: number;
   end?: number;
   text: string;
-  words: { text: string; start: number }[];
+  words: { text: string; start: number; continuesWord?: true }[];
   score: number;
   repaired?: true;
   /** 同一句的译文 / 罗马音，不参与对齐，显示在这一行下面 */

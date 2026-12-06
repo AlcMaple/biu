@@ -519,6 +519,64 @@ it("keeps manually adopted lyrics even when the server has a published version",
   expect(mocks.setStore).not.toHaveBeenCalled();
 });
 
+it("updates published word times with the same lyrics hash and keeps the user's offset", async () => {
+  const item = track();
+  const oldLine = { start: 68.371, text: "Fireflies", words: [{ text: "Fireflies", start: 68.371 }], score: 0.28 };
+  const updatedLine: AlignedLyricLine = {
+    ...oldLine,
+    start: 68.406,
+    end: 70.043,
+    words: [
+      { text: "Fire", start: 68.406 },
+      { text: "flies", start: 69.346, continuesWord: true },
+    ],
+  };
+  cache[cacheKey(item)] = {
+    lyrics: "[01:08.37]Fireflies",
+    source: "approved",
+    offset: 120,
+    alignment: { lyricsHash: "h", lines: [oldLine] },
+  };
+  mocks.getPublishedLyrics.mockResolvedValue({
+    alignment: { lyricsHash: "h", lines: [updatedLine] },
+    source: "approved",
+  } as never);
+
+  await act(async () => root.render(<LyricsBroadcaster />));
+  await select(item);
+
+  const updated = cache[cacheKey(item)];
+  expect(updated.alignment?.lines).toEqual([updatedLine]);
+  expect(updated.preAlign).toBeUndefined();
+  expect(updated.offset).toBe(120);
+  expect(useLyricsState.getState().offset).toBe(120);
+  expect(TestChannel.current.postMessage).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      lines: [
+        {
+          time: 68_406,
+          end: 70_043,
+          text: "Fireflies",
+          words: [
+            { text: "Fire", time: 68_406 },
+            { text: "flies", time: 69_346, continuesWord: true },
+          ],
+        },
+      ],
+    }),
+  );
+
+  mocks.getPublishedLyrics.mockResolvedValueOnce({ alignment: null, source: null });
+  await select(track());
+  mocks.getPublishedLyrics.mockResolvedValue({
+    alignment: { lyricsHash: "h", lines: [oldLine] },
+    source: "approved",
+  } as never);
+  await select(item);
+  expect(cache[cacheKey(item)].alignment?.lines).toEqual([updatedLine]);
+  expect(mocks.setStore).toHaveBeenCalledTimes(1);
+});
+
 it.each(["manual", "aligned", undefined] as const)(
   "preserves existing user-chosen lyrics (%s) on matcher upgrades",
   async source => {

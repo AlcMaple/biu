@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 
+import { isEqual } from "es-toolkit";
+
 import {
   adoptAlignment,
   alignmentTrack,
@@ -154,7 +156,13 @@ const LyricsBroadcaster = () => {
           // 管理员上次重跑、还没发布的结果：切歌回来接着试听，不用重新对齐
           void useLyricsAlignSession.getState().restoreDraft();
           if (published && !isUserChosen(entry)) {
-            if (entry?.source === "approved" && entry.alignment?.lyricsHash === published.lyricsHash) return;
+            // 歌词哈希相同也能补进测到的尾音。服务端只有起点时，继续使用这份已缓存的时间轴。
+            if (
+              entry?.source === "approved" &&
+              entry.alignment?.lyricsHash === published.lyricsHash &&
+              (!published.lines.some(line => line.end !== undefined) || isEqual(entry.alignment.lines, published.lines))
+            )
+              return;
             const result = await adoptAlignment(
               cacheKey,
               published,
@@ -164,7 +172,7 @@ const LyricsBroadcaster = () => {
             if (!result || stopped()) return;
             const { lines, tLines, rLines } = result;
             setLyrics(lines, tLines, rLines);
-            setOffset(0);
+            setOffset(result.offset);
             setScreenOrigin(result.screenOrigin ?? null);
             return;
           }

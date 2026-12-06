@@ -105,6 +105,38 @@ describe("looksMismatched", () => {
 });
 
 describe("buildAlignment", () => {
+  it("keeps the acoustic ending and the internal onset of an English compound", () => {
+    const result = buildAlignment(
+      { bvid: "BV1AAPSzuEoF", cid: "1", lyricsHash: "h" },
+      { bvid: "BV1AAPSzuEoF", cid: "1", title: "Take Me Hand", part: "", durationSec: 261 },
+      [{ t: 68.371, text: "Fireflies!" }],
+      {
+        lang: "en",
+        offset: 0,
+        frameMs: 34.83,
+        timelineMatch: 1,
+        lines: [
+          {
+            text: "Fireflies!",
+            chars: [..."Fireflies"],
+            t: Array.from({ length: 9 }, () => 68.406),
+            score: 0.2937,
+            tail: { end: 70.043, split: { index: 4, start: 69.346 } },
+          },
+        ],
+      },
+    );
+    expect(result.lines[0]).toMatchObject({
+      start: 68.406,
+      end: 70.043,
+      text: "Fireflies!",
+      words: [
+        { text: "Fire", start: 68.406 },
+        { text: "flies!", start: 69.346, continuesWord: true },
+      ],
+    });
+  });
+
   it("演唱者标记接回行首，在第一个字唱出前逐字点亮完，不越过上一行", () => {
     const page = { bvid: "BV1a68z6GELa", cid: "1", title: "素演", part: "", durationSec: 214, audio: [] } as never;
     const out = buildAlignment(
