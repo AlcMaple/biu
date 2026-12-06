@@ -436,7 +436,8 @@ const DesktopLyrics = () => {
           justify-content: center;
           align-items: center;
           text-align: center;
-          white-space: nowrap;
+          /* 词间空格可能处在逐字高亮词块的边缘，折叠后会把相邻单词连在一起。 */
+          white-space: pre;
         }
 
         .lyric-main {
