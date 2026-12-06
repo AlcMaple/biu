@@ -27,6 +27,8 @@ export interface DesktopLyricsMessage {
   // 发消息那一刻当前行已经唱了多久（含歌词偏移）；两条消息之间窗口按自己的时钟往后推
   lineElapsedMs?: number;
   isPlaying?: boolean;
+  clockRunning?: boolean;
+  instrumental?: boolean;
   cmd?: "prev" | "next" | "toggle";
 }
 
@@ -85,6 +87,7 @@ const RESIZE_DIRS: ResizeDir[] = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
 // 与主进程 desktopLyricsSetBounds 的下限一致
 const MIN_WIDTH = 300;
 const MIN_HEIGHT = 80;
+const INSTRUMENTAL_TEXT = "纯音乐，请欣赏";
 
 // 字号跟窗口高度走：拖大窗口就是放大歌词，每句始终按高亮时的字号排版。
 // 歌词不换行，所以每行再按自己的长度封顶，长句缩到刚好放进窗口宽度、短句照样放大；
@@ -148,6 +151,7 @@ const DesktopLyrics = () => {
   const [lines, setLines] = useState<LyricLine[]>([]);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [instrumental, setInstrumental] = useState(false);
   // 放 ref 不放 state：每条消息都会更新，进 state 会让整个窗口跟着重渲
   const clockRef = useRef({ elapsed: 0, at: 0, playing: false });
   const [isHovered, setIsHovered] = useState(false);
@@ -177,11 +181,12 @@ const DesktopLyrics = () => {
       }
       if (typeof data.activeIndex === "number") setActiveIndex(data.activeIndex);
       if (typeof data.isPlaying === "boolean") setIsPlaying(data.isPlaying);
+      if (typeof data.instrumental === "boolean") setInstrumental(data.instrumental);
       if (typeof data.lineElapsedMs === "number") {
         clockRef.current = {
           elapsed: data.lineElapsedMs,
           at: performance.now(),
-          playing: data.isPlaying ?? clockRef.current.playing,
+          playing: data.clockRunning ?? false,
         };
       }
     };
@@ -197,7 +202,7 @@ const DesktopLyrics = () => {
   }, []);
 
   const currentText = activeIndex >= 0 ? (lines[activeIndex]?.text ?? "") : "";
-  const hasLyrics = currentText.length > 0;
+  const hasLyrics = !instrumental && currentText.length > 0;
   const firstVisibleIndex = Math.max(0, activeIndex - 2);
 
   // ── Hover detection ───────────────────────────────────────────────────────
@@ -272,7 +277,7 @@ const DesktopLyrics = () => {
   const handleLock = useCallback(() => {
     // IMPORTANT: clear hover BEFORE setting locked — if reversed, the glass
     // background can get stuck because isLocked guard blocks the state clear.
-    // 锁定只控制鼠标穿透，与置顶状态无关 —— 桌面歌词始终置顶（主进程 keep-alive 维护）。
+    // 锁定只控制鼠标穿透，窗口置顶在创建时确定。
     setIsHovered(false);
     setIsLocked(true);
     setCursorInsideLocked(false);
@@ -536,7 +541,13 @@ const DesktopLyrics = () => {
           without affecting layout of surrounding elements.
         */}
         <div ref={viewportRef} className="pointer-events-none absolute inset-0 overflow-hidden">
-          {hasLyrics ? (
+          {instrumental ? (
+            <div className="lyric-item absolute inset-x-0 top-[55%] -translate-y-1/2">
+              <span className="lyric-main karaoke-fill" style={{ fontSize: fitFontSize(INSTRUMENTAL_TEXT) }}>
+                {INSTRUMENTAL_TEXT}
+              </span>
+            </div>
+          ) : hasLyrics ? (
             <motion.div id="biu-lyrics-list" className="absolute inset-x-0 top-0" style={{ y: listY }}>
               {lines.slice(firstVisibleIndex, activeIndex + 3).map((line, localIndex) => {
                 const i = firstVisibleIndex + localIndex;

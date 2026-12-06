@@ -48,6 +48,9 @@ interface PlayListState {
 }
 
 const usePlayListMock = vi.hoisted(() => ({ store: undefined as unknown as UseBoundStore<StoreApi<PlayListState>> }));
+const audioMock = vi.hoisted(() =>
+  Object.assign(new EventTarget(), { paused: true, seeking: false, ended: false, currentTime: 0, readyState: 0 }),
+);
 
 vi.mock("@/store/play-list", () => {
   usePlayListMock.store = create<PlayListState>()((_set, get) => ({
@@ -56,7 +59,7 @@ vi.mock("@/store/play-list", () => {
     isPlaying: true,
     getPlayItem: () => get().list.find(item => item.id === get().playId),
   }));
-  return { audio: { paused: true, seeking: false, currentTime: 0 }, usePlayList: usePlayListMock.store };
+  return { audio: audioMock, usePlayList: usePlayListMock.store };
 });
 vi.mock("@/platform", () => ({
   default: {
@@ -144,6 +147,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("BroadcastChannel", TestChannel);
+  Object.assign(audioMock, { paused: true, seeking: false, ended: false, currentTime: 0, readyState: 0 });
   usePlayListMock.store.setState({ playId: undefined, list: [], isPlaying: true });
   useLyricsState.getState().reset();
   cache = {};
@@ -200,6 +204,60 @@ it("matches and broadcasts lyrics with no lyrics panel mounted", async () => {
     expect.objectContaining({ type: "update", lines: useLyricsState.getState().lyrics, activeIndex: 0 }),
   );
   expect(cache[cacheKey(item)]).toMatchObject({ lyrics: hit.lyrics, source: "auto" });
+});
+
+it("preserves negative elapsed time at the first line throughout the intro", async () => {
+  audioMock.paused = false;
+  audioMock.readyState = HTMLMediaElement.HAVE_FUTURE_DATA;
+  audioMock.currentTime = 2;
+  await act(async () => root.render(<LyricsBroadcaster />));
+  await act(async () => {
+    useLyricsState.getState().setLyrics([{ time: 8000, text: "第一句歌词" }]);
+    useLyricsState.getState().setOffset(-500);
+  });
+  const { postMessage } = TestChannel.current;
+  expect(postMessage).toHaveBeenLastCalledWith(
+    expect.objectContaining({ activeIndex: 0, lineElapsedMs: -6500, clockRunning: true }),
+  );
+  audioMock.currentTime = 3;
+  TestChannel.current.request();
+  expect(postMessage).toHaveBeenLastCalledWith(expect.objectContaining({ lineElapsedMs: -5500, instrumental: false }));
+});
+
+it("updates the desktop clock immediately when audio waits or resumes", async () => {
+  audioMock.paused = false;
+  audioMock.readyState = HTMLMediaElement.HAVE_FUTURE_DATA;
+  audioMock.currentTime = 8.12;
+  await act(async () => root.render(<LyricsBroadcaster />));
+  await act(async () => useLyricsState.getState().setLyrics([{ time: 8000, text: "第一句歌词" }]));
+  const { postMessage } = TestChannel.current;
+  audioMock.readyState = HTMLMediaElement.HAVE_CURRENT_DATA;
+  audioMock.dispatchEvent(new Event("waiting"));
+  expect(postMessage).toHaveBeenLastCalledWith(
+    expect.objectContaining({ isPlaying: true, lineElapsedMs: expect.closeTo(120), clockRunning: false }),
+  );
+  audioMock.readyState = HTMLMediaElement.HAVE_FUTURE_DATA;
+  audioMock.dispatchEvent(new Event("playing"));
+  expect(postMessage).toHaveBeenLastCalledWith(expect.objectContaining({ clockRunning: true }));
+});
+
+it("broadcasts explicit and legacy instrumental notices without treating a mixed lyric as instrumental", async () => {
+  await act(async () => root.render(<LyricsBroadcaster />));
+  const { postMessage } = TestChannel.current;
+  await act(async () => useLyricsState.getState().setEmptySelection("instrumental"));
+  expect(postMessage).toHaveBeenLastCalledWith(expect.objectContaining({ lines: [], instrumental: true }));
+  await act(async () => {
+    useLyricsState.getState().setEmptySelection(null);
+    useLyricsState.getState().setLyrics([{ time: 0, text: "纯音乐，请欣赏" }]);
+  });
+  expect(postMessage).toHaveBeenLastCalledWith(expect.objectContaining({ instrumental: true }));
+  await act(async () =>
+    useLyricsState.getState().setLyrics([
+      { time: 0, text: "纯音乐，请欣赏" },
+      { time: 5000, text: "开始唱歌" },
+    ]),
+  );
+  expect(postMessage).toHaveBeenLastCalledWith(expect.objectContaining({ instrumental: false }));
 });
 
 const login = hit;

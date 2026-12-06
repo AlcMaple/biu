@@ -22,12 +22,18 @@ import platform, { log } from "@/platform";
 import { getPublishedLyrics, getRecognizedLyrics, putRecognizedLyrics } from "@/service/lyrics-align";
 import { alignInputOf, useLyricsAlignSession } from "@/store/lyrics-align-session";
 import { useDisplayedLyrics, useLyricsState } from "@/store/lyrics-state";
-import { usePlayList } from "@/store/play-list";
+import { audio, usePlayList } from "@/store/play-list";
 import { usePlayProgress } from "@/store/play-progress";
+import { classifyLyricText } from "@shared/instrumental-lyrics";
 import { StoreNameMap } from "@shared/store";
 
 // 桌面歌词窗在两条消息之间按自己的时钟外推；外推和实际进度差出这么多（拖动进度条、卡顿）就补发一条校准
 const RESYNC_DRIFT_MS = 300;
+
+const DESKTOP_CLOCK_EVENTS = ["playing", "waiting", "seeking", "seeked", "pause", "ended"] as const;
+
+const isDesktopClockRunning = (isPlaying: boolean) =>
+  isPlaying && !audio.paused && !audio.seeking && !audio.ended && audio.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA;
 
 const DEFAULT_OFFSET = 0;
 
@@ -83,6 +89,13 @@ const LyricsBroadcaster = () => {
   usePlayProgress(s => s.currentTime);
   // 试听中的对齐结果也推给桌面歌词，用户能在桌面歌词上一起看效果
   const { lyrics, offset } = useDisplayedLyrics();
+  const emptySelection = useLyricsState(s => s.emptySelection);
+  const instrumental = useMemo(
+    () =>
+      emptySelection === "instrumental" ||
+      classifyLyricText(lyrics.map(line => line.text).join("\n")) === "instrumental",
+    [emptySelection, lyrics],
+  );
 
   const bc = useMemo(() => new BroadcastChannel(DESKTOP_LYRICS_CHANNEL), []);
 
@@ -290,22 +303,39 @@ const LyricsBroadcaster = () => {
 
   const post = useCallback(() => {
     const line = lyrics[activeIndex];
-    const lineElapsedMs = line ? Math.max(0, readPlaybackMs() + offset - line.time) : 0;
-    lastSyncRef.current = { elapsed: lineElapsedMs, at: performance.now(), playing: isPlaying };
-    bc.postMessage({ type: "update", lines: lyrics, activeIndex, lineElapsedMs, isPlaying });
-  }, [bc, lyrics, activeIndex, offset, isPlaying]);
+    // 前奏期间当前行用于预览，保留负的行内时间才知道首字还要等多久。
+    const lineElapsedMs = line ? readPlaybackMs() + offset - line.time : 0;
+    const running = isDesktopClockRunning(isPlaying);
+    lastSyncRef.current = { elapsed: lineElapsedMs, at: performance.now(), playing: running };
+    bc.postMessage({
+      type: "update",
+      lines: lyrics,
+      activeIndex,
+      lineElapsedMs,
+      isPlaying,
+      clockRunning: running,
+      instrumental,
+    });
+  }, [bc, lyrics, activeIndex, offset, isPlaying, instrumental]);
 
   // 切行、播放 / 暂停、换歌词时推一次完整快照
   useEffect(post, [post]);
 
+  useEffect(() => {
+    for (const event of DESKTOP_CLOCK_EVENTS) audio.addEventListener(event, post);
+    return () => {
+      for (const event of DESKTOP_CLOCK_EVENTS) audio.removeEventListener(event, post);
+    };
+  }, [post]);
+
   // 每次进度更新（约 250 ms）核一次外推误差，只在跳过去的时候补发，平时不刷屏
   useEffect(() => {
     const line = lyrics[activeIndex];
-    if (!line) return;
+    if (!line || instrumental) return;
     const { elapsed, at, playing } = lastSyncRef.current;
     const expected = elapsed + (playing ? performance.now() - at : 0);
     const actual = readPlaybackMs() + offset - line.time;
-    if (Math.abs(expected - actual) > RESYNC_DRIFT_MS) post();
+    if (playing !== isDesktopClockRunning(isPlaying) || Math.abs(expected - actual) > RESYNC_DRIFT_MS) post();
   });
 
   // Handle messages from desktop lyrics window

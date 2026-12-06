@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:lang="zh-CN" width="1000" height="499" viewBox="0 0 1000 499" role="img" aria-labelledby="title desc">
+  <title id="title">桌面歌词何时亮起（1/2）</title>
+  <desc id="desc">前奏可以预览第一句，到了歌词时间才逐字填色。缓冲时停在原位。明确的纯音乐提示整行常亮。</desc>
+  <style>
+    text { font-family: -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif; }
+    .heading { font-size: 19px; font-weight: 700; fill: #282529; }
+    .sub { font-size: 12.5px; fill: #756f73; }
+    .section { font-size: 14px; font-weight: 700; fill: #282529; }
+    .label { font-size: 12.5px; font-weight: 700; }
+    .body { font-size: 11px; }
+    .neutral { fill: #4a4450; }
+    .blue { fill: #36566d; }
+    .green { fill: #316247; }
+    .yellow { fill: #7a6234; }
+    .sample { font-size: 16px; font-weight: 700; fill: #eeedef; }
+    .lit { fill: #a3e635; }
+  </style>
+  <rect x="1" y="1" width="998" height="497" rx="14" fill="#fbfafb" stroke="#e2dcdf"/>
+  <text x="24" y="36" class="heading">桌面歌词何时亮起（1/2）</text>
+  <text x="24" y="59" class="sub">第一句可以在前奏提前显示，到了歌词时间才逐字亮。遇到缓冲停在原位，纯音乐提示整行常亮。</text>
+  <path d="M24 77H976" stroke="#e2dcdf"/>
+
+  <text x="24" y="103" class="section">用户看到的歌词</text>
+  <g data-fit="24 116 300 82">
+    <rect x="24" y="116" width="300" height="82" rx="10" fill="#f4f2f5" stroke="#c3bcc6"/>
+    <text x="38" y="140" class="label neutral">前奏 · 预览首句</text>
+    <rect x="38" y="149" width="272" height="34" rx="6" fill="#282529"/>
+    <text x="52" y="172" class="sample">第一句</text>
+  </g>
+  <g data-fit="350 116 300 82">
+    <rect x="350" y="116" width="300" height="82" rx="10" fill="#edf7f1" stroke="#7fad91"/>
+    <text x="364" y="140" class="label green">开唱 · 按歌词时间往前亮</text>
+    <rect x="364" y="149" width="272" height="34" rx="6" fill="#282529"/>
+    <text x="378" y="172" class="sample"><tspan class="lit">第</tspan>一句</text>
+  </g>
+  <g data-fit="676 116 300 82">
+    <rect x="676" y="116" width="300" height="82" rx="10" fill="#fff8e8" stroke="#d9bd85"/>
+    <text x="690" y="140" class="label yellow">缓冲 · 高亮停在原位</text>
+    <rect x="690" y="149" width="272" height="34" rx="6" fill="#282529"/>
+    <text x="704" y="172" class="sample"><tspan class="lit">第</tspan>一句</text>
+  </g>
+  <path d="M330 157h14m-4-4 4 4-4 4M656 157h14m-4-4 4 4-4 4" fill="none" stroke="#8f8792" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <text x="24" y="225" class="section">Biu 怎样让高亮跟上音频</text>
+  <g data-fit="24 238 300 94">
+    <rect x="24" y="238" width="300" height="94" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+    <text x="38" y="262" class="label blue">保留离开唱还有多久</text>
+    <text x="38" y="283" class="body blue">旧版把前奏进度截到起点。</text>
+    <text x="38" y="303" class="body blue">首字先往前亮，又被同步拉回起点。</text>
+  </g>
+  <g data-fit="350 238 300 94">
+    <rect x="350" y="238" width="300" height="94" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+    <text x="364" y="262" class="label blue">到了词句时间才开始填色</text>
+    <text x="364" y="283" class="body blue">歌词窗跟随主播放器的音频进度。</text>
+    <text x="364" y="303" class="body blue">前奏预览仍能显示第一句。</text>
+  </g>
+  <g data-fit="676 238 300 94">
+    <rect x="676" y="238" width="300" height="94" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+    <text x="690" y="262" class="label blue">音频停住，歌词进度也停住</text>
+    <text x="690" y="283" class="body blue">缓冲或暂停时保留当前填色。</text>
+    <text x="690" y="303" class="body blue">音频继续后，高亮从对应位置往前。</text>
+  </g>
+  <path d="M330 285h14m-4-4 4 4-4 4M656 285h14m-4-4 4 4-4 4" fill="none" stroke="#8f8792" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <g data-fit="24 353 952 87">
+    <rect x="24" y="353" width="952" height="87" rx="10" fill="#edf7f1" stroke="#7fad91"/>
+    <text x="38" y="380" class="label green">纯音乐 · 固定显示整行高亮</text>
+    <text x="38" y="403" class="body green">歌词源明确标记纯音乐，或整份歌词只有纯音乐提示时，显示右侧文案。</text>
+    <rect x="676" y="373" width="286" height="43" rx="6" fill="#282529"/>
+    <text x="690" y="400" class="sample lit">纯音乐，请欣赏</text>
+  </g>
+  <text x="24" y="470" class="sub">Windows 开发版受控验证了前奏、缓冲和纯音乐三种状态。</text>
+</svg>
