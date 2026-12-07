@@ -146,6 +146,12 @@ describe("沙箱启动参数", () => {
       dataRoot: resolve("/fixture/repo", "my fixture data"),
     });
   });
+  it("本机歌曲清单使用独立路径，不允许与 reset 同用", () => {
+    expect(parse(["--music-manifest", "private songs.json"])).toMatchObject({
+      musicManifest: resolve("/fixture/repo", "private songs.json"),
+    });
+    expect(() => parse(["--reset", "--music-manifest", "private songs.json"])).toThrow();
+  });
   it.each(["0", "65536", "-1", "47001x", "1.5"])("拒绝不完整整数端口%s", value => {
     expect(() => parse(["--port", value])).toThrow();
   });
