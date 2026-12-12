@@ -17,7 +17,16 @@
   └─ production.env：真实主机别名、路径、服务标签、域名等
 ```
 
+### 先确认这台开发机实际使用的连接入口
+
+1. 先查本地被 Git 忽略的 `ops/private/Biu Web 生产部署与维护指南.md` 和 `ops/private/deploy-web.sh`（只读核对，不运行发布脚本）。普通仓库搜索可能跳过它们。若维护了同步副本，对照 `vibecoding/docs/Biu Web 生产部署与维护指南/` 下的「01-SSH连接与排障」「07-本项目落地值-BiuWeb」。
+2. Web BFF 在 Mac mini，云主机是另一个入口。私有指南可能指定通过 Tailscale 地址直连，既不依赖 SSH 别名，也不要求默认 env 已填全。默认 env 缺字段不等于主机不可达；不同来源冲突时先核对当前落地值，不猜地址，不关闭主机密钥校验。
+3. 按私有指南执行对应主机的只读 SSH 自检。使用变量前在同一个 shell 中检查非空，例如 `: "${BIU_WEB_SSH_ALIAS:?请先核对私有指南中的 Web 目标}"`。仅查 BFF 日志不需要连接云主机。不要把真实值抄回公开文档。
+4. 在 Mac mini 上用 `plutil -extract StandardErrorPath raw "$BIU_WEB_AGENT_FILE"` 定位当前版本的错误日志，查 `[web-media] blocked CDN redirect` 及后续字段。切换版本后要找事故时的 release；旧日志若缺时间戳，只能统计该版本的拒绝原因，不能按条目推断具体曲目。不要输出签名 URL、Cookie 或媒体令牌。
+
 没有私有配置或对应服务器访问权时，AI/开发者应当**停止**，而不是猜 IP、用户、路径或密钥。
+
+### 使用环境变量脚本时
 
 本项目在受控 macOS 终端的默认配置文件约定为 `~/.config/biu/production.env`。它位于仓库之外，权限必须为 `600`；如果换了机器或用户目录，应重新创建同等字段的私有文件，再通过 `BIU_OPS_CONFIG` 指向它。这个文件是部署服务器时使用的运维参数，不是前端或 Web 功能配置。
 
