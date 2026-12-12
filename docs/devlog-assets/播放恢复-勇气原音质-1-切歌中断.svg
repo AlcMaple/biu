@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="850" height="432" viewBox="0 0 850 432" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif">
+<rect x="1" y="1" width="848" height="430" rx="14" fill="#fbfafb" stroke="#e2dcdf"/>
+<text x="24" y="33" font-size="19" font-weight="700" fill="#282529">《勇气》为什么停在 0 秒？（1/2）</text>
+<text x="24" y="56" font-size="12.5" font-weight="400" fill="#756f73">播放器拿到了 233 kbps 音轨的地址，但代理拦下了后续跳转，第一段音频没有送到浏览器。</text>
+<text x="24" y="89" font-size="14" font-weight="700" fill="#282529">切歌时，听众看到了什么？</text>
+<rect x="24" y="103" width="246" height="78" rx="10" fill="#f4f2f5" stroke="#c3bcc6"/>
+<text x="38" y="125" font-size="12.5" font-weight="700" fill="#4a4450">上一首接近尾声</text>
+<text x="38" y="143" font-size="11" font-weight="400" fill="#4a4450">听众仍在听上一首歌。</text>
+<text x="38" y="161" font-size="11" font-weight="400" fill="#4a4450">播放列表中，下一首是《勇气》。</text>
+<rect x="302" y="103" width="246" height="78" rx="10" fill="#f4f2f5" stroke="#c3bcc6"/>
+<text x="316" y="125" font-size="12.5" font-weight="700" fill="#4a4450">切到《勇气》</text>
+<text x="316" y="143" font-size="11" font-weight="400" fill="#4a4450">曲名已切换，音乐却没有响起。</text>
+<text x="316" y="161" font-size="11" font-weight="400" fill="#4a4450">进度停在 0 秒。</text>
+<path d="M277 141h17m-5 -5l5 5 -5 5" stroke="#756f73" stroke-width="1.5" fill="none"/>
+<rect x="580" y="103" width="246" height="78" rx="10" fill="#fdeef0" stroke="#d99aa5"/>
+<text x="594" y="125" font-size="12.5" font-weight="700" fill="#96434f">出现中断提示</text>
+<text x="594" y="143" font-size="11" font-weight="400" fill="#96434f">「播放中断，点击播放从断点继续」</text>
+<text x="594" y="161" font-size="11" font-weight="400" fill="#96434f">此时还没有可播放的缓冲。</text>
+<path d="M555 141h17m-5 -5l5 5 -5 5" stroke="#756f73" stroke-width="1.5" fill="none"/>
+<text x="24" y="213" font-size="14" font-weight="700" fill="#282529">同一时间，播放器在做什么？</text>
+<rect x="24" y="227" width="246" height="78" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+<text x="38" y="249" font-size="12.5" font-weight="700" fill="#36566d">取地址成功 · 200</text>
+<text x="38" y="267" font-size="11" font-weight="400" fill="#36566d">B 站返回了音轨地址。</text>
+<text x="38" y="285" font-size="11" font-weight="400" fill="#36566d">这一步拿到的是地址，不是音频。</text>
+<rect x="302" y="227" width="246" height="78" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+<text x="316" y="249" font-size="12.5" font-weight="700" fill="#36566d">请求音频 · 302</text>
+<text x="316" y="267" font-size="11" font-weight="400" fill="#36566d">原服务器要求换一个节点取文件。</text>
+<text x="316" y="285" font-size="11" font-weight="400" fill="#36566d">音轨没变，接收请求的主机变了。</text>
+<path d="M277 265h17m-5 -5l5 5 -5 5" stroke="#756f73" stroke-width="1.5" fill="none"/>
+<rect x="580" y="227" width="246" height="78" rx="10" fill="#fdeef0" stroke="#d99aa5"/>
+<text x="594" y="249" font-size="12.5" font-weight="700" fill="#96434f">旧代理拒绝跳转 · 422</text>
+<text x="594" y="267" font-size="11" font-weight="400" fill="#96434f">目标主机不在原有许可范围内。</text>
+<text x="594" y="285" font-size="11" font-weight="400" fill="#96434f">错误由本站返回，并非音频损坏。</text>
+<path d="M555 265h17m-5 -5l5 5 -5 5" stroke="#756f73" stroke-width="1.5" fill="none"/>
+<rect x="24" y="327" width="802" height="78" rx="10" fill="#fff8e8" stroke="#d9bd85"/>
+<text x="38" y="349" font-size="12.5" font-weight="700" fill="#7a6234">为什么同一首歌有时又能播？</text>
+<text x="38" y="367" font-size="11" font-weight="400" fill="#7a6234">实测同一档 233 kbps 音轨，有的线路直接返回音频，有的要求跳转。旧代理只会在遇到未获准的跳转时拦截。</text>
+<text x="38" y="385" font-size="11" font-weight="400" fill="#7a6234">事故记录确认了线路被拒；上面的跳转过程来自后来在生产服务器上的复现，旧日志无法锁定当晚的具体节点。</text>
+</svg>

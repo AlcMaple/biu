@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="850" height="432" viewBox="0 0 850 432" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif">
+<rect x="1" y="1" width="848" height="430" rx="14" fill="#fbfafb" stroke="#e2dcdf"/>
+<text x="24" y="33" font-size="19" font-weight="700" fill="#282529">换节点，不换音质（2/2）</text>
+<text x="24" y="56" font-size="12.5" font-weight="400" fill="#756f73">修复只让已核对的线路取回同一份音频。不会把 233 kbps 换成较低码率，也不会放行整个域名。</text>
+<text x="24" y="89" font-size="14" font-weight="700" fill="#282529">遇到跳转时，怎样确认还是原文件？</text>
+<rect x="24" y="103" width="246" height="78" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+<text x="38" y="125" font-size="12.5" font-weight="700" fill="#36566d">先核对起点和终点</text>
+<text x="38" y="143" font-size="11" font-weight="400" fill="#36566d">只接受已登记的一对来源和目标。</text>
+<text x="38" y="161" font-size="11" font-weight="400" fill="#36566d">仅限原始媒体地址的首次跳转。</text>
+<rect x="302" y="103" width="246" height="78" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+<text x="316" y="125" font-size="12.5" font-weight="700" fill="#36566d">再核对文件</text>
+<text x="316" y="143" font-size="11" font-weight="400" fill="#36566d">使用 HTTPS，路径和查询参数不变。</text>
+<text x="316" y="161" font-size="11" font-weight="400" fill="#36566d">只接受指定目录下的音视频分段。</text>
+<path d="M277 141h17m-5 -5l5 5 -5 5" stroke="#756f73" stroke-width="1.5" fill="none"/>
+<rect x="580" y="103" width="246" height="78" rx="10" fill="#edf7f1" stroke="#7fad91"/>
+<text x="594" y="125" font-size="12.5" font-weight="700" fill="#316247">继续读取原音轨</text>
+<text x="594" y="143" font-size="11" font-weight="400" fill="#316247">浏览器按原来的位置请求音频。</text>
+<text x="594" y="161" font-size="11" font-weight="400" fill="#316247">代理传回所需片段，保留原码率。</text>
+<path d="M555 141h17m-5 -5l5 5 -5 5" stroke="#756f73" stroke-width="1.5" fill="none"/>
+<text x="24" y="213" font-size="14" font-weight="700" fill="#282529">为什么不把整个域名都放行？</text>
+<rect x="24" y="227" width="246" height="78" rx="10" fill="#fdeef0" stroke="#d99aa5"/>
+<text x="38" y="249" font-size="12.5" font-weight="700" fill="#96434f">目标不匹配 → 拒绝</text>
+<text x="38" y="267" font-size="11" font-weight="400" fill="#96434f">相同域名后缀不代表同一台主机。</text>
+<text x="38" y="285" font-size="11" font-weight="400" fill="#96434f">未登记的组合仍会被拦截。</text>
+<rect x="302" y="227" width="246" height="78" rx="10" fill="#fdeef0" stroke="#d99aa5"/>
+<text x="316" y="249" font-size="12.5" font-weight="700" fill="#96434f">文件被替换 → 拒绝</text>
+<text x="316" y="267" font-size="11" font-weight="400" fill="#96434f">即使主机正确，换成另一份文件</text>
+<text x="316" y="285" font-size="11" font-weight="400" fill="#96434f">或改动签名参数也会被拒绝。</text>
+<rect x="580" y="227" width="246" height="78" rx="10" fill="#fdeef0" stroke="#d99aa5"/>
+<text x="594" y="249" font-size="12.5" font-weight="700" fill="#96434f">目标再次跳转 → 拒绝</text>
+<text x="594" y="267" font-size="11" font-weight="400" fill="#96434f">获准的节点只能交付这个文件。</text>
+<text x="594" y="285" font-size="11" font-weight="400" fill="#96434f">它不能再把请求转交给其他主机。</text>
+<rect x="24" y="327" width="802" height="78" rx="10" fill="#edf7f1" stroke="#7fad91"/>
+<text x="38" y="349" font-size="12.5" font-weight="700" fill="#316247">实测与验收范围</text>
+<text x="38" y="367" font-size="11" font-weight="400" fill="#316247">生产网络：从跳转目标取回 256 KiB，解码出 3 秒原音质音频。本地代理回归：同一请求从 422 变为 206。</text>
+<text x="38" y="385" font-size="11" font-weight="400" fill="#316247">普通直连线路仍按原流程播放。热更新后服务健康检查通过；整首连播和手机实听尚未确认。</text>
+</svg>

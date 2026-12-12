@@ -32,6 +32,29 @@ const MAX_MEDIA_REDIRECTS = 3;
 // 3 Mbps 部署机的约 40%；单条流再快也只是让浏览器多囤缓冲，换来的是接口被挤超时
 const DEFAULT_MAX_MEDIA_RATE_BYTES = 160 * 1024;
 
+// 生产 UPOS 的 302 只换主机。边缘节点不可直接签发 token，也不能作为下一次跳转的起点。
+const dashEdges = new Map([
+  ["upos-sz-mirrorhw.bilivideo.com", "zz12.yirujs.com"],
+  ["upos-sz-mirrorhwo1.bilivideo.com", "zz13.yirujs.com"],
+  ["upos-sz-estghw.bilivideo.com", "zz10.yirujs.com"],
+]);
+
+export function isPairedDashRedirect(source: URL, target: URL) {
+  return (
+    isAllowedBilibiliMediaUrl(source) &&
+    source.pathname.startsWith("/upgcxcode/") &&
+    source.pathname.endsWith(".m4s") &&
+    target.protocol === "https:" &&
+    !target.username &&
+    !target.password &&
+    !target.port &&
+    !target.hash &&
+    dashEdges.get(source.hostname) === target.hostname &&
+    target.pathname === source.pathname &&
+    target.search === source.search
+  );
+}
+
 function sendRejectedSource(response: ServerResponse) {
   response.setHeader(BILIBILI_MEDIA_SOURCE_REJECTED_HEADER, "1");
   sendProxyJson(response, 422, { code: -422, message: "Media source redirect rejected" });
@@ -146,7 +169,9 @@ export function createBilibiliMediaProxyHandler(options: BilibiliMediaProxyHandl
       };
       await requestAndRelayStream(input, response, {
         redirectsLeft: MAX_MEDIA_REDIRECTS,
-        validateRedirect: isAllowedBilibiliMediaUrl,
+        validateRedirect: (target, source) =>
+          isAllowedBilibiliMediaUrl(source) &&
+          (isAllowedBilibiliMediaUrl(target) || (source === record.target && isPairedDashRedirect(source, target))),
       });
     } catch (error) {
       if (controller.signal.aborted || response.writableEnded) return true;
@@ -158,6 +183,7 @@ export function createBilibiliMediaProxyHandler(options: BilibiliMediaProxyHandl
         // 原生媒体失败后会再读一次状态，复用拦截结果以免为同一个 token 再请求上游。
         if (token && mediaSessionId) options.mediaTokens.rejectRedirect(token, mediaSessionId, authSessionId);
         logger.warn("[web-media] blocked CDN redirect", {
+          timestamp: new Date().toISOString(),
           reason: error.reason,
           sourceHost: error.sourceHost,
           destination: error.destination,

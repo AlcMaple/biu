@@ -268,7 +268,7 @@ export function requestAndRelayStream(
   downstream: ServerResponse,
   options: {
     redirectsLeft?: number;
-    validateRedirect?: (target: URL) => boolean;
+    validateRedirect?: (target: URL, source: URL) => boolean;
   } = {},
 ): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -288,7 +288,7 @@ export function requestAndRelayStream(
           } catch {
             throw new RejectedMediaRedirect("invalid-location", input.target.hostname);
           }
-          if (!options.validateRedirect(redirected)) {
+          if (!options.validateRedirect(redirected, input.target)) {
             throw new RejectedMediaRedirect("destination", input.target.hostname, {
               host: redirected.hostname.slice(0, 253),
               protocol: redirected.protocol.slice(0, 16),

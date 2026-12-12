@@ -13,6 +13,7 @@ import {
   BILIBILI_UPSTREAMS,
 } from "@shared/bilibili-web-proxy";
 
+import { isPairedDashRedirect } from "../web-server/media-proxy";
 import { createBilibiliProxyHandler } from "../web-server/proxy";
 
 interface RecordedRequest {
@@ -24,6 +25,9 @@ interface RecordedRequest {
 const FILE_BYTES = Buffer.from("0123456789");
 const RANGE_TARGET = "https://upos-sz-mirror08h.bilivideo.com/upgcxcode/range.m4s";
 const REGIONAL_TARGET = "https://cn-gdjm-cm-01-01.bilivideo.com/upgcxcode/range.m4s";
+const DASH_PATH = "/upgcxcode/10/46/1596394610/1596394610-1-30280.m4s?sign=test";
+const DASH_SOURCE = "https://upos-sz-mirrorhw.bilivideo.com";
+const DASH_EDGE = "https://zz12.yirujs.com";
 const REDIRECT_TARGET = "https://upos-sz-mirror08h.bilivideo.com/upgcxcode/redirect.m4s";
 const ALLOWED_REDIRECT_TARGET = "https://upos-sz-mirror08h.bilivideo.com/upgcxcode/allowed-redirect.m4s";
 const UPSTREAM_ERROR_TARGET = "https://upos-sz-mirror08h.bilivideo.com/upgcxcode/upstream-error.m4s";
@@ -69,6 +73,8 @@ describe("Web Bilibili BFF integration", () => {
 
       if (url.pathname === "/x/player/playurl") {
         const cases = new Map([
+          ["dash-chain", DASH_SOURCE + DASH_PATH + "&chain=1"],
+          ["dash-edge", DASH_SOURCE + DASH_PATH],
           ["redirect", REDIRECT_TARGET],
           ["allowed-redirect", ALLOWED_REDIRECT_TARGET],
           ["slow", SLOW_TARGET],
@@ -104,6 +110,18 @@ describe("Web Bilibili BFF integration", () => {
             ? '{"code":0,"data":{"is_valid":1,"grisk_id":"bad;token"}}'
             : '{"code":0,"data":{"is_valid":1,"grisk_id":"gaia-token-safe"}}',
         );
+        return;
+      }
+
+      if (url.pathname + url.search === DASH_PATH + "&chain=1") {
+        response.writeHead(302, { Location: DASH_EDGE + DASH_PATH + "&chain=1" });
+        response.end();
+        return;
+      }
+
+      if (url.pathname + url.search === DASH_PATH) {
+        response.writeHead(302, { Location: DASH_EDGE + DASH_PATH });
+        response.end();
         return;
       }
 
@@ -169,6 +187,11 @@ describe("Web Bilibili BFF integration", () => {
         mappedTargets.push({ kind, target: target.toString() });
         const mapped = new URL(mockOrigin);
         mapped.pathname = target.pathname;
+        if (target.origin === DASH_EDGE) {
+          mapped.pathname = target.searchParams.has("chain")
+            ? "/upgcxcode/allowed-redirect.m4s"
+            : "/upgcxcode/range.m4s";
+        }
         mapped.search = target.search;
         return mapped;
       },
@@ -421,6 +444,55 @@ describe("Web Bilibili BFF integration", () => {
     const response = await fetch(`${proxyOrigin}${stream.backupUrl[0]}`, { headers: { Cookie: mediaCookie } });
     expect(response.status).toBe(503);
     expect(response.headers.has(BILIBILI_MEDIA_SOURCE_REJECTED_HEADER)).toBe(false);
+  });
+
+  it("only accepts the exact UPOS pair and unchanged DASH file", () => {
+    const source = new URL(DASH_SOURCE + DASH_PATH);
+    for (const [from, to] of [
+      ["mirrorhw", "zz12"],
+      ["mirrorhwo1", "zz13"],
+      ["estghw", "zz10"],
+    ] as const) {
+      const initial = new URL(DASH_SOURCE.replace("mirrorhw", from) + DASH_PATH);
+      const edge = new URL(DASH_EDGE.replace("zz12", to) + DASH_PATH);
+      expect(isPairedDashRedirect(initial, edge)).toBe(true);
+      expect(isPairedDashRedirect(edge, initial)).toBe(false);
+    }
+    for (const url of [
+      "https://zz13.yirujs.com" + DASH_PATH,
+      "https://zz12.yirujs.com.example.org" + DASH_PATH,
+      "http://zz12.yirujs.com" + DASH_PATH,
+      "https://user@zz12.yirujs.com" + DASH_PATH,
+      DASH_EDGE + ":8443" + DASH_PATH,
+      DASH_EDGE + DASH_PATH.replace("30280", "30232"),
+      DASH_EDGE + DASH_PATH + "&extra=1",
+    ]) {
+      expect(isPairedDashRedirect(source, new URL(url))).toBe(false);
+    }
+  });
+
+  it("stops at the paired edge even if it redirects back to an allowed host", async () => {
+    const { mediaCookie, stream } = await issueMediaToken("dash-chain");
+    const before = mappedTargets.length;
+    const response = await fetch(`${proxyOrigin}${stream.backupUrl[0]}`, { headers: { Cookie: mediaCookie } });
+    expect(response.status).toBe(422);
+    expect(mappedTargets.slice(before).map(entry => new URL(entry.target).origin)).toEqual([DASH_SOURCE, DASH_EDGE]);
+  });
+
+  it("relays the original 30280 audio range through its paired HTTPS edge without exposing the URL", async () => {
+    const { mediaCookie, stream } = await issueMediaToken("dash-edge");
+    const before = mappedTargets.length;
+    const response = await fetch(`${proxyOrigin}${stream.backupUrl[0]}`, {
+      headers: { Cookie: mediaCookie, Range: "bytes=2-4" },
+    });
+    expect(response.status).toBe(206);
+    expect(response.headers.has("location")).toBe(false);
+    expect(response.headers.get("content-range")).toBe("bytes 2-4/10");
+    expect(await response.text()).toBe("234");
+    expect(mappedTargets.slice(before).map(entry => entry.target)).toEqual([
+      DASH_SOURCE + DASH_PATH,
+      DASH_EDGE + DASH_PATH,
+    ]);
   });
 
   it("follows an allowed CDN redirect and relays the one-byte range", async () => {
