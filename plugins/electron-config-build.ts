@@ -1,81 +1,35 @@
-import { nodeResolve } from "@rollup/plugin-node-resolve";
 import { logger } from "@rsbuild/core";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { rollup, watch, type RollupOptions, type OutputOptions, type RollupWatcher } from "rollup";
-import esbuild from "rollup-plugin-esbuild";
-import tsconfigPaths from "rollup-plugin-tsconfig-paths";
+import { build, watch, type BuildOptions } from "rolldown";
 
 import { ELECTRON_OUT_DIR, ICONS_DST_DIR } from "../shared/path";
 import { getDesktopUpdateBuildConfig } from "./desktop-update-config";
 
-const MAIN_ENTRY = path.resolve(process.cwd(), "electron/main.ts");
-const PRELOAD_ENTRY = path.resolve(process.cwd(), "electron/preload.ts");
 const ICONS_SRC_DIR = path.resolve(process.cwd(), "electron/icons");
 
-function createRollupOptions(input: string): RollupOptions {
+function entryOptions(name: "main" | "preload"): BuildOptions {
+  const main = name === "main";
   return {
-    input,
-    treeshake: true,
-    external: [/node_modules/],
-    plugins: [
-      tsconfigPaths(),
-      nodeResolve({
-        extensions: [".mjs", ".js", ".ts", ".tsx", ".json"],
-        exportConditions: ["node"],
-        preferBuiltins: true,
-      }),
-      esbuild({
-        platform: "node",
-        define: input === MAIN_ENTRY ? { __BIU_DESKTOP_UPDATE__: JSON.stringify(getDesktopUpdateBuildConfig()) } : {},
-        target: "node18",
-        tsconfig: "tsconfig.json",
-        sourceMap: false,
-      }),
-    ],
-    onwarn(warning, warn) {
-      if (warning.code === "THIS_IS_UNDEFINED") return;
-      warn(warning);
+    input: path.resolve("electron", name + ".ts"),
+    platform: "node",
+    // 第三方包由 electron-builder 随应用分发，项目别名仍需经 tsconfig 解析。
+    external: id => !path.isAbsolute(id) && !/^(\.|@shared\/|@\/)/.test(id),
+    transform: {
+      target: "node18",
+      define: main ? { __BIU_DESKTOP_UPDATE__: JSON.stringify(getDesktopUpdateBuildConfig()) } : {},
+    },
+    output: {
+      dir: ELECTRON_OUT_DIR,
+      // 沙盒预加载脚本必须是 CJS，否则渲染进程拿不到 window.electron。
+      format: main ? "esm" : "cjs",
+      entryFileNames: main ? "main.mjs" : "preload.cjs",
     },
   };
 }
 
-function createOutput(format: "es" | "cjs", entryName: "main" | "preload"): OutputOptions {
-  return {
-    dir: ELECTRON_OUT_DIR,
-    format,
-    sourcemap: false,
-    // 保持独立产物：主进程输出 main.js，预加载输出 preload.cjs
-    entryFileNames: entryName === "main" ? "main.mjs" : "preload.cjs",
-  };
-}
-
-async function waitForFirstBuild(watcher: RollupWatcher, entryName: "main" | "preload") {
-  return new Promise<void>((resolve, reject) => {
-    watcher.on("event", event => {
-      if (event.code === "START") {
-        logger.info(`[electron] ${entryName} config build started`);
-      } else if (event.code === "ERROR") {
-        logger.error(`[electron] ${entryName} config build error:`, event.error);
-        reject(event.error);
-      } else if (event.code === "END") {
-        logger.info(`[electron] ${entryName} config build finished`);
-        resolve();
-      }
-    });
-  });
-}
-
-/**
- * electron preload无法使用esm，如果使用esm，在网页环境无法正常访问 window.electron
- * https://github.com/electron/electron/issues/40777
- */
 export async function buildElectronConfig(mode: "development" | "production" = "production") {
-  // 独立构建 main (ESM) 与 preload (CJS)
-  const mainOptions = createRollupOptions(MAIN_ENTRY);
-  const mainOutput = createOutput("es", "main");
-  const preloadOptions = createRollupOptions(PRELOAD_ENTRY);
-  const preloadOutput = createOutput("cjs", "preload");
+  const entries = [entryOptions("main"), entryOptions("preload")];
 
   async function ensureDir(dir: string) {
     await fs.mkdir(dir, { recursive: true }).catch(() => void 0);
@@ -104,7 +58,7 @@ export async function buildElectronConfig(mode: "development" | "production" = "
       try {
         await fs.copyFile(rootLogo, path.join(ICONS_DST_DIR, "logo.png"));
       } catch (err) {
-        logger.warn(`[electron] failed to copy root logo.png: ${String((err && (err as any).message) || err)}`);
+        logger.warn(`[electron] failed to copy root logo.png: ${String(err)}`);
       }
     }
 
@@ -121,42 +75,42 @@ export async function buildElectronConfig(mode: "development" | "production" = "
         await fs.cp(srcDir, ICONS_DST_DIR, { recursive: true });
         logger.info(`[electron] copied icons dir '${platformDir}' → ${ICONS_DST_DIR}`);
       } catch (err) {
-        logger.warn(
-          `[electron] failed to copy icons dir '${platformDir}': ${String((err && (err as any).message) || err)}`,
-        );
+        logger.warn(`[electron] failed to copy icons dir '${platformDir}': ${String(err)}`);
       }
     }
   }
 
-  if (mode === "development") {
-    const mainWatcher = watch({ ...mainOptions, output: mainOutput });
-    const preloadWatcher = watch({ ...preloadOptions, output: preloadOutput });
-    await Promise.all([waitForFirstBuild(mainWatcher, "main"), waitForFirstBuild(preloadWatcher, "preload")]);
+  if (mode === "production") {
+    await build(entries);
     await copyIconsForPlatform();
-    return { mainWatcher, preloadWatcher } as unknown as RollupWatcher;
+    return;
   }
 
-  const mainBundle = await rollup(mainOptions);
-  const mainWrite = await mainBundle.write(mainOutput);
-  await mainBundle.close();
-
-  const preloadBundle = await rollup(preloadOptions);
-  const preloadWrite = await preloadBundle.write(preloadOutput);
-  await preloadBundle.close();
-
-  // 产物存在性与简单格式验证日志
-  const mainFiles = mainWrite.output.map(o => o.fileName).join(", ");
-  const preloadFiles = preloadWrite.output.map(o => o.fileName).join(", ");
-  logger.info(`[electron] main (esm) files: ${mainFiles}`);
-  logger.info(`[electron] preload (cjs) files: ${preloadFiles}`);
-  if (!mainFiles.includes("main.mjs")) {
-    logger.warn("[electron] expected main.mjs not found in ESM build");
+  const watcher = watch(entries);
+  try {
+    // END 在两个入口都写完后触发，避免 Electron 读到上一轮的 preload。
+    await new Promise<void>((resolve, reject) => {
+      watcher.on("event", async event => {
+        if (event.code === "BUNDLE_END" || event.code === "ERROR") {
+          try {
+            await event.result.close();
+          } catch (error) {
+            logger.error("[electron] bundle cleanup failed:", error);
+            reject(error);
+          }
+        }
+        if (event.code === "ERROR") {
+          logger.error("[electron] config build error:", event.error);
+          reject(event.error);
+        } else if (event.code === "END") {
+          resolve();
+        }
+      });
+    });
+    await copyIconsForPlatform();
+    return watcher;
+  } catch (error) {
+    await watcher.close();
+    throw error;
   }
-  if (!preloadFiles.includes("preload.cjs")) {
-    logger.warn("[electron] expected preload.cjs not found in CJS build");
-  }
-  logger.info(`[electron] bundles written to ${ELECTRON_OUT_DIR}`);
-
-  // Copy platform-specific icons into .electron/icons for runtime/dev convenience
-  await copyIconsForPlatform();
 }

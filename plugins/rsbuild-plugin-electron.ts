@@ -11,7 +11,10 @@ export const pluginElectron = (): RsbuildPlugin => ({
         // electron-dev导入时会解析本机二进制，必须在目标判定后加载，避免Web启动触发下载。
         const { buildElectronConfig } = await import("./electron-config-build");
         logger.info("[electron] Bundle the typescript configuration for electron...");
-        await buildElectronConfig("development");
+        const watcher = await buildElectronConfig("development");
+        api.onCloseDevServer(async () => {
+          await watcher?.close();
+        });
 
         const { startElectronDev } = await import("./electron-dev");
         startElectronDev();
