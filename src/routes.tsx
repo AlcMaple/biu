@@ -1,3 +1,4 @@
+import { lazy } from "react";
 import { Navigate, type RouteObject } from "react-router";
 
 import { isStaticDemo } from "@/common/offline-demo";
@@ -5,29 +6,30 @@ import { isWeb } from "@/platform";
 
 import Layout from "./layout";
 import DesktopLyrics from "./pages/desktop-lyrics";
-import DownloadList from "./pages/download-list";
-import DynamicFeed from "./pages/dynamic-feed";
 import EmptyPage from "./pages/empty";
-import FollowList from "./pages/follow-list";
-import Heartbeat from "./pages/heartbeat";
-import History from "./pages/history";
-import Later from "./pages/later";
-import LocalMusicPage from "./pages/local-music";
-import FeedbackReview from "./pages/feedback-review";
-import LyricsReview from "./pages/lyrics-review";
-import LyricsSubmissions from "./pages/lyrics-submissions";
 import MiniPlayer from "./pages/mini-player";
 import MusicRecommend from "./pages/music-recommend";
 import NotFound from "./pages/not-found";
-import PlayRanking from "./pages/play-ranking";
-import Search from "./pages/search";
-import Settings from "./pages/settings";
-import Share from "./pages/share";
-import ShareFolder from "./pages/share/folder";
-import ShareLocal from "./pages/share/local";
-import UserProfile from "./pages/user-profile";
-import Folder from "./pages/video-collection";
-import LocalFavorites from "./pages/video-collection/local-favorites";
+
+const DownloadList = lazy(() => import("./pages/download-list"));
+const DynamicFeed = lazy(() => import("./pages/dynamic-feed"));
+const FollowList = lazy(() => import("./pages/follow-list"));
+const Heartbeat = lazy(() => import("./pages/heartbeat"));
+const History = lazy(() => import("./pages/history"));
+const Later = lazy(() => import("./pages/later"));
+const LocalMusicPage = lazy(() => import("./pages/local-music"));
+const FeedbackReview = lazy(() => import("./pages/feedback-review"));
+const LyricsReview = lazy(() => import("./pages/lyrics-review"));
+const LyricsSubmissions = lazy(() => import("./pages/lyrics-submissions"));
+const PlayRanking = lazy(() => import("./pages/play-ranking"));
+const Search = lazy(() => import("./pages/search"));
+const Settings = lazy(() => import("./pages/settings"));
+const Share = lazy(() => import("./pages/share"));
+const ShareFolder = lazy(() => import("./pages/share/folder"));
+const ShareLocal = lazy(() => import("./pages/share/local"));
+const UserProfile = lazy(() => import("./pages/user-profile"));
+const Folder = lazy(() => import("./pages/video-collection"));
+const LocalFavorites = lazy(() => import("./pages/video-collection/local-favorites"));
 
 export const createRoutes = (web = isWeb): RouteObject[] => [
   {

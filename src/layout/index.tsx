@@ -111,7 +111,15 @@ const Layout = () => {
                   "pb-[calc(88px+var(--safe-bottom)+12px)]": documentScroll,
                 })}
               >
-                <Outlet />
+                <Suspense
+                  fallback={
+                    <div role="status" className="p-4 text-center">
+                      加载中…
+                    </div>
+                  }
+                >
+                  <Outlet />
+                </Suspense>
               </div>
             </div>
           </div>
