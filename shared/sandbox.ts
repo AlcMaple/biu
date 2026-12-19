@@ -19,6 +19,13 @@ export const SANDBOX_IDENTITIES: SandboxIdentity[] = [
 // 页面里的沙盒菜单经 dev 中间件转给假 B 站控制面：确认扫码登录、开关故障
 export const SANDBOX_CONTROL_ROOT = "/__biu_sandbox";
 
+export type SandboxMusicAction = "pick-music" | "pick-folder" | "builtin";
+export interface SandboxMusicStatus {
+  source: "builtin" | "custom" | "synthetic";
+  count: number;
+  cancelled?: boolean;
+}
+
 export type SandboxFaultKind = "412" | "429" | "500" | "timeout" | "reset";
 
 export interface SandboxFault {

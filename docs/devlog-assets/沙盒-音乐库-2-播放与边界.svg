@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="426" viewBox="0 0 880 426" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif"><rect x="1" y="1" width="878" height="424" rx="14" fill="#fbfafb" stroke="#e2dcdf"/>
+<text x="24" y="34" fill="#282529" font-size="19" font-weight="700">沙盒音乐库｜歌单决定显示，音乐库决定声音（2/2）</text>
+<text x="24" y="58" fill="#756f73" font-size="12.5" font-weight="400">模拟歌单不受音源数量限制。切歌时重新抽取，暂停、拖动和单曲循环沿用同一首音频。</text>
+<text x="24" y="90" fill="#282529" font-size="14" font-weight="700">从点击播放到切换下一首</text>
+<rect x="24" y="104" width="264" height="102" rx="10" fill="#f4f2f5" stroke="#c3bcc6"/>
+<text x="38" y="127" fill="#4a4450" font-size="12.5" font-weight="700">看到的是模拟歌曲</text>
+<text x="38" y="147" fill="#4a4450" font-size="11" font-weight="400">推荐、搜索和收藏夹保留模拟歌名、</text>
+<text x="38" y="167" fill="#4a4450" font-size="11" font-weight="400">封面及列表时长。</text>
+<text x="38" y="187" fill="#4a4450" font-size="11" font-weight="400">播放顺序仍由播放器决定。</text>
+<path d="M292 155h12m-5 -5 5 5 -5 5" fill="none" stroke="#756f73" stroke-width="1.5"/>
+<rect x="308" y="104" width="264" height="102" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+<text x="322" y="127" fill="#36566d" font-size="12.5" font-weight="700">听到的是随机音源</text>
+<text x="322" y="147" fill="#36566d" font-size="11" font-weight="400">从当前音乐库随机抽取一首。</text>
+<text x="322" y="167" fill="#36566d" font-size="11" font-weight="400">有多首时避开上次实际播放的音源，</text>
+<text x="322" y="187" fill="#36566d" font-size="11" font-weight="400">只有一首时允许重复。</text>
+<path d="M576 155h12m-5 -5 5 5 -5 5" fill="none" stroke="#756f73" stroke-width="1.5"/>
+<rect x="592" y="104" width="264" height="102" rx="10" fill="#edf7f1" stroke="#7fad91"/>
+<text x="606" y="127" fill="#316247" font-size="12.5" font-weight="700">进度条跟实际音频走</text>
+<text x="606" y="147" fill="#316247" font-size="11" font-weight="400">播放器按音频实际时长显示进度。</text>
+<text x="606" y="167" fill="#316247" font-size="11" font-weight="400">点下一首后，模拟歌名照常变化，</text>
+<text x="606" y="187" fill="#316247" font-size="11" font-weight="400">音源也会重新选择。</text>
+<text x="24" y="241" fill="#282529" font-size="14" font-weight="700">哪些情况不应重新抽取？</text>
+<rect x="24" y="255" width="264" height="102" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+<text x="38" y="278" fill="#36566d" font-size="12.5" font-weight="700">暂停、拖动、单曲循环</text>
+<text x="38" y="298" fill="#36566d" font-size="11" font-weight="400">一次播放对应一个音源。</text>
+<text x="38" y="318" fill="#36566d" font-size="11" font-weight="400">从中间继续读或重新获取地址时，</text>
+<text x="38" y="338" fill="#36566d" font-size="11" font-weight="400">沿用本轮选择，避免半路换歌。</text>
+<rect x="308" y="255" width="264" height="102" rx="10" fill="#fff8e8" stroke="#d9bd85"/>
+<text x="322" y="278" fill="#7a6234" font-size="12.5" font-weight="700">预取不等于听过</text>
+<text x="322" y="298" fill="#7a6234" font-size="11" font-weight="400">提前加载下一首后临时点别的歌，</text>
+<text x="322" y="318" fill="#7a6234" font-size="11" font-weight="400">排除的是刚才真正听到的音源，</text>
+<text x="322" y="338" fill="#7a6234" font-size="11" font-weight="400">而不是没播过的预取音源。</text>
+<rect x="592" y="255" width="264" height="102" rx="10" fill="#f4f2f5" stroke="#c3bcc6"/>
+<text x="606" y="278" fill="#4a4450" font-size="12.5" font-weight="700">失效歌曲替换测试</text>
+<text x="606" y="298" fill="#4a4450" font-size="11" font-weight="400">专项试听按选中的分集播放合成音。</text>
+<text x="606" y="318" fill="#4a4450" font-size="11" font-weight="400">保留不同分集之间的声音差异，</text>
+<text x="606" y="338" fill="#4a4450" font-size="11" font-weight="400">不从个人音乐库抽取。</text>
+<path d="M24 377H856" stroke="#e2dcdf"/>
+<text x="24" y="403" fill="#4a4450" font-size="12.5" font-weight="400">常见情况：同一个模拟歌名，下次切回来可能听到不同音乐；列表时长与播放进度条不同是预期行为。</text>
+</svg>

@@ -9,6 +9,7 @@ import { rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { prepareMusic } from "./sandbox-music.mjs";
 import { checkSandboxPorts, parseSandboxOptions, sandboxHelp, sandboxWebOrigin } from "./sandbox-options.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -25,6 +26,7 @@ try {
     process.exit(0);
   }
   await checkSandboxPorts(options);
+  options.musicManifest = await prepareMusic(options);
 } catch (error) {
   console.error(`[sandbox] ${error.message}`);
   process.exit(1);
@@ -38,6 +40,7 @@ if (options.reset) {
 }
 
 // 同步服务签 token、对齐服务验 token，线上两者共用一个密钥；这里每次启动随机生成
+const musicKey = randomBytes(32).toString("hex");
 const jwtSecret = randomBytes(32).toString("hex");
 
 const children = [];
@@ -85,6 +88,8 @@ run("假 B 站", join(ROOT, "biu-sync-server", "node_modules", ".bin", "tsx"), [
   env: {
     ...baseEnv,
     PORT: String(BILIBILI_PORT),
+    BIU_SANDBOX_MUSIC_KEY: musicKey,
+    BIU_SANDBOX_DATA_ROOT: DATA_ROOT,
     BIU_SANDBOX_MUSIC_MANIFEST: options.musicManifest ?? "",
   },
 });
@@ -112,11 +117,13 @@ run("Web", "pnpm", ["exec", "rsbuild", "dev", "--host", "127.0.0.1", "--port", S
   env: {
     ...baseEnv,
     BIU_TARGET: "sandbox",
+    BIU_SANDBOX_MUSIC_KEY: musicKey,
     BIU_SYNC_INTERNAL_ORIGIN: `http://127.0.0.1:${SYNC_PORT}`,
     BIU_ALIGN_INTERNAL_ORIGIN: `http://127.0.0.1:${ALIGN_PORT}`,
   },
 });
 
+console.log("[sandbox] 点击页面顶部「沙盒」→「沙盒音乐库」即可更换音源，选择自动保存");
 console.log(`[sandbox] 打开 ${sandboxWebOrigin(port)} ，顶栏中间「沙盒」菜单切换身份、开关故障`);
 console.log(
   `[sandbox] 假 B 站 ${BILIBILI_ORIGIN}；同步 http://127.0.0.1:${SYNC_PORT}；对齐 http://127.0.0.1:${ALIGN_PORT}；服务数据 ${DATA_ROOT}`,

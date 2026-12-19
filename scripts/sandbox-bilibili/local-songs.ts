@@ -12,6 +12,7 @@ export interface SandboxLocalSong {
   title: string;
   artist: string;
   duration: number;
+  cover?: string;
   mime: "audio/mp4";
   codec: "mp4a.40.2";
   aid: number;
@@ -43,7 +44,7 @@ export function loadSandboxLocalSongs(manifestPath: string): SandboxLocalSong[] 
   if (!parsed || typeof parsed !== "object" || !("songs" in parsed) || !Array.isArray(parsed.songs)) {
     throw new Error("本机歌曲清单缺少 songs 数组");
   }
-  if (parsed.songs.length !== 3) throw new Error("本机歌曲清单需要且只需要三首歌");
+  if (!parsed.songs.length) throw new Error("本机歌曲清单至少需要一首歌");
 
   const songs = parsed.songs.map((entry: unknown, index: number): SandboxLocalSong => {
     if (!entry || typeof entry !== "object") throw new Error(`第 ${index + 1} 首歌曲配置无效`);
@@ -89,6 +90,10 @@ export function loadSandboxLocalSongs(manifestPath: string): SandboxLocalSong[] 
     if (!aid) throw new Error(`第 ${index + 1} 首歌曲的标识无效`);
     return {
       file,
+      cover:
+        typeof fields.cover === "string" && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(fields.cover)
+          ? fields.cover
+          : undefined,
       title: title.trim(),
       artist: artist.trim(),
       duration,

@@ -9,7 +9,7 @@ import { immer } from "zustand/middleware/immer";
 import type { DashAudioSegmentBase } from "@/common/utils/dash-audio-index";
 
 import { getPlayModeList, PlayMode } from "@/common/constants/audio";
-import { isStaticDemo } from "@/common/offline-demo";
+import { isSandbox, isStaticDemo } from "@/common/offline-demo";
 import { getAudioUrl, getDashUrl, isResourceGoneCode, isUrlValid } from "@/common/utils/audio";
 import { resumeAudioGraph } from "@/common/utils/audio-graph";
 import {
@@ -81,6 +81,7 @@ import { forgetWebPlaybackHost, initWebPlaybackMemoryMigration, rememberWebPlayb
 export type PlayDataType = "mv" | "audio";
 
 export interface PlayData {
+  sandboxTurn?: string;
   id: string;
   /** 视频标题 */
   title: string;
@@ -255,9 +256,14 @@ function preferPlaybackSource<T extends AudioSources>(
   return isElectron ? response.then(source => preferDesktopSource(source, track)) : response;
 }
 
+let lastPlayedSandboxTurn: string | undefined;
+
 const getQueuedDashUrl = (bvid: string, cid: string | number, signal: AbortSignal) => {
   const response = shareQueuedDashRequest(JSON.stringify([bvid, String(cid)]), signal, requestSignal =>
-    getDashUrl(bvid, cid, undefined, { signal: requestSignal }),
+    getDashUrl(bvid, cid, undefined, {
+      signal: requestSignal,
+      ...(isSandbox && { previousTurn: lastPlayedSandboxTurn }),
+    }),
   );
   return preferPlaybackSource(response, { type: "mv", bvid, cid: String(cid) });
 };
@@ -1067,7 +1073,7 @@ export const usePlayList = create<State & Action>()(
               const currentTime = usePlayProgress.getState().currentTime;
               setAudioSource(mvPlayData.audioUrl, {
                 ...mvPlayData,
-                duration: currentPlayItem?.duration,
+                duration: mvPlayData.duration ?? currentPlayItem?.duration,
                 resumeTime: currentTime > 0 ? currentTime : undefined,
               });
             }
@@ -1331,7 +1337,7 @@ export const usePlayList = create<State & Action>()(
             audio.ondurationchange = () => {
               const dur = audio.duration;
               if (!Number.isNaN(dur) && dur !== Infinity) {
-                const staticDuration = get().getPlayItem?.()?.duration;
+                const staticDuration = isSandbox ? undefined : get().getPlayItem?.()?.duration;
                 const normalizedDuration = Math.round(dur * 100) / 100;
                 set({
                   // B 站接口的时长是列表展示的权威值，避免音频流的 273.x 秒被格式化成 04:33。
@@ -1407,6 +1413,7 @@ export const usePlayList = create<State & Action>()(
             };
             audio.onplaying = () => {
               if (!sourceNeedsReload) {
+                if (isSandbox) lastPlayedSandboxTurn = get().getPlayItem()?.sandboxTurn;
                 const firstPlaying = !mediaMount.hasPlayed;
                 mediaMount.hasPlayed = true;
                 mediaMount.playingFrom = audio.currentTime;
@@ -2635,7 +2642,7 @@ async function resolveCurrentAudioSource(
 ): Promise<boolean> {
   const signal = AbortSignal.any([mount.controller.signal, mount.userSession]);
   try {
-    const config = { signal };
+    const config = { signal, ...(isSandbox && { sandboxTurn: item.sandboxTurn }) };
     const source: Partial<PlayData> | undefined =
       item.type === "mv" && item.bvid && item.cid
         ? await getDashUrl(item.bvid, item.cid, undefined, config)
@@ -2735,6 +2742,7 @@ async function dropCurrentIfInvalid(playId: string, playItem: PlayData): Promise
 }
 
 interface NextSourcePreparation {
+  sandboxTurn?: string;
   key: string;
   session: AbortSignal;
   status: "running" | "interrupted" | "finished";
@@ -2747,6 +2755,12 @@ interface NextSourcePreparation {
 type NextSourceProbeOutcome = "skipped" | "interrupted" | "finished";
 
 let prefetchedPair: NextSourcePreparation | undefined;
+
+export function invalidateSandboxPrefetch() {
+  if (!isSandbox) return;
+  prefetchedPair?.probeController.abort();
+  prefetchedPair = undefined;
+}
 
 // 手机锁屏时 JS 可能被冻结，播完后再取址会丢失活跃的音频会话。
 function maybePrefetchNextSource(currentTime: number, peekNextPlayId: () => string | undefined) {
@@ -2797,7 +2811,7 @@ async function prefetchAudioSource(
   const playItem = list.find(item => item.id === targetPlayId);
   if (!playItem) return;
   if (playItem.source === "local" || automaticPlaybackHold) return;
-  const cachedUrl = getCachedPlaybackUrl(playItem);
+  const cachedUrl = isSandbox && playItem.sandboxTurn ? undefined : getCachedPlaybackUrl(playItem);
 
   const startedAt = performance.now();
   let cid = playItem.cid;
@@ -2939,6 +2953,7 @@ async function prefetchAudioSource(
     }
     const mvPlayData = await getQueuedDashUrl(playItem.bvid, cid, signal);
     if (!mvPlayData?.audioUrl) return;
+    if (isSandbox) preparation.sandboxTurn = mvPlayData.sandboxTurn;
     return await prepareResolvedSource(mvPlayData);
   } catch (error) {
     if (signal.aborted || session.aborted) return;
@@ -3008,6 +3023,11 @@ usePlayList.subscribe(createPlayRankingTracker(recordPlayCount));
 usePlayList.subscribe(async (state, prevState) => {
   if (state.playId !== prevState.playId && !isStaticDemo) {
     // 取址仍可被切歌复用；只撤掉无需与正式拉流并行的单字节请求。
+    // 沙盒每次切歌重新抽取，只有这次切换对应的预取结果可以直接复用。
+    const preparedTurn =
+      isSandbox && prefetchedPair?.key === `${prevState.playId}->${state.playId}`
+        ? prefetchedPair.sandboxTurn
+        : undefined;
     prefetchedPair?.probeController.abort();
     prefetchedPair = undefined;
     let mount = mediaMount;
@@ -3034,7 +3054,9 @@ usePlayList.subscribe(async (state, prevState) => {
         nextPlayItem && (nextPlayItem.source !== "local" || audio.paused)
           ? nextPlayItem.source === "local"
             ? nextPlayItem.audioUrl
-            : getCachedPlaybackUrl(nextPlayItem)
+            : isSandbox && nextPlayItem.sandboxTurn !== preparedTurn
+              ? undefined
+              : getCachedPlaybackUrl(nextPlayItem)
           : undefined;
 
       if (audio && !audio.paused) {

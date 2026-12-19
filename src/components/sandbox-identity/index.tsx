@@ -10,17 +10,19 @@ import {
   DropdownSection,
   DropdownTrigger,
 } from "@heroui/react";
-import { RiFlaskLine } from "@remixicon/react";
+import { RiFlaskLine, RiFolderMusicLine, RiMusic2Line, RiRestartLine } from "@remixicon/react";
 
 import { raiseSandboxVeil } from "@/common/sandbox-veil";
 import { clearSandboxBrowserData } from "@/platform/web";
 import { createWebQrCode, logoutWebAuthSession, pollWebQrCode } from "@/service/web-auth";
+import { invalidateSandboxPrefetch } from "@/store/play-list";
 import { useUser } from "@/store/user";
 import {
   SANDBOX_CONTROL_ROOT,
   SANDBOX_IDENTITIES,
   type SandboxFault,
   type SandboxIdentityId,
+  type SandboxMusicStatus,
   type SandboxUpstreamState,
 } from "@shared/sandbox";
 
@@ -38,7 +40,7 @@ const FAULT_PRESETS: { key: string; label: string; fault: SandboxFault }[] = [
   { key: "fault:nav-timeout", label: "用户信息超时", fault: { match: "/x/web-interface/nav", kind: "timeout" } },
 ];
 
-async function control<T>(name: "approve" | "state", body?: unknown): Promise<T> {
+async function control<T>(name: "approve" | "state" | "music", body?: unknown): Promise<T> {
   const response = await fetch(`${SANDBOX_CONTROL_ROOT}/${name}`, {
     method: body === undefined ? "GET" : "POST",
     headers: { "Content-Type": "application/json" },
@@ -67,6 +69,8 @@ const SandboxIdentitySwitcher = () => {
   const { pathname } = useLocation();
   const mid = useUser(s => s.user?.mid);
   const current = SANDBOX_IDENTITIES.find(i => (i.mid ? Number(i.mid) === mid : !mid)) ?? SANDBOX_IDENTITIES[0];
+  const [music, setMusic] = useState<SandboxMusicStatus>();
+  const [importing, setImporting] = useState(false);
   const [upstream, setUpstream] = useState<SandboxUpstreamState>();
 
   useEffect(() => {
@@ -75,6 +79,12 @@ const SandboxIdentitySwitcher = () => {
     );
   }, []);
 
+  const refreshMusic = () => {
+    control<SandboxMusicStatus>("music").then(setMusic, error =>
+      addToast({ title: "读取沙盒音乐库失败", description: String(error), color: "danger" }),
+    );
+  };
+
   const updateUpstream = async (next: Partial<SandboxUpstreamState>) => {
     setUpstream(await control<SandboxUpstreamState>("state", next));
   };
@@ -82,6 +92,23 @@ const SandboxIdentitySwitcher = () => {
   const onAction = async (key: Key) => {
     const name = String(key);
     try {
+      if (name === "pick-music" || name === "pick-folder" || name === "builtin") {
+        if (importing) return;
+        setImporting(true);
+        try {
+          const status = await control<SandboxMusicStatus>("music", { action: name });
+          setMusic(status);
+          if (status.cancelled) return;
+          invalidateSandboxPrefetch();
+          addToast({
+            title: name === "builtin" ? "已恢复内置音乐" : `已保存 ${status.count} 首自选音乐`,
+            color: "success",
+          });
+        } finally {
+          setImporting(false);
+        }
+        return;
+      }
       if (name === "review") {
         const path = "/local-collection/" + reviewFolderId;
         if (mid) {
@@ -127,6 +154,14 @@ const SandboxIdentitySwitcher = () => {
   }
   const faultCount = (upstream?.faults.length ?? 0) + (upstream?.pcdn ? 1 : 0) + (upstream?.zeroPlay ? 1 : 0);
 
+  const musicLabel = importing
+    ? "正在选择或导入…"
+    : !music
+      ? "读取中…"
+      : music.source === "synthetic"
+        ? "合成测试音"
+        : `${music.source === "builtin" ? "内置音乐" : "自选音乐"} · ${music.count} 首`;
+
   return (
     <div className="flex flex-none justify-center pb-2">
       <div className="flex flex-wrap justify-center gap-1">
@@ -135,10 +170,16 @@ const SandboxIdentitySwitcher = () => {
             失效歌曲演示
           </Button>
         )}
-        <Dropdown placement="bottom">
+        <Dropdown
+          placement="bottom"
+          onOpenChange={open => {
+            if (open) refreshMusic();
+          }}
+        >
           <DropdownTrigger>
             <Button size="sm" variant="flat" color="warning" startContent={<RiFlaskLine size={16} />}>
               沙盒 · {current.label}
+              {importing && " · 导入中…"}
               {faultCount > 0 ? ` · ${faultCount} 个故障` : ""}
             </Button>
           </DropdownTrigger>
@@ -150,6 +191,17 @@ const SandboxIdentitySwitcher = () => {
             closeOnSelect
             onAction={key => void onAction(key)}
           >
+            <DropdownSection title={`沙盒音乐库 · ${musicLabel}`} showDivider>
+              <DropdownItem key="pick-music" isDisabled={importing} startContent={<RiMusic2Line size={16} />}>
+                选择歌曲
+              </DropdownItem>
+              <DropdownItem key="pick-folder" isDisabled={importing} startContent={<RiFolderMusicLine size={16} />}>
+                选择文件夹
+              </DropdownItem>
+              <DropdownItem key="builtin" isDisabled={importing} startContent={<RiRestartLine size={16} />}>
+                恢复内置音乐
+              </DropdownItem>
+            </DropdownSection>
             <DropdownSection title="切换身份（走真实扫码登录）" showDivider>
               {SANDBOX_IDENTITIES.map(identity => (
                 <DropdownItem key={identity.id} description={identity.mid ? `mid ${identity.mid}` : undefined}>

@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { reviewVideo } from "../biu-align-server/src/lib/review-catalog";
 import { loadSandboxLocalSongs } from "../scripts/sandbox-bilibili/local-songs";
 import { createSandboxBilibiliServer } from "../scripts/sandbox-bilibili/server";
+import { DEMO_VIDEOS } from "../src/common/offline-demo-fixtures";
 import { createWebApplicationHandler } from "../web-server/application";
 
 async function listen(server: Server) {
@@ -77,35 +78,46 @@ describe("sandbox local songs", () => {
     rmdirSync(directory);
   });
 
-  it("exposes only the configured titles and searches them without returning file paths", async () => {
-    const recommend = await fetch(`${upstreamOrigin}/__host/api.bilibili.com/x/web-interface/region/feed/rcmd`);
-    const text = await recommend.text();
-    const result = JSON.parse(text) as { data: { archives: { title: string; duration: number }[] } };
-    expect(result.data.archives.map(item => item.title)).toEqual(entries.map(item => item.title));
-    expect(result.data.archives.map(item => item.duration)).toEqual([120, 121, 122]);
-    expect(text).not.toContain(directory);
+  it("推荐、搜索、历史、收藏夹保留模拟数据，不公开音乐库", async () => {
+    const api = upstreamOrigin + "/__host/api.bilibili.com/x/";
+    for (const path of [
+      "web-interface/region/feed/rcmd",
+      "web-interface/ranking/v2",
+      "web-interface/history/search",
+      "v3/fav/resource/list?media_id=101",
+      "web-interface/wbi/search/type?search_type=video&keyword=Apologize",
+    ]) {
+      const text = await (await fetch(api + path)).text();
+      expect(text).toContain("Apologize");
+      expect(text).not.toContain(directory);
+      expect(text).not.toContain("本机歌曲");
+      expect(text).not.toContain("歌手 1");
+    }
+  });
 
-    const search = await fetch(
-      `${upstreamOrigin}/__host/api.bilibili.com/x/web-interface/wbi/search/type?search_type=video&keyword=${encodeURIComponent("歌曲 2")}`,
-    );
-    const found = (await search.json()) as { data: { result: { title: string }[]; numResults: number } };
-    expect(found.data.result.map(item => item.title)).toEqual(["本机歌曲 2"]);
-    expect(found.data.numResults).toBe(1);
-
-    const history = await fetch(`${upstreamOrigin}/__host/api.bilibili.com/x/web-interface/history/search`);
-    const viewed = (await history.json()) as {
-      data: { list: { title: string; author_name: string; history: { bvid: string; cid: number } }[] };
+  it("同一模拟条目每次切换重新抽取，同次播放重新取址和分段读取不换歌", async () => {
+    const play = async (session: string) => {
+      const response = await call(
+        "/__biu_proxy/bilibili/api/x/player/wbi/playurl?bvid=" + DEMO_VIDEOS[0].bvid + "&cid=100010&session=" + session,
+      );
+      const result = (await response.json()) as {
+        data: { timelength: number; dash: { duration: number; audio: { baseUrl: string }[] } };
+      };
+      const { dash, timelength } = result.data;
+      const index = entries.findIndex(entry => entry.duration === dash.duration);
+      expect(index).toBeGreaterThanOrEqual(0);
+      expect(timelength).toBe(dash.duration * 1000);
+      const media = await call(dash.audio[0].baseUrl, { headers: { Range: "bytes=4-9" } });
+      expect(Buffer.from(await media.arrayBuffer())).toEqual(contents[index].subarray(4, 10));
+      return index;
     };
-    const configured = loadSandboxLocalSongs(manifest);
-    expect(viewed.data.list.map(item => item.title)).toEqual(entries.map(item => item.title));
-    expect(viewed.data.list.map(item => item.author_name)).toEqual(entries.map(item => item.artist));
-    expect(viewed.data.list.map(item => item.history.bvid)).toEqual(configured.map(item => item.bvid));
-    expect(viewed.data.list.map(item => item.history.cid)).toEqual(configured.map(item => item.aid + 10));
-
-    const favorites = await fetch(`${upstreamOrigin}/__host/api.bilibili.com/x/v3/fav/resource/list?media_id=101`);
-    const saved = (await favorites.json()) as { data: { medias: { title: string; id: number }[] } };
-    expect(saved.data.medias.map(item => item.title)).toEqual(entries.map(item => item.title));
-    expect(saved.data.medias.map(item => item.id)).toEqual(configured.map(item => item.aid));
+    let last = await play("first");
+    for (let i = 0; i < 8; i++) {
+      const next = await play("turn-" + i);
+      expect(next).not.toBe(last);
+      expect(await play("turn-" + i)).toBe(next);
+      last = next;
+    }
   });
 
   it("启用本机歌曲后，替换试听仍按分集返回不同的合成音", async () => {
@@ -131,7 +143,7 @@ describe("sandbox local songs", () => {
   });
 
   it("streams the selected file through the real BFF with Range and rejects unknown ids", async () => {
-    const songs = loadSandboxLocalSongs(manifest);
+    const songs = DEMO_VIDEOS;
     const upstreamPlay = await fetch(
       `${upstreamOrigin}/__host/api.bilibili.com/x/player/wbi/playurl?bvid=${songs[0].bvid}&cid=${songs[0].aid + 10}`,
     );
@@ -146,21 +158,22 @@ describe("sandbox local songs", () => {
     expect(raw).not.toContain(directory);
     expect(raw).not.toContain(privatePath);
     expect(raw).not.toContain(privateKey);
-    const data = JSON.parse(raw) as { data: { dash: { audio: { baseUrl: string }[] } } };
+    const data = JSON.parse(raw) as { data: { dash: { duration: number; audio: { baseUrl: string }[] } } };
+    const selected = contents[entries.findIndex(entry => entry.duration === data.data.dash.duration)];
     const streamUrl = data.data.dash.audio[0].baseUrl;
     expect(streamUrl).toMatch(/^\/__biu_proxy\/bilibili\/media\//);
     const partial = await call(streamUrl, { headers: { Range: "bytes=0-2" } });
     expect(partial.status).toBe(206);
     expect(partial.headers.get("content-type")).toContain("audio/mp4");
-    expect(partial.headers.get("content-range")).toBe(`bytes 0-2/${contents[0].length}`);
-    expect(Buffer.from(await partial.arrayBuffer())).toEqual(contents[0].subarray(0, 3));
+    expect(partial.headers.get("content-range")).toBe(`bytes 0-2/${selected.length}`);
+    expect(Buffer.from(await partial.arrayBuffer())).toEqual(selected.subarray(0, 3));
 
     const tail = await call(streamUrl, { headers: { Range: "bytes=-4" } });
     expect(tail.status).toBe(206);
-    expect(Buffer.from(await tail.arrayBuffer())).toEqual(contents[0].subarray(-4));
+    expect(Buffer.from(await tail.arrayBuffer())).toEqual(selected.subarray(-4));
     const head = await call(streamUrl, { method: "HEAD" });
     expect(head.status).toBe(200);
-    expect(head.headers.get("content-length")).toBe(String(contents[0].length));
+    expect(head.headers.get("content-length")).toBe(String(selected.length));
 
     const badRange = await call(streamUrl, { headers: { Range: "bytes=9999-" } });
     expect(badRange.status).toBe(416);
@@ -196,7 +209,7 @@ describe("sandbox local songs", () => {
   });
 
   it("invalidates the previous sandbox's private media path after a restart", async () => {
-    const song = loadSandboxLocalSongs(manifest)[0];
+    const song = DEMO_VIDEOS[0];
     const playPath = `/__host/api.bilibili.com/x/player/wbi/playurl?bvid=${song.bvid}&cid=${song.aid + 10}`;
     const first = await fetch(`${upstreamOrigin}${playPath}`);
     const firstData = (await first.json()) as { data: { dash: { audio: { baseUrl: string }[] } } };
@@ -213,29 +226,35 @@ describe("sandbox local songs", () => {
         headers: { Range: "bytes=0-2" },
       });
       expect(newMedia.status).toBe(206);
-      expect(Buffer.from(await newMedia.arrayBuffer())).toEqual(contents[0].subarray(0, 3));
+      const selected = loadSandboxLocalSongs(manifest).findIndex(entry =>
+        newUrl.pathname.endsWith("/" + entry.aid + ".m4s"),
+      );
+      expect(Buffer.from(await newMedia.arrayBuffer())).toEqual(contents[selected].subarray(0, 3));
     } finally {
       await close(restarted);
     }
   });
 
   it("rejects incomplete configuration instead of silently returning synthetic audio", () => {
-    writeFileSync(manifest, JSON.stringify({ songs: entries.slice(0, 2) }));
+    writeFileSync(manifest, JSON.stringify({ songs: [] }));
     try {
-      expect(() => loadSandboxLocalSongs(manifest)).toThrow("三首");
+      expect(() => loadSandboxLocalSongs(manifest)).toThrow("至少需要一首");
     } finally {
       writeFileSync(manifest, JSON.stringify({ songs: entries }));
     }
   });
 
   it("refuses a file replaced after startup rather than playing it under the old title", async () => {
-    const song = loadSandboxLocalSongs(manifest)[2];
+    const song = DEMO_VIDEOS[2];
     const play = await fetch(
       `${upstreamOrigin}/__host/api.bilibili.com/x/player/wbi/playurl?bvid=${song.bvid}&cid=${song.aid + 10}`,
     );
     const data = (await play.json()) as { data: { dash: { audio: { baseUrl: string }[] } } };
     const source = new URL(data.data.dash.audio[0].baseUrl);
-    writeFileSync(paths[2], Buffer.from("different local content"));
+    const selected = loadSandboxLocalSongs(manifest).findIndex(entry =>
+      source.pathname.endsWith("/" + entry.aid + ".m4s"),
+    );
+    writeFileSync(paths[selected], Buffer.from("different local content"));
     const response = await fetch(`${upstreamOrigin}/__host/${source.host}${source.pathname}${source.search}`);
     expect(response.status).toBe(503);
     expect(await response.text()).not.toContain(directory);

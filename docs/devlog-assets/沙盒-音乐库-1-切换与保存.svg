@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="426" viewBox="0 0 880 426" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif"><rect x="1" y="1" width="878" height="424" rx="14" fill="#fbfafb" stroke="#e2dcdf"/>
+<text x="24" y="34" fill="#282529" font-size="19" font-weight="700">沙盒音乐库｜选一次，重启后继续用（1/2）</text>
+<text x="24" y="58" fill="#756f73" font-size="12.5" font-weight="400">首次启动就有音乐。换歌不用重启，下一首开始使用新音源。</text>
+<text x="24" y="90" fill="#282529" font-size="14" font-weight="700">在顶部「沙盒」菜单里换音乐</text>
+<rect x="24" y="104" width="264" height="102" rx="10" fill="#f4f2f5" stroke="#c3bcc6"/>
+<text x="38" y="127" fill="#4a4450" font-size="12.5" font-weight="700">内置音乐 · 3 首</text>
+<text x="38" y="147" fill="#4a4450" font-size="11" font-weight="400">《雨后站台》《橘色单车》</text>
+<text x="38" y="167" fill="#4a4450" font-size="11" font-weight="400">《潮汐信笺》随项目提供。</text>
+<text x="38" y="187" fill="#4a4450" font-size="11" font-weight="400">不用登录，也不用准备文件。</text>
+<path d="M292 155h12m-5 -5 5 5 -5 5" fill="none" stroke="#756f73" stroke-width="1.5"/>
+<rect x="308" y="104" width="264" height="102" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+<text x="322" y="127" fill="#36566d" font-size="12.5" font-weight="700">选择歌曲 / 选择文件夹</text>
+<text x="322" y="147" fill="#36566d" font-size="11" font-weight="400">在本机弹窗中多选歌曲，</text>
+<text x="322" y="167" fill="#36566d" font-size="11" font-weight="400">或选一个文件夹。只导入当前层，</text>
+<text x="322" y="187" fill="#36566d" font-size="11" font-weight="400">不扫描子目录。</text>
+<path d="M576 155h12m-5 -5 5 5 -5 5" fill="none" stroke="#756f73" stroke-width="1.5"/>
+<rect x="592" y="104" width="264" height="102" rx="10" fill="#edf7f1" stroke="#7fad91"/>
+<text x="606" y="127" fill="#316247" font-size="12.5" font-weight="700">自选音乐 · N 首</text>
+<text x="606" y="147" fill="#316247" font-size="11" font-weight="400">菜单显示去重后的曲目数。</text>
+<text x="606" y="167" fill="#316247" font-size="11" font-weight="400">再次打开沙盒仍用这批文件，</text>
+<text x="606" y="187" fill="#316247" font-size="11" font-weight="400">切换模拟账号也不影响选择。</text>
+<text x="24" y="241" fill="#282529" font-size="14" font-weight="700">哪些操作会改变已保存的选择？</text>
+<rect x="24" y="255" width="264" height="102" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+<text x="38" y="278" fill="#36566d" font-size="12.5" font-weight="700">成功导入才替换</text>
+<text x="38" y="298" fill="#36566d" font-size="11" font-weight="400">先读取音频信息，按需转码。</text>
+<text x="38" y="318" fill="#36566d" font-size="11" font-weight="400">校验通过后保存选中的文件清单，</text>
+<text x="38" y="338" fill="#36566d" font-size="11" font-weight="400">再切换音源，不重置模拟收藏。</text>
+<rect x="308" y="255" width="264" height="102" rx="10" fill="#fdeef0" stroke="#d99aa5"/>
+<text x="322" y="278" fill="#96434f" font-size="12.5" font-weight="700">取消或导入失败</text>
+<text x="322" y="298" fill="#96434f" font-size="11" font-weight="400">原来的音乐库继续使用。</text>
+<text x="322" y="318" fill="#96434f" font-size="11" font-weight="400">网页只发送操作名称，</text>
+<text x="322" y="338" fill="#96434f" font-size="11" font-weight="400">不接收本机文件路径。</text>
+<rect x="592" y="255" width="264" height="102" rx="10" fill="#fff8e8" stroke="#d9bd85"/>
+<text x="606" y="278" fill="#7a6234" font-size="12.5" font-weight="700">恢复内置音乐</text>
+<text x="606" y="298" fill="#7a6234" font-size="11" font-weight="400">清除本沙盒记住的自选清单。</text>
+<text x="606" y="318" fill="#7a6234" font-size="11" font-weight="400">下一次启动仍为内置音乐，</text>
+<text x="606" y="338" fill="#7a6234" font-size="11" font-weight="400">不会删除个人歌曲或转码缓存。</text>
+<path d="M24 377H856" stroke="#e2dcdf"/>
+<text x="24" y="403" fill="#4a4450" font-size="12.5" font-weight="400">常见情况：同一台电脑、同一沙盒数据目录会记住选择。换设备只带内置曲目，个人音乐不会随项目同步。</text>
+</svg>

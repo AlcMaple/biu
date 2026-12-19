@@ -1,11 +1,12 @@
 // 本地「假 B 站」：沙盒里 BFF 和同步服务的所有外部请求都被改投到这里（见 web-server/sandbox-upstream.ts），
 // 路径形如 /__host/<真实域名>/<真实路径>。按真实接口形状回数据，B 站之外的页面和状态机都是真代码。
 // 设计见 docs/ideas/008-本地沙盒测试.md；由 scripts/sandbox.mjs 用 tsx 启动。
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomInt } from "node:crypto";
+import { readFileSync } from "node:fs";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import { pathToFileURL } from "node:url";
 
-import type { ReviewStats } from "../../shared/sandbox";
+import type { ReviewStats, SandboxMusicAction, SandboxMusicStatus } from "../../shared/sandbox";
 
 import { reviewSongs, reviewVideos } from "../../biu-align-server/src/lib/review-catalog";
 import {
@@ -16,6 +17,7 @@ import {
   type SandboxUpstreamState,
 } from "../../shared/sandbox";
 import { DEMO_FAV_MEDIA, DEMO_USER, DEMO_VIDEOS, offlineDemoResponse } from "../../src/common/offline-demo-fixtures";
+import { stageMusic } from "../sandbox-music.mjs";
 import { sendSandboxAudio } from "./audio";
 import { loadSandboxLocalSongs, sendSandboxLocalSong, type SandboxLocalSong } from "./local-songs";
 import { sandboxNeteaseLyrics, sandboxNeteaseSearch } from "./lyrics";
@@ -24,36 +26,40 @@ const HOST_PREFIX = "/__host/";
 const CONTROL_PREFIX = "/__sandbox/";
 
 type SandboxVideo = (typeof DEMO_VIDEOS)[number];
-type SandboxCatalog = { videos: SandboxVideo[]; localSongs?: SandboxLocalSong[]; mediaKey?: string };
+type SandboxCatalog = {
+  folders: ReturnType<typeof makeFolders>;
+  videos: SandboxVideo[];
+  localSongs?: SandboxLocalSong[];
+  mediaKey?: string;
+  pick: (session: string | null) => SandboxLocalSong | undefined;
+};
 
 function makeCatalog(localSongs?: SandboxLocalSong[]): SandboxCatalog {
-  if (!localSongs) return { videos: DEMO_VIDEOS };
+  // 分段请求直接使用选定的文件地址。重新取址才需要查找本轮播放，避免拖动或恢复时换歌。
+  const turns = new Map<string, number>();
+  let last = -1;
   return {
+    videos: DEMO_VIDEOS,
+    folders: makeFolders(DEMO_VIDEOS.map(v => v.aid)),
     localSongs,
-    mediaKey: randomBytes(24).toString("hex"),
-    videos: localSongs.map((song, index) => {
-      const seconds = Math.round(song.duration);
-      return {
-        ...DEMO_VIDEOS[index],
-        aid: song.aid,
-        bvid: song.bvid,
-        title: song.title,
-        author: song.artist,
-        durationSec: seconds,
-        duration: `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`,
-      };
-    }),
+    mediaKey: localSongs ? randomBytes(24).toString("hex") : undefined,
+    pick(session) {
+      if (!localSongs) return;
+      const [turn, previous] = session?.split(".", 2) ?? [];
+      const known = turn ? turns.get(turn) : undefined;
+      if (known !== undefined) return localSongs[known];
+      // 预取过的下一首可能被跳过，排除真正开始播放的那一首。
+      const exclude = turns.get(previous) ?? last;
+      const skip = localSongs.length > 1 && exclude >= 0;
+      const draw = randomInt(localSongs.length - Number(skip));
+      last = skip && draw >= exclude ? draw + 1 : draw;
+      if (turn && turn.length <= 64) {
+        if (turns.size >= 256) turns.delete(turns.keys().next().value!);
+        turns.set(turn, last);
+      }
+      return localSongs[last];
+    },
   };
-}
-
-function visibleFolderAids(folder: Folder, catalog: SandboxCatalog) {
-  if (!catalog.localSongs) return folder.aids;
-  return folder.aids.flatMap(aid => {
-    const current = catalog.videos.find(video => video.aid === aid);
-    if (current) return [current.aid];
-    const index = DEMO_VIDEOS.findIndex(video => video.aid === aid);
-    return index >= 0 && catalog.videos[index] ? [catalog.videos[index].aid] : [];
-  });
 }
 
 // ---------- 账号 ----------
@@ -104,20 +110,23 @@ interface Folder {
   title: string;
   aids: number[];
 }
-const allAids = DEMO_VIDEOS.map(v => v.aid);
-const folders = new Map<number, Folder[]>([
-  [
-    900001,
+function makeFolders(allAids: number[]) {
+  const folders = new Map<number, Folder[]>([
     [
-      { id: 101, title: "默认收藏夹", aids: allAids },
-      { id: 102, title: "A 的通勤歌单", aids: allAids.slice(0, 5) },
+      900001,
+      [
+        { id: 101, title: "默认收藏夹", aids: allAids },
+        { id: 102, title: "A 的通勤歌单", aids: allAids.slice(0, 5) },
+      ],
     ],
-  ],
-  [900002, [{ id: 501, title: "默认收藏夹", aids: allAids.slice(8) }]],
-  [900009, [{ id: 901, title: "默认收藏夹", aids: allAids.slice(0, 6) }]],
-]);
-const folderOf = (id: number) => [...folders.values()].flat().find(f => f.id === id);
-const ownerOf = (id: number) => [...folders.entries()].find(([, list]) => list.some(f => f.id === id))?.[0];
+    [900002, [{ id: 501, title: "默认收藏夹", aids: allAids.slice(8) }]],
+    [900009, [{ id: 901, title: "默认收藏夹", aids: allAids.slice(0, 6) }]],
+  ]);
+  const folderOf = (id: number) => [...folders.values()].flat().find(f => f.id === id);
+  const ownerOf = (id: number) => [...folders.entries()].find(([, list]) => list.some(f => f.id === id))?.[0];
+
+  return { folders, folderOf, ownerOf };
+}
 
 // ---------- 故障开关 ----------
 // match 是对「域名+路径」的子串匹配；kind 对应真实里出现过的几种失败（见 AGENTS.md 网络请求一节）
@@ -156,28 +165,14 @@ function formOrJson(raw: string, contentType: string | undefined): Record<string
 }
 
 // ---------- B 站接口 ----------
-const mediaOf = (aid: number, catalog: SandboxCatalog) => {
-  const index = catalog.videos.findIndex(video => video.aid === aid);
-  const video = catalog.videos[index];
-  const original = catalog.localSongs ? DEMO_FAV_MEDIA[index] : DEMO_FAV_MEDIA.find(m => m.id === aid);
-  if (!original || !video) throw new Error("沙盒歌曲不存在");
-  const media = catalog.localSongs
-    ? {
-        ...original,
-        id: video.aid,
-        bvid: video.bvid,
-        bv_id: video.bvid,
-        title: video.title,
-        intro: video.title,
-        duration: video.durationSec,
-        upper: { ...original.upper, name: video.author },
-      }
-    : original;
+const mediaOf = (aid: number) => {
+  const media = DEMO_FAV_MEDIA.find(m => m.id === aid);
+  if (!media) throw new Error("沙盒歌曲不存在");
   return state.zeroPlay ? { ...media, cnt_info: { ...media.cnt_info, play: 0 } } : media;
 };
 function folderInfo(folder: Folder, mid: number, catalog: SandboxCatalog) {
   const user = userOf(ACCOUNTS.find(a => a.mid === mid)!);
-  const aids = visibleFolderAids(folder, catalog);
+  const aids = folder.aids;
   return {
     id: folder.id,
     fid: folder.id,
@@ -217,79 +212,7 @@ const pcdnUrl = (song: number, mediaKey?: string) =>
 function videoOf(params: URLSearchParams, catalog: SandboxCatalog) {
   const bvid = params.get("bvid");
   const aid = Number(params.get("aid") ?? params.get("avid"));
-  return (
-    catalog.videos.find(v => v.bvid === bvid || v.aid === aid) ?? (catalog.localSongs ? undefined : DEMO_VIDEOS[0])
-  );
-}
-
-const omittedDemoVideo = Symbol("omitted-demo-video");
-
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
-}
-
-function localizeDemoResponse(value: unknown, catalog: SandboxCatalog): unknown {
-  if (Array.isArray(value)) {
-    return value.map(item => localizeDemoResponse(item, catalog)).filter(item => item !== omittedDemoVideo);
-  }
-  if (!value || typeof value !== "object") return value;
-  const input = value as Record<string, unknown>;
-  const related = asRecord(input.related_archive);
-  const history = asRecord(input.history);
-  const basic = asRecord(input.basic);
-  const modules = asRecord(input.modules);
-  const dynamic = asRecord(modules?.module_dynamic);
-  const major = asRecord(dynamic?.major);
-  const archive = asRecord(major?.archive);
-  const index = DEMO_VIDEOS.findIndex(
-    video =>
-      [input.bvid, input.bv_id, related?.bvid, history?.bvid, archive?.bvid].includes(video.bvid) ||
-      [input.aid, input.music_id, input.id, input.oid, input.rid_str, basic?.rid_str].some(
-        id => id !== undefined && String(id) === String(video.aid),
-      ),
-  );
-  if (index >= catalog.videos.length) return omittedDemoVideo;
-  const output: Record<string, unknown> = {};
-  for (const [key, item] of Object.entries(input)) {
-    const converted = localizeDemoResponse(item, catalog);
-    if (converted !== omittedDemoVideo) output[key] = converted;
-  }
-  if (index < 0) return output;
-  const original = DEMO_VIDEOS[index];
-  const video = catalog.videos[index];
-  for (const key of ["bvid", "bv_id"]) if (output[key] === original.bvid) output[key] = video.bvid;
-  for (const key of ["aid", "id", "music_id", "oid", "rid_str"]) {
-    if (String(output[key]) === String(original.aid)) {
-      output[key] = typeof output[key] === "string" ? String(video.aid) : video.aid;
-    }
-  }
-  if ("cid" in output) {
-    output.cid = typeof output.cid === "string" ? String(video.aid + 10) : video.aid + 10;
-  }
-  for (const key of ["title", "music_title", "archive_title"]) if (key in output) output[key] = video.title;
-  if (output.name === original.title) output.name = video.title;
-  if ("duration" in output) output.duration = typeof output.duration === "string" ? video.duration : video.durationSec;
-  if ("durationSec" in output) output.durationSec = video.durationSec;
-  if ("duration_text" in output) output.duration_text = video.duration;
-  if (typeof output.author === "string") output.author = video.author;
-  for (const key of ["author", "upper", "owner"]) {
-    const person = output[key];
-    if (person && typeof person === "object" && "name" in person) {
-      output[key] = { ...person, name: video.author };
-    }
-  }
-  if (typeof output.username === "string") output.username = video.author;
-  if (typeof output.author_name === "string") output.author_name = video.author;
-  if (typeof output.intro === "string") output.intro = video.title;
-  if (typeof output.link === "string") output.link = `https://www.bilibili.com/video/${video.bvid}`;
-  if (typeof output.uri === "string") output.uri = `https://www.bilibili.com/video/${video.bvid}`;
-  if (typeof output.id_str === "string" && output.id_str === `demo-dyn-${original.aid}`) {
-    output.id_str = `sandbox-local-${video.aid}`;
-  }
-  const localizedModules = asRecord(output.modules);
-  const moduleAuthor = asRecord(localizedModules?.module_author);
-  if (localizedModules && moduleAuthor) localizedModules.module_author = { ...moduleAuthor, name: video.author };
-  return output;
+  return catalog.videos.find(v => v.bvid === bvid || v.aid === aid) ?? DEMO_VIDEOS[0];
 }
 
 async function handleApi(
@@ -314,34 +237,27 @@ async function handleApi(
     return sendJson(response, 200, base(userOf(account)));
   }
 
-  if (catalog.localSongs && path.includes("wbi/search/type") && params.get("search_type") !== "bili_user") {
-    const keywords = (params.get("keyword") ?? "").toLowerCase().trim().split(/\s+/).filter(Boolean);
-    const result = catalog.videos.filter(video => {
-      const text = `${video.title} ${video.author}`.toLowerCase();
-      return keywords.every(keyword => text.includes(keyword));
-    });
-    return sendJson(
-      response,
-      200,
-      base({
-        seid: "sandbox-local",
-        page: 1,
-        pagesize: 20,
-        numResults: result.length,
-        numPages: result.length ? 1 : 0,
-        result,
-        suggest_keyword: "",
-      }),
-    );
-  }
-  if (catalog.localSongs && path.includes("main/suggest")) {
-    return sendJson(response, 200, {
-      code: 0,
-      result: { tag: catalog.videos.map(video => ({ value: video.title, name: video.title })) },
-    });
+  if (catalog.localSongs && (path.endsWith("/region/feed/rcmd") || path.endsWith("/ranking/v2"))) {
+    const guest = path.endsWith("/ranking/v2");
+    const size = Math.max(1, Number(params.get("request_cnt")) || 15);
+    const page = Math.max(1, Number(params.get("display_id")) || 1);
+    const videos = guest ? catalog.videos : catalog.videos.slice((page - 1) * size, page * size);
+    const list = videos.map(v => ({
+      aid: v.aid,
+      bvid: v.bvid,
+      cid: v.aid + 10,
+      title: v.title,
+      duration: v.durationSec,
+      stat: { view: v.play },
+      ...(guest
+        ? { pic: v.pic, owner: { mid: v.mid, name: v.author } }
+        : { cover: v.pic, author: { mid: v.mid, name: v.author } }),
+    }));
+    return sendJson(response, 200, base(guest ? { list } : { archives: list }));
   }
 
   if (path.startsWith("/x/v3/fav/")) {
+    const { folders, folderOf, ownerOf } = catalog.folders;
     const needLogin = path.includes("/resource/deal") || path.includes("/folder/created/list-all");
     if (needLogin && !account) return sendJson(response, 200, { code: -101, message: "账号未登录", ttl: 1 });
 
@@ -349,9 +265,7 @@ async function handleApi(
       const upMid = Number(params.get("up_mid")) || account?.mid || 0;
       const list = (folders.get(upMid) ?? []).map(f => folderInfo(f, upMid, catalog));
       const rid = Number(params.get("rid"));
-      const withState = rid
-        ? list.map(f => ({ ...f, fav_state: visibleFolderAids(folderOf(f.id)!, catalog).includes(rid) ? 1 : 0 }))
-        : list;
+      const withState = rid ? list.map(f => ({ ...f, fav_state: folderOf(f.id)!.aids.includes(rid) ? 1 : 0 })) : list;
       return sendJson(response, 200, base({ count: list.length, list: withState, has_more: false }));
     }
     if (path.includes("folder/collected/list")) return sendJson(response, 200, base({ count: 0, list: [] }));
@@ -365,23 +279,28 @@ async function handleApi(
       if (!folder) return sendJson(response, 200, { code: -404, message: "啥都木有", ttl: 1 });
       const ps = Number(params.get("ps")) || 20;
       const pn = Number(params.get("pn")) || 1;
-      const aids = visibleFolderAids(folder, catalog);
+      const aids = folder.aids;
       const page = aids.slice((pn - 1) * ps, pn * ps);
       return sendJson(
         response,
         200,
         base({
           info: folderInfo(folder, ownerOf(folder.id)!, catalog),
-          medias: page.map(aid => mediaOf(aid, catalog)),
+          medias: page.map(aid => mediaOf(aid)),
           has_more: pn * ps < aids.length,
           ttl: Math.floor(Date.now() / 1000),
         }),
       );
     }
+    if (catalog.localSongs && path.endsWith("/resource/infos")) {
+      const ids = (params.get("resources") ?? "").split(",").map(pair => Number(pair.split(":")[0]));
+      const selected = ids.filter(id => catalog.videos.some(video => video.aid === id));
+      return sendJson(response, 200, base(selected.map(id => mediaOf(id))));
+    }
     if (path.includes("resource/ids")) {
       const folder = folderOf(Number(params.get("media_id")));
-      const aids = folder ? visibleFolderAids(folder, catalog) : [];
-      const ids = aids.map(aid => mediaOf(aid, catalog)).map(m => ({ id: m.id, type: 2, bv_id: m.bvid, bvid: m.bvid }));
+      const aids = folder ? folder.aids : [];
+      const ids = aids.map(aid => mediaOf(aid)).map(m => ({ id: m.id, type: 2, bv_id: m.bvid, bvid: m.bvid }));
       return sendJson(response, 200, base(ids));
     }
     if (path.includes("resource/deal")) {
@@ -393,12 +312,12 @@ async function handleApi(
       const split = (value?: string) => (value ? value.split(",").map(Number) : []);
       for (const id of split(body.add_media_ids)) {
         const folder = own.find(f => f.id === id);
-        if (folder && !visibleFolderAids(folder, catalog).includes(rid)) folder.aids.unshift(rid);
+        if (folder && !folder.aids.includes(rid)) folder.aids.unshift(rid);
       }
       for (const id of split(body.del_media_ids)) {
         const folder = own.find(f => f.id === id);
         if (folder) {
-          folder.aids = folder.aids.filter(aid => visibleFolderAids({ ...folder, aids: [aid] }, catalog)[0] !== rid);
+          folder.aids = folder.aids.filter(aid => aid !== rid);
         }
       }
       return sendJson(response, 200, base({ prompt: false }));
@@ -414,7 +333,6 @@ async function handleApi(
         base(path.includes("pagelist") ? fixture.pages : { ...fixture, stat: { view: 100 }, pic: "" }),
       );
     const item = videoOf(params, catalog);
-    if (!item) return sendJson(response, 404, { code: -404, message: "沙盒歌曲不存在", ttl: 1 });
     const duration = catalog.localSongs ? item.durationSec : SANDBOX_AUDIO_SECONDS;
     const pages = [{ cid: item.aid + 10, page: 1, part: "正片", duration, first_frame: item.pic }];
     if (path.includes("player/pagelist")) return sendJson(response, 200, base(pages));
@@ -439,12 +357,11 @@ async function handleApi(
       v => v.bvid === params.get("bvid") && v.pages.some(p => String(p.cid) === params.get("cid")),
     );
     const item = review ?? videoOf(params, catalog);
-    if (!item) return sendJson(response, 404, { code: -404, message: "沙盒歌曲不存在", ttl: 1 });
-    const localSong = review ? undefined : catalog.localSongs?.find(song => song.aid === item.aid);
+    const localSong = review ? undefined : catalog.pick(params.get("session"));
     const duration = localSong?.duration ?? SANDBOX_AUDIO_SECONDS;
     const variant = review
       ? (review.song + review.version + review.pages.findIndex(p => String(p.cid) === params.get("cid"))) % 3
-      : item.aid;
+      : (localSong?.aid ?? item.aid);
     const mediaKey = review ? "review" : catalog.mediaKey;
     const upos = uposUrl(variant, mediaKey);
     const primary = state.pcdn ? pcdnUrl(variant, mediaKey) : upos;
@@ -477,9 +394,8 @@ async function handleApi(
     );
   }
 
-  // 本机模式要同步替换列表引用，避免展示一首歌却播放另一首。
   const result = offlineDemoResponse({ url: path, method, params: Object.fromEntries(params), data: body });
-  return sendJson(response, 200, catalog.localSongs ? localizeDemoResponse(result, catalog) : result);
+  return sendJson(response, 200, result);
 }
 
 async function handlePassport(path: string, request: IncomingMessage, response: ServerResponse) {
@@ -624,12 +540,63 @@ async function applyFault(target: string, response: ServerResponse) {
   }
 }
 
-export const createSandboxBilibiliServer = (options: { musicManifest?: string } = {}) => {
+interface MusicControl {
+  key: string;
+  stage: (musicMode: SandboxMusicAction) => ReturnType<typeof stageMusic>;
+}
+
+export const createSandboxBilibiliServer = (options: { musicManifest?: string; musicControl?: MusicControl } = {}) => {
   const manifest = options.musicManifest ?? process.env.BIU_SANDBOX_MUSIC_MANIFEST;
-  const catalog = makeCatalog(manifest ? loadSandboxLocalSongs(manifest) : undefined);
+  let catalog = makeCatalog(manifest ? loadSandboxLocalSongs(manifest) : undefined);
+  const music = options.musicControl;
+  let source: SandboxMusicStatus["source"] = !manifest
+    ? "synthetic"
+    : (JSON.parse(readFileSync(manifest, "utf8")) as { source?: string }).source === "builtin"
+      ? "builtin"
+      : "custom";
+  let busy = false;
+  const status = (): SandboxMusicStatus => ({ source, count: catalog.localSongs?.length ?? 0 });
+  async function musicRequest(request: IncomingMessage, response: ServerResponse) {
+    if (!music?.key || request.headers["x-biu-music-key"] !== music.key)
+      return sendJson(response, 403, { message: "仅接受本机沙盒菜单请求" });
+    if (request.method === "GET") return sendJson(response, 200, status());
+    if (request.method !== "POST") return sendJson(response, 405, { message: "请求方法无效" });
+    let action: unknown;
+    try {
+      const body = JSON.parse(await readBody(request)) as Record<string, unknown>;
+      if (Object.keys(body).length === 1) action = body.action;
+    } catch {
+      return sendJson(response, 400, { message: "音乐库请求格式错误" });
+    }
+    if (action !== "pick-music" && action !== "pick-folder" && action !== "builtin")
+      return sendJson(response, 400, { message: "未知音乐库操作" });
+    if (busy) return sendJson(response, 409, { message: "正在选择或导入音乐" });
+    busy = true;
+    try {
+      const staged = await music.stage(action);
+      if (!staged) return sendJson(response, 200, { ...status(), cancelled: true });
+      const next = makeCatalog(loadSandboxLocalSongs(staged.manifest));
+      // 音源热切换不能重置当前模拟账号的收藏夹。验证和落盘都通过后才发布新曲库。
+      next.folders = catalog.folders;
+      staged.commit();
+      catalog = next;
+      source = action === "builtin" ? "builtin" : "custom";
+      return sendJson(response, 200, status());
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "";
+      const message = reason.includes("FFmpeg")
+        ? "转换音频需要安装 FFmpeg"
+        : reason.startsWith("所选目录没有")
+          ? "文件夹内没有支持的歌曲"
+          : "导入失败，请检查音频格式、文件权限及本机选择器";
+      return sendJson(response, 422, { message });
+    } finally {
+      busy = false;
+    }
+  }
   return http.createServer((request, response) => {
     void (async () => {
-      if (catalog.localSongs) {
+      if (catalog.localSongs || music) {
         const host = request.headers.host?.toLowerCase();
         const port = request.socket.localPort;
         if (!port || (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`)) {
@@ -637,6 +604,7 @@ export const createSandboxBilibiliServer = (options: { musicManifest?: string } 
         }
       }
       const url = new URL(request.url ?? "/", "http://sandbox.local");
+      if (url.pathname === CONTROL_PREFIX + "music") return musicRequest(request, response);
       if (url.pathname.startsWith(CONTROL_PREFIX)) {
         return handleControl(url.pathname.slice(CONTROL_PREFIX.length), url.searchParams, request, response);
       }
@@ -719,7 +687,6 @@ export const createSandboxBilibiliServer = (options: { musicManifest?: string } 
       // PCDN 节点：连上了但一直不出数据，和真实「卡死」一样
       if (host.endsWith(".mcdn.bilivideo.cn")) return;
       if (host === "interface.music.163.com") {
-        if (catalog.localSongs) return sendJson(response, 200, { code: 200, result: { songs: [] } });
         if (path === "/api/search/get")
           return sendJson(response, 200, sandboxNeteaseSearch(url.searchParams.get("s") ?? ""));
         if (path === "/api/song/lyric")
@@ -737,7 +704,17 @@ export const createSandboxBilibiliServer = (options: { musicManifest?: string } 
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const port = Number(process.env.PORT ?? 3010);
-  createSandboxBilibiliServer().listen(port, "127.0.0.1", () => {
+  const key = process.env.BIU_SANDBOX_MUSIC_KEY;
+  const dataRoot = process.env.BIU_SANDBOX_DATA_ROOT;
+  createSandboxBilibiliServer({
+    musicControl:
+      key && dataRoot
+        ? {
+            key,
+            stage: musicMode => stageMusic({ musicMode, dataRoot, bilibiliPort: port }),
+          }
+        : undefined,
+  }).listen(port, "127.0.0.1", () => {
     console.log(`[sandbox-bilibili] 假 B 站 http://127.0.0.1:${port}`);
   });
 }

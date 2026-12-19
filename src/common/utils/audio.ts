@@ -6,6 +6,7 @@ import { isBilibiliMediaProxyUrl } from "@shared/bilibili-web-proxy";
 
 import { audioQualitySort } from "../constants/audio";
 import { VideoFnval } from "../constants/video";
+import { isSandbox } from "../offline-demo";
 import { assertNotRateLimitedResponse, toBiliRateLimitError } from "./bili-rate-limit";
 import { readDashAudioSegmentBase, type DashAudioSegmentBase } from "./dash-audio-index";
 import { getPlaybackUrlExpiry, isPlaybackUrlExpiring } from "./playback-url";
@@ -23,6 +24,8 @@ const RESOURCE_GONE_CODES = new Set([-404, 62002, 62012, 7201006]);
 export const isResourceGoneCode = (code?: number): boolean => typeof code === "number" && RESOURCE_GONE_CODES.has(code);
 
 interface DashPlaybackSource {
+  sandboxTurn?: string;
+  duration?: number;
   audioUrl?: string;
   audioUrlCandidates?: string[];
   audioCodecs?: string;
@@ -88,14 +91,16 @@ export async function getDashUrl(
   bvid: string,
   cid: string | number,
   audioQuality: AudioQuality = "auto",
-  config?: { signal?: AbortSignal },
+  config?: { signal?: AbortSignal; sandboxTurn?: string; previousTurn?: string },
 ): Promise<DashPlaybackSource> {
   try {
+    const sandboxTurn = isSandbox ? (config?.sandboxTurn ?? crypto.randomUUID()) : undefined;
     const getUrlInfoRes = await getPlayerPlayurl(
       {
         bvid,
         cid,
         fnval: VideoFnval.AllDash,
+        ...(sandboxTurn && { session: config?.previousTurn ? sandboxTurn + "." + config.previousTurn : sandboxTurn }),
       },
       config,
     );
@@ -134,6 +139,7 @@ export async function getDashUrl(
     );
     return {
       ...describeDashAudio(selectAudioByQuality(audioList, audioQuality)),
+      ...(sandboxTurn && { sandboxTurn, duration: getUrlInfoRes?.data?.dash?.duration }),
       isLossless: false,
       videoUrl,
     };
