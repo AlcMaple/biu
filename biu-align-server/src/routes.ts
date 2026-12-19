@@ -23,9 +23,11 @@ import {
   type RecognizedInput,
   type RecognizedWordTimings,
 } from "./lib/recognized.js";
+import { Replacements } from "./lib/replacements.js";
 import { OTHER_TYPES, type OtherType, type Report, type ReportStore } from "./lib/reports.js";
 
 export interface RouteDeps {
+  replacements?: Replacements;
   queue: AlignQueue;
   cache: AlignmentCache;
   failures: FailureCache;
@@ -170,6 +172,35 @@ export function createRouter(deps: RouteDeps): Router {
     }
   };
 
+  const replacements = deps.replacements ?? new Replacements(submissions, cache);
+  router.use("/replacements", (_req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    next();
+  });
+  router.post(
+    "/replacements/lookup",
+    requireAuth,
+    limiter,
+    wrap(async (req, res) => res.json(await replacements.lookup(req.body?.groups))),
+  );
+  router.post(
+    "/replacements/parts",
+    requireAuth,
+    limiter,
+    wrap(async (req, res) => res.json(await replacements.parts(req.mid!, req.body ?? {}))),
+  );
+  router.post(
+    "/replacements/verify",
+    requireAuth,
+    limiter,
+    wrap(async (req, res) => res.json(await replacements.verify(req.mid!, req.body ?? {}))),
+  );
+  router.post(
+    "/replacements/search",
+    requireAuth,
+    limiter,
+    wrap(async (req, res) => res.json(await replacements.search(req.mid!, req.body?.keyword, req.body?.page))),
+  );
   router.get("/health", (_req, res) => {
     res.json({ ok: true, ts: Date.now() });
   });

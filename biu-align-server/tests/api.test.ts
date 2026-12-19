@@ -177,6 +177,15 @@ describe("自动对齐 → 所有人可用；上传 / 报错 → 管理员处理
     expect(Object.keys(pub.json.alignment).sort()).toEqual(PUBLIC_KEYS);
     expect(pub.json).toMatchObject({ source: "auto", alignment: { lyricsHash: done.json.alignment.lyricsHash } });
 
+    const lookup = await call("POST", "/replacements/lookup", "2", { groups: [["测试投稿"]] });
+    expect(lookup.cache).toBe("no-store");
+    expect(lookup.json[0][0]).toMatchObject({
+      source: "auto",
+      bvid: BV,
+      cid: "1",
+      lyricsHash: done.json.alignment.lyricsHash,
+    });
+    expect((await call("POST", "/replacements/lookup", undefined, { groups: [] })).status).toBe(401);
     const other = await call("POST", "/align/jobs", "2", {
       bvid: BV,
       cid: 1,

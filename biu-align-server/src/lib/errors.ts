@@ -3,6 +3,12 @@ import type { NextFunction, Request, Response } from "express";
 // 每种失败给出用户能据此行动的文案，不做统一兜底：被 B 站限流、歌词不对、服务器出错，用户该做的事完全不同，
 // 统一说「网络请求失败」会让人反复手动重试，反而把限流打得更狠（AGENTS.md「错误处理」）。
 const CATALOG = {
+  INDEX_UNAVAILABLE: [503, "推荐索引暂不可用"],
+  CHECK_UNKNOWN: [502, "暂时无法核实 B 站返回的信息，请稍后再试"],
+  VIDEO_DELETED: [404, "该投稿已删除"],
+  PART_REQUIRED: [409, "该投稿包含多个分 P，请选择明确的分 P"],
+  SEARCH_EXPIRED: [409, "搜索结果已过期，请重新搜索"],
+
   BAD_REQUEST: [400, "请求参数不对"],
   UNAUTHORIZED: [401, "登录已过期，请重新登录 B 站后再试"],
   FORBIDDEN: [403, "只有审核员可以做这个操作"],

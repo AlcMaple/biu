@@ -14,6 +14,7 @@ import { decodeLocalAudio } from "./lib/local-audio.js";
 import { mockDownloadAudio, mockDownloadVideo, mockGetVideoPage, mockRunScreen, mockRunWorker } from "./lib/mock.js";
 import { AlignQueue } from "./lib/queue.js";
 import { RecognizedStore } from "./lib/recognized.js";
+import { Replacements } from "./lib/replacements.js";
 import { ReportStore } from "./lib/reports.js";
 import { ScreenQueue } from "./lib/screen-queue.js";
 import { runScreen } from "./lib/screen-worker.js";
@@ -25,7 +26,9 @@ const cache = new AlignmentCache(config.dataDir, mock ? "mock" : undefined);
 const failures = new FailureCache(config.dataDir, mock ? "mock" : undefined);
 const drafts = new DraftStore(config.dataDir, mock ? "mock" : undefined);
 const inputs = new InputStore(config.dataDir, mock ? "mock" : undefined);
-const submissions = new SubmissionStore(config.dataDir);
+const submissions = new SubmissionStore(mock ? path.join(config.dataDir, "mock") : config.dataDir);
+const replacements = new Replacements(submissions, cache);
+const pageWithEvidence = (bvid: string, cid: string) => getVideoPage(bvid, cid, view => replacements.remember(view));
 const reports = new ReportStore(config.dataDir);
 const feedbacks = new FeedbackStore(config.dataDir);
 const recognized = new RecognizedStore(config.dataDir);
@@ -35,7 +38,7 @@ const queue = new AlignQueue({
   drafts,
   inputs,
   runWorker: mock ? mockRunWorker(config.mockDelayMs) : runWorker,
-  getVideoPage: mock ? mockGetVideoPage : getVideoPage,
+  getVideoPage: mock ? mockGetVideoPage : pageWithEvidence,
   downloadAudio: mock ? mockDownloadAudio : downloadAudio,
   decodeLocalAudio: (source, format, destination) =>
     decodeLocalAudio(source, format, destination, config.maxDurationSec),
@@ -48,7 +51,7 @@ const queue = new AlignQueue({
 const screen = new ScreenQueue({
   recognized,
   runScreen: mock ? mockRunScreen(config.mockDelayMs) : runScreen,
-  getVideoPage: mock ? mockGetVideoPage : getVideoPage,
+  getVideoPage: mock ? mockGetVideoPage : pageWithEvidence,
   downloadVideo: mock ? mockDownloadVideo : downloadVideo,
   workDir: config.workDir,
 });
@@ -56,7 +59,8 @@ const screen = new ScreenQueue({
 // 私有任务不会跨重启恢复，异常退出留下的原音频和临时文件随启动清理。
 await rm(path.join(config.workDir, "private-local-align"), { recursive: true, force: true });
 
-createApp({
+const app = createApp({
+  replacements,
   queue,
   cache,
   failures,
@@ -69,7 +73,8 @@ createApp({
   screen,
   rateLimitPerMinute: config.rateLimitPerMinute,
   corsOrigin: config.corsOrigin,
-}).listen(config.port, "127.0.0.1", () => {
+});
+app.listen(config.port, "127.0.0.1", () => {
   console.log(`[biu-align-server] listening on http://127.0.0.1:${config.port}`);
   if (mock) console.warn("[biu-align-server] mock 模式：不访问 B 站、不跑 Python，对齐结果是假的，只用于开发");
   if (!config.adminMids.size) console.warn("[biu-align-server] ADMIN_MIDS 为空，提交的歌词没有人能审核");

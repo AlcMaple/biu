@@ -45,7 +45,15 @@ export interface Published {
 export class SubmissionStore {
   private chain: Promise<unknown> = Promise.resolve();
 
-  constructor(private readonly dataDir: string) {}
+  constructor(readonly dataDir: string) {}
+  onPublication?: (bvid: string, cid: string) => Promise<void>;
+  private async changed(bvid: string, cid: string) {
+    try {
+      await this.onPublication?.(bvid, cid);
+    } catch (error) {
+      console.error("更新推荐索引失败", error);
+    }
+  }
 
   private dir() {
     return path.join(this.dataDir, "submissions");
@@ -89,6 +97,7 @@ export class SubmissionStore {
       if (cur?.lyricsHash !== lyricsHash) return false;
       await this.markSuperseded(cur);
       await rm(this.approvedFile(bvid, cid), { force: true });
+      await this.changed(bvid, cid);
       return true;
     });
   }
@@ -99,11 +108,12 @@ export class SubmissionStore {
     if (old) await writeJsonAtomic(this.file(old.id), { ...old, status: "superseded" });
   }
 
-  private writePublished(input: Omit<Published, "approvedAt">) {
-    return writeJsonAtomic(this.approvedFile(input.bvid, input.cid), {
+  private async writePublished(input: Omit<Published, "approvedAt">) {
+    await writeJsonAtomic(this.approvedFile(input.bvid, input.cid), {
       ...input,
       approvedAt: Date.now(),
     } satisfies Published);
+    await this.changed(input.bvid, input.cid);
   }
 
   private async replacePublished(input: Omit<Published, "approvedAt">) {

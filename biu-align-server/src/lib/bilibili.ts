@@ -91,14 +91,19 @@ export interface VideoPage {
   durationSec: number;
 }
 
-interface ViewData {
+export interface ViewData {
+  aid: number;
+  bvid: string;
+  videos: number;
+  owner?: { name: string };
   title: string;
-  pages: { cid: number; part: string; duration: number }[];
+  pages: { cid: number; page: number; part: string; duration: number }[];
 }
 
 // cid 必须属于这个 bvid：客户端传什么就拉什么，等于让任何人借服务器带宽下载任意视频
-export async function getVideoPage(bvid: string, cid: string): Promise<VideoPage> {
+export async function getVideoPage(bvid: string, cid: string, remember?: (view: ViewData) => void): Promise<VideoPage> {
   const view = await biliGet<ViewData>(`https://api.bilibili.com/x/web-interface/view?bvid=${bvid}`);
+  if (view.bvid === bvid) remember?.(view);
   const page = view.pages.find(p => String(p.cid) === cid);
   if (!page) throw new AlignError("VIDEO_NOT_FOUND", `cid ${cid} 不属于 ${bvid}`);
   if (page.duration > config.maxDurationSec) throw new AlignError("VIDEO_TOO_LONG");
@@ -186,5 +191,30 @@ export async function downloadVideo(page: VideoPage, dest: string): Promise<void
   await downloadFirstGood(streamUrls(videos[0]), dest, MAX_VIDEO_BYTES, {
     pcdnOnly: "VIDEO_PCDN_ONLY",
     failed: "VIDEO_DOWNLOAD_FAILED",
+  });
+}
+
+// 审核动作没有获取设备标识、签名或跟随跳转的预算；只读公开接口。
+export async function singlePublicRequest<T>(path: string, alreadyKnown?: () => Promise<T | undefined>): Promise<T> {
+  if (config.alignWorker === "mock") throw new AlignError("CHECK_UNKNOWN");
+  const deadline = Date.now() + 12000;
+  return throttled(async () => {
+    const existing = await alreadyKnown?.();
+    if (existing) return existing;
+    if (Date.now() >= deadline) throw new AlignError("CHECK_UNKNOWN");
+    const res = await fetch("https://api.bilibili.com" + path, {
+      redirect: "error",
+      headers: { "User-Agent": UA, Referer: "https://www.bilibili.com/" },
+      signal: AbortSignal.timeout(Math.min(8000, Math.max(1, deadline - Date.now()))),
+    }).catch(() => {
+      throw new AlignError("CHECK_UNKNOWN");
+    });
+    if ([412, 429].includes(res.status)) throw new AlignError("BILIBILI_RATE_LIMITED");
+    if (res.status !== 200) throw new AlignError("CHECK_UNKNOWN");
+    const body = (await res.json()) as BiliEnvelope<T>;
+    if (body.code === 62002 && /已删除|已被删除/.test(body.message ?? "")) throw new AlignError("VIDEO_DELETED");
+    if ([-352, -412].includes(body.code)) throw new AlignError("BILIBILI_RATE_LIMITED");
+    if (body.code !== 0 || !body.data) throw new AlignError("CHECK_UNKNOWN");
+    return body.data;
   });
 }
