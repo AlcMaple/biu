@@ -108,6 +108,8 @@ export class PcmRecorder {
   private sink: GainNode | null = null;
   /** 最近一段的峰值，用于提示"声音太小" */
   peak = 0;
+  maxPeak = 0;
+  private stopped = false;
 
   constructor() {
     const Ctor =
@@ -126,7 +128,8 @@ export class PcmRecorder {
   }
 
   async start(stream: MediaStream) {
-    if (this.ctx.state === "suspended") await this.ctx.resume().catch(() => {});
+    if (this.ctx.state !== "running") await this.ctx.resume();
+    if (this.stopped || this.ctx.state !== "running") throw new Error("音频采集未启动");
     this.source = this.ctx.createMediaStreamSource(stream);
     this.processor = this.ctx.createScriptProcessor(4096, 1, 1);
     this.processor.onaudioprocess = e => {
@@ -137,6 +140,7 @@ export class PcmRecorder {
         if (v > peak) peak = v;
       }
       this.peak = peak;
+      this.maxPeak = Math.max(this.maxPeak, peak);
       this.chunks.push(new Float32Array(data));
       this.total += data.length;
     };
@@ -163,6 +167,10 @@ export class PcmRecorder {
   }
 
   stop() {
+    if (this.stopped) return;
+    this.stopped = true;
+    this.chunks = [];
+    this.total = 0;
     if (this.processor) this.processor.onaudioprocess = null;
     try {
       this.source?.disconnect();

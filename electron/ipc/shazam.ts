@@ -39,7 +39,7 @@ const shazam = new Shazam();
 
 export function registerShazamHandlers() {
   /**
-   * 「系统声音」识曲：渲染端调用 getDisplayMedia，这里直接选中主屏并开启 loopback 音频。
+   * 「系统声音」识曲：渲染端调用 getDisplayMedia，这里用请求窗口作为视频源，开启 loopback 音频。
    * macOS 13+ 走 ScreenCaptureKit，Windows 走 WASAPI loopback；旧的 chromeMediaSource=desktop 约束在 macOS 上拿不到音频。
    */
   app.whenReady().then(() => {

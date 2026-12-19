@@ -308,6 +308,9 @@ export function createWebLyricsProxyHandler(options: WebLyricsProxyHandlerOption
       });
       if (!upstream.ok) {
         upstreamDetail = `status=${upstream.status} cf-ray=${upstream.headers.get("cf-ray") ?? "-"}`;
+        if (url.pathname === WEB_LYRICS_PROXY_PATHS.neteaseAudioMatch && upstream.status === 429) {
+          throw new ProxyRequestError("识曲请求过于频繁，请稍后再试", 429);
+        }
         throw new ProxyRequestError("歌词服务暂不可用", 502);
       }
 
