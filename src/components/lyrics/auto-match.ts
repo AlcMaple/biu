@@ -4,10 +4,11 @@ import type { ProviderLyricsCandidate } from "@shared/lyrics-providers";
 import platform from "@/platform";
 import { classifyLyricText } from "@shared/instrumental-lyrics";
 
+import { extractTitleCandidates, normalize, extractThemeTitle } from "../../../biu-align-server/src/lib/song-identity";
 import { neteaseLyricsSelection } from "./netease-lyrics";
 import { parseLrc } from "./parse-lrc";
 import { buildProviderAdoption, PROVIDER_LABELS } from "./provider-lyrics";
-import { foldVariants } from "./variant-fold";
+export { extractTitleCandidates };
 
 // 改动提取或打分后升级，只重匹配自动缓存；手动采用的歌词保留。案例见 docs/lyrics/自动匹配歌词-错误案例.md。
 // 4：标题像填词歌的不再按标题搜（会配上原曲歌词），改从视频画面识别；旧版本按原曲配错的共享结果随之作废
@@ -19,7 +20,7 @@ const NETEASE_TYPE_SONG = 1;
 /** 视频时长与曲库时长允许的最大差距（秒）：翻唱/搬运常有前后奏差异，过严会漏，过松会配错歌 */
 const MAX_DURATION_DIFF = 12;
 const SEARCH_LIMIT = 15;
-const MAX_CANDIDATES = 4;
+
 const MAX_LYRICS_TRIES = 3;
 /** 同一首歌的相邻两次外部请求之间的最小间隔（毫秒），避免触发上游限流 */
 const REQUEST_GAP_MS = 700;
@@ -79,80 +80,6 @@ const providerAvailable = (provider: LyricsProvider) => {
 };
 
 const markProviderSent = (provider: LyricsProvider) => providerSentAt.get(provider)?.push(Date.now());
-
-const BRACKET_PAIRS = /【[^】]*】|\[[^\]]*\]|（[^）]*）|\([^)]*\)|「[^」]*」|『[^』]*』|“[^”]*”|"[^"]*"/g;
-const BOOK_QUOTE = /《([^》]+)》/;
-const CORNER_QUOTE = /[「『]([^」』]+)[」』]/;
-// 无引号时只认大写标记，避免把 Ed Sheeran 或 In The End 当成主题歌说明。
-const SONG_MARK =
-  /(?:\b(?:OP|ED|OST)\d*(?![a-zA-Z])(?:\s*主题[曲歌])?|插曲|主题[曲歌]|片头[曲歌]|片尾[曲歌]|角色歌)\s*[:：]?\s*/;
-const SONG_MARK_BEFORE_CORNER =
-  /(?:\b(?:OP|ED|OST|IN)\d*(?![a-z])(?:\s*主题[曲歌])?|插曲|主题[曲歌]|片头[曲歌]|片尾[曲歌]|角色歌)\s*[:：]?\s*[「『]([^」』]+)[」』]/i;
-const ARTIST_LIST = /[、,，&＆]/;
-const SEPARATORS = /\s*[-－—–]\s*|\s*\/\s*|\s+covered?\s+by\s+|\s*cover\s*[:：]?\s+|\s+feat\.?\s+/i;
-// 英文噪声词必须是独立单词：不加边界时「Redo」里的 ed 会被当成 ED 删成「R o」
-/** 标题里的非歌名噪声词；遇到新的噪声往这里补 */
-const NOISE_WORDS =
-  /(翻唱|翻调|填词|中字|搬运|官方|原创|完整版|高音质|动态歌词|歌词版|歌词|字幕版|无损|(?<![a-z])(?:MV|PV|Official|Lyric\s*Video|Hi-?Res|OP\d*|ED\d*)(?![a-z]))/gi;
-
-// 「$・¥・€」这类纯符号歌名剥掉标点符号后是空串，会让它与任何曲库结果都对不上；此时退回只去空白，保留符号本身
-const normalize = (s: string) => {
-  const folded = foldVariants(s.normalize("NFKC").toLowerCase());
-  return folded.replace(/[\s\p{P}\p{S}]/gu, "") || folded.replace(/\s/g, "");
-};
-
-const cleanTitle = (s: string) =>
-  s
-    .replace(NOISE_WORDS, " ")
-    .replace(/\s+YH\s*$/i, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-
-const extractThemeTitle = (rawTitle: string) => {
-  const corner = rawTitle.match(SONG_MARK_BEFORE_CORNER)?.[1];
-  if (corner) return cleanTitle(corner);
-  const stripped = rawTitle.replace(BRACKET_PAIRS, " ").replace(/《[^》]*》/g, " ");
-  const mark = SONG_MARK.exec(stripped);
-  if (!mark) return "";
-  return cleanTitle(stripped.slice(mark.index + mark[0].length).split(SEPARATORS)[0]);
-};
-
-// 「」可能是歌名，也可能是歌词摘句；保留多个候选，由曲库的歌名、歌手和时长裁决。
-export const extractTitleCandidates = (rawTitle: string): string[] => {
-  const out: string[] = [];
-  const push = (s?: string) => {
-    const t = s ? cleanTitle(s) : "";
-    if (t && !out.includes(t)) out.push(t);
-  };
-
-  push(extractThemeTitle(rawTitle));
-  push(rawTitle.match(BOOK_QUOTE)?.[1]);
-
-  const stripped = rawTitle
-    .replace(/\s*covered?\s+by\s+.*$/i, " ")
-    .replace(BRACKET_PAIRS, " ")
-    .replace(/\s+\S{1,12}(?:翻唱|翻调)/g, " ")
-    .replace(/《[^》]*》/g, " ");
-  const parts = stripped
-    .split(SEPARATORS)
-    .map(p => p.replace(NOISE_WORDS, " ").trim())
-    .filter(Boolean);
-  const corner = rawTitle.match(CORNER_QUOTE)?.[1];
-
-  if (parts.length > 1) {
-    // 「歌手-歌名」与「歌名-歌手」都常见，两侧都当候选，让曲库结果裁决
-    // 含顿号/逗号的多半是歌手列表，排到最后
-    const reversed = parts.slice().reverse();
-    [...reversed.filter(p => !ARTIST_LIST.test(p)), ...reversed.filter(p => ARTIST_LIST.test(p))].forEach(push);
-    push(corner);
-  } else {
-    push(corner);
-    push(parts[0]);
-  }
-  push(stripped);
-  push(rawTitle.replace(BRACKET_PAIRS, " "));
-  return out.slice(0, MAX_CANDIDATES);
-};
 
 /** 供手动搜索弹窗作默认关键词 */
 export const extractSongInfo = (rawTitle: string) => ({
