@@ -13,12 +13,18 @@ import clsx from "classnames";
 import IconButton from "@/components/icon-button";
 import { usePlayList } from "@/store/play-list";
 
-const MusicPlayControl = ({ appearance = "default" }: { appearance?: "default" | "fancy" }) => {
+const MusicPlayControl = ({
+  appearance = "default",
+  preview,
+}: {
+  appearance?: "default" | "fancy";
+  preview?: { playing: boolean; loading: boolean; toggle: () => void; stop: () => void };
+}) => {
   const prev = usePlayList(state => state.prev);
   const next = usePlayList(state => state.next);
   const list = usePlayList(state => state.list);
   const togglePlay = usePlayList(state => state.togglePlay);
-  const isPlaying = usePlayList(state => state.isPlaying);
+  const isPlaying = usePlayList(state => preview?.playing ?? state.isPlaying);
 
   const isEmptyPlayList = list.length === 0;
   const isSingle = list.length === 1;
@@ -28,19 +34,35 @@ const MusicPlayControl = ({ appearance = "default" }: { appearance?: "default" |
 
   return (
     <div className={clsx("flex items-center justify-center", fancy ? "fancy-player-controls" : "space-x-6")}>
-      <IconButton radius="md" onPress={prev} isDisabled={isEmptyPlayList || isSingle} aria-label="上一首">
+      <IconButton
+        radius="md"
+        onPress={() => {
+          preview?.stop();
+          prev();
+        }}
+        isDisabled={isEmptyPlayList || isSingle}
+        aria-label="上一首"
+      >
         <RiSkipBackFill size={22} />
       </IconButton>
       <IconButton
-        isDisabled={isEmptyPlayList}
+        isDisabled={preview ? preview.loading : isEmptyPlayList}
         radius="full"
-        onPress={togglePlay}
+        onPress={preview?.toggle ?? togglePlay}
         className={fancy ? "fancy-player-control-play" : "size-12 min-w-12"}
         aria-label={isPlaying ? "暂停" : "播放"}
       >
         {isPlaying ? <PauseIcon size={fancy ? 28 : 48} /> : <PlayIcon size={fancy ? 28 : 48} />}
       </IconButton>
-      <IconButton radius="md" onPress={next} isDisabled={isEmptyPlayList || isSingle} aria-label="下一首">
+      <IconButton
+        radius="md"
+        onPress={() => {
+          preview?.stop();
+          next();
+        }}
+        isDisabled={isEmptyPlayList || isSingle}
+        aria-label="下一首"
+      >
         <RiSkipForwardFill size={22} />
       </IconButton>
     </div>

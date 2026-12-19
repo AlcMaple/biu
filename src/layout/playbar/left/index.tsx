@@ -1,32 +1,34 @@
-import React, { useMemo } from "react";
 import { useNavigate } from "react-router";
 
 import { Chip } from "@heroui/react";
-import { RiMusic2Line } from "@remixicon/react";
+import { RiMusic2Line, RiCloseLine } from "@remixicon/react";
 import clsx from "classnames";
 
 import { openBiliVideoLink } from "@/common/utils/url";
+import IconButton from "@/components/icon-button";
 import Image from "@/components/image";
 import MusicFavButton from "@/components/music-fav-button";
 import MusicThumb from "@/components/music-thumb";
 import { isWeb } from "@/platform";
 import { useModalStore } from "@/store/modal";
-import { usePlayList } from "@/store/play-list";
 import { useUser } from "@/store/user";
+
+import { useBarTrack } from "../use-bar-track";
 
 const LeftControl = () => {
   const navigate = useNavigate();
   const user = useUser(s => s.user);
   const open = useModalStore(s => s.openFullScreenPlayer);
-  const list = usePlayList(s => s.list);
-  const playId = usePlayList(s => s.playId);
-
-  const playItem = useMemo(() => list.find(item => item.id === playId), [list, playId]);
+  const { playItem, stop } = useBarTrack();
   const isClickable = Boolean(playItem && playItem.source !== "local");
 
   return (
     <div className="flex h-full w-full items-center justify-start space-x-2">
-      <div data-id="full-screen-player-open" className="flex-none cursor-pointer" onClick={open}>
+      <div
+        data-id="full-screen-player-open"
+        className={clsx("flex-none", !stop && "cursor-pointer")}
+        onClick={stop ? undefined : open}
+      >
         <Image
           radius="md"
           src={playItem?.pageCover || playItem?.cover}
@@ -79,8 +81,13 @@ const LeftControl = () => {
         </span>
       </div>
       <div className="flex items-center">
-        {Boolean(playItem) && playItem?.source === "local" && <MusicFavButton />}
-        {Boolean(user?.isLogin) && Boolean(playItem) && playItem?.source !== "local" && (
+        {stop && (
+          <IconButton aria-label="结束试听" onPress={stop}>
+            <RiCloseLine size={18} />
+          </IconButton>
+        )}
+        {!stop && Boolean(playItem) && playItem?.source === "local" && <MusicFavButton />}
+        {!stop && Boolean(user?.isLogin) && Boolean(playItem) && playItem?.source !== "local" && (
           <>
             <MusicFavButton />
             <MusicThumb />

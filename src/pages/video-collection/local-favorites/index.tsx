@@ -54,8 +54,10 @@ import AsyncButton from "@/components/async-button";
 import IconButton from "@/components/icon-button";
 import InvalidLogModal from "@/components/invalid-log";
 import ManualSearchModal from "@/components/invalid-log/manual-search";
+import { togglePreview } from "@/components/invalid-log/use-preview";
 import MusicListItem from "@/components/music-list-item";
 import MusicListHeader, { type MusicListSortKey } from "@/components/music-list-item/header";
+import RowPlayButton from "@/components/row-play-button";
 import ScrollContainer, { type ScrollRefObject } from "@/components/scroll-container";
 import SearchWithSort from "@/components/search-with-sort";
 import { TagFilterPopover } from "@/components/tag-popover";
@@ -67,6 +69,7 @@ import { type LocalFavItem, useLocalFavItemsStore } from "@/store/local-fav-item
 import { useModalStore } from "@/store/modal";
 import { isSame, usePlayList } from "@/store/play-list";
 import { usePlaylistSession } from "@/store/playlist-session";
+import { useReplacementPreview } from "@/store/replacement-preview";
 import { useSettings } from "@/store/settings";
 import { getItemTagIdsFromMap, useTagStore } from "@/store/tags";
 
@@ -235,6 +238,24 @@ const LocalFavorites = () => {
     [logs],
   );
   const logCount = proposals.size;
+  const previewLog = useReplacementPreview(s => s.active?.log);
+  const previewPlaying = useReplacementPreview(s => s.active?.playing);
+  const previewLoading = useReplacementPreview(s => s.active?.loading);
+  const previewButton = (item: LocalFavItem) => {
+    const log = proposals.get(String(item.rid));
+    const active = !!log && log === previewLog;
+    return (
+      <RowPlayButton
+        isCurrent={active}
+        preview={
+          !log ? "unavailable" : !active ? "idle" : previewLoading ? "loading" : previewPlaying ? "playing" : "paused"
+        }
+        onPlay={() => {
+          if (log) void togglePreview(log);
+        }}
+      />
+    );
+  };
 
   // 当前歌单内实际用到的标签（标签筛选只针对歌单内部）
   const availableTagIds = useMemo(() => {
@@ -733,6 +754,7 @@ const LocalFavorites = () => {
                 duration={item.duration}
                 pubTime={formatMillisecond(item.fav_time)}
                 invalid={item.invalid}
+                previewButton={item.invalid && previewButton(item)}
                 menus={getLocalItemMenus(!isLocalSourceItem(item), item.invalid)}
                 onMenuAction={key => handleMenuAction(key, item)}
                 onPress={() => handleItemPress(item)}

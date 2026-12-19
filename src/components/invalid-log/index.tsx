@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { addToast, Button, Modal, ModalBody, ModalContent, ModalHeader } from "@heroui/react";
+import { RiPauseFill, RiPlayFill, RiStopFill } from "@remixicon/react";
 
 import { useIsMobileLayout } from "@/common/hooks/use-responsive";
 import {
@@ -16,8 +17,10 @@ import { openBiliVideoLink } from "@/common/utils/url";
 import { getReplacementParts } from "@/service/lyrics-align";
 import { type ReplaceLog, useLocalFavItemsStore } from "@/store/local-fav-items";
 import { usePlaylistSession } from "@/store/playlist-session";
+import { setPreviewHost } from "@/store/replacement-preview";
 
 import PartList from "./part-list";
+import { usePreview } from "./use-preview";
 
 interface Props {
   folderId: number;
@@ -63,6 +66,7 @@ function BiliButton({ item, label = "在 B 站打开" }: { item?: { bvid?: strin
 export default function InvalidLogModal({ folderId: id, isOpen, onClose, onManualSearch }: Props) {
   const mobile = useIsMobileLayout();
   const logs = useLocalFavItemsStore(s => s.replaceLogs[id]) ?? empty;
+  const { preview, toggle, stop } = usePreview(isOpen, logs);
   const [more, setMore] = useState<string>();
   const [selection, setSelection] = useState<{
     log: ReplaceLog;
@@ -98,6 +102,7 @@ export default function InvalidLogModal({ folderId: id, isOpen, onClose, onManua
       )
         throw Error("分集信息已变化，请换一个版本");
       if (pages.length === 1) return void addToast({ title: "该视频只有一集" });
+      stop();
       setSelection({ log, pages, session });
     } catch (e) {
       if (epoch.current === generation && session === usePlaylistSession.getState())
@@ -107,6 +112,7 @@ export default function InvalidLogModal({ folderId: id, isOpen, onClose, onManua
     }
   };
   const run = async (l: ReplaceLog, confirm: boolean) => {
+    stop();
     setMore(undefined);
     const generation = epoch.current;
     setBusy(l);
@@ -129,9 +135,15 @@ export default function InvalidLogModal({ folderId: id, isOpen, onClose, onManua
         isOpen={isOpen}
         onClose={() => {
           epoch.current++;
+          stop();
           setMore(undefined);
           setSelection(undefined);
           onClose();
+        }}
+        disableAnimation
+        classNames={{
+          wrapper: "pb-[calc(88px+var(--safe-bottom))]",
+          base: "max-h-[calc(100dvh-120px-var(--safe-bottom))]",
         }}
         size="2xl"
         scrollBehavior="inside"
@@ -163,6 +175,24 @@ export default function InvalidLogModal({ folderId: id, isOpen, onClose, onManua
                   <div className="border-divider flex items-center gap-2 border-t pt-3">
                     <Track label="推荐" item={l.proposal} />
                     {!mobile && <BiliButton item={l.proposal} />}
+                    <Button
+                      size="sm"
+                      color="primary"
+                      variant="flat"
+                      isDisabled={!!busy}
+                      startContent={
+                        preview?.log === l && preview.loading ? (
+                          <RiStopFill size={16} />
+                        ) : preview?.log === l && preview.playing ? (
+                          <RiPauseFill size={16} />
+                        ) : (
+                          <RiPlayFill size={16} />
+                        )
+                      }
+                      onPress={() => void toggle(l)}
+                    >
+                      {preview?.log === l ? (preview.loading ? "取消" : preview.playing ? "暂停" : "继续") : "试听"}
+                    </Button>
                   </div>
                 )}
                 {l.reason && !l.paused && <div className="text-foreground-500 text-xs">{l.reason}</div>}
@@ -186,6 +216,7 @@ export default function InvalidLogModal({ folderId: id, isOpen, onClose, onManua
                     variant="flat"
                     isDisabled={!!busy}
                     onPress={() => {
+                      stop();
                       onManualSearch(l);
                     }}
                   >
@@ -257,6 +288,9 @@ export default function InvalidLogModal({ folderId: id, isOpen, onClose, onManua
               </div>
             ))}
           </ModalBody>
+          {preview && (
+            <div ref={setPreviewHost} className="fixed inset-x-0 bottom-0 z-50 h-[calc(88px+var(--safe-bottom))]" />
+          )}
         </ModalContent>
       </Modal>
       {selection && isOpen && logs.includes(selection.log) && (

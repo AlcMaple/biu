@@ -43,6 +43,7 @@ interface Props {
   hidePubTime?: boolean;
   /** 资源已失效：灰显并展示「失效」角标 */
   invalid?: boolean;
+  previewButton?: ReactNode;
 }
 
 const MusicListItem = ({
@@ -65,6 +66,7 @@ const MusicListItem = ({
   pubTime,
   hidePubTime,
   invalid,
+  previewButton,
 }: Props) => {
   const navigate = useNavigate();
   const playId = usePlayList(state => state.playId);
@@ -215,6 +217,7 @@ const MusicListItem = ({
                 当前行在播则点击暂停，否则点击播放；图标随播放状态变化，点了有即时反馈。
                 触屏没有 hover，封面上的 ▶ 蒙层用不上，这个按钮才是移动端的主要入口。
                 Web 整行改为双击播放，同样靠这个按钮提供单击入口。 */}
+            {invalid && previewButton}
             {(isMobileLayout || isWeb) && !invalid && typeof onPress === "function" && (
               <RowPlayButton isCurrent={isPlay} onPlay={onPress} />
             )}
