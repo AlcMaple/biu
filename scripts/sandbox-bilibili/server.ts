@@ -5,6 +5,9 @@ import { randomBytes } from "node:crypto";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import { pathToFileURL } from "node:url";
 
+import type { ReviewStats } from "../../shared/sandbox";
+
+import { reviewSongs, reviewVideos } from "../../biu-align-server/src/lib/review-catalog";
 import {
   SANDBOX_AUDIO_SECONDS,
   SANDBOX_IDENTITIES,
@@ -84,6 +87,7 @@ const ownerOf = (id: number) => [...folders.entries()].find(([, list]) => list.s
 
 // ---------- 故障开关 ----------
 // match 是对「域名+路径」的子串匹配；kind 对应真实里出现过的几种失败（见 AGENTS.md 网络请求一节）
+const review: ReviewStats = { search: 0, detail: 0, detect: 0, fault: "normal" };
 const state: SandboxUpstreamState = {
   faults: [] as SandboxFault[],
   // playurl 主地址给 PCDN（mcdn），模拟「能拿到流但播不动」
@@ -236,6 +240,13 @@ async function handleApi(path: string, params: URLSearchParams, request: Incomin
   }
 
   if (path.includes("player/pagelist") || path.includes("web-interface/view")) {
+    const fixture = reviewVideos.find(v => v.bvid === params.get("bvid") || v.aid === Number(params.get("aid")));
+    if (fixture)
+      return sendJson(
+        response,
+        200,
+        base(path.includes("pagelist") ? fixture.pages : { ...fixture, stat: { view: 100 }, pic: "" }),
+      );
     const item = videoOf(params);
     const pages = [
       { cid: item.aid + 10, page: 1, part: "正片", duration: SANDBOX_AUDIO_SECONDS, first_frame: item.pic },
@@ -259,8 +270,14 @@ async function handleApi(path: string, params: URLSearchParams, request: Incomin
 
   if (path.includes("player/wbi/playurl") || path === "/x/player/playurl") {
     const item = videoOf(params);
-    const upos = uposUrl(item.aid);
-    const primary = state.pcdn ? pcdnUrl(item.aid) : upos;
+    const review = reviewVideos.find(
+      v => v.bvid === params.get("bvid") && v.pages.some(p => String(p.cid) === params.get("cid")),
+    );
+    const variant = review
+      ? (review.song + review.version + review.pages.findIndex(p => String(p.cid) === params.get("cid"))) % 3
+      : item.aid;
+    const upos = uposUrl(variant);
+    const primary = state.pcdn ? pcdnUrl(variant) : upos;
     const backup = state.pcdn ? [upos] : [];
     return sendJson(
       response,
@@ -384,6 +401,15 @@ async function handleControl(
     const ok = approve(body.authCode, body.account as SandboxIdentityId);
     return sendJson(response, ok ? 200 : 410, ok ? { ok } : { ok, message: "二维码已失效" });
   }
+  if (path === "review") {
+    if (request.method === "POST") {
+      const payload = JSON.parse(await readBody(request)) as Partial<ReviewStats> & { clear?: boolean };
+      if (payload.clear) Object.assign(review, { search: 0, detail: 0, detect: 0, fault: "normal" });
+      if (payload.fault && ["normal", "removed", "429", "timeout"].includes(payload.fault))
+        review.fault = payload.fault;
+    }
+    return sendJson(response, 200, review);
+  }
   if (path === "state") {
     if (request.method === "POST") {
       const next = JSON.parse((await readBody(request)) || "{}") as Partial<SandboxUpstreamState>;
@@ -443,6 +469,54 @@ export const createSandboxBilibiliServer = () =>
       const slash = rest.indexOf("/");
       const host = slash < 0 ? rest : rest.slice(0, slash);
       const path = slash < 0 ? "/" : rest.slice(slash);
+      if (request.headers["x-biu-review"] === "1") {
+        if (path === "/x/web-interface/search/type") review.search++;
+        else if (path === "/x/web-interface/view") review.detail++;
+        else return sendJson(response, 404, { code: -404 });
+        const fault = review.fault;
+        if (fault !== "removed" || path === "/x/web-interface/view") review.fault = "normal";
+        if (fault === "429") return sendJson(response, 429, { code: -412 });
+        if (fault === "timeout") return;
+        if (fault === "removed" && path === "/x/web-interface/view") return sendJson(response, 200, { code: 62002 });
+        if (path === "/x/web-interface/search/type") {
+          const kw = url.searchParams.get("keyword") ?? "";
+          const page = Number(url.searchParams.get("page"));
+          const result = reviewVideos
+            .filter(
+              v => v.version === (page === 1 ? 4 : 5) && (kw.includes(reviewSongs[v.song]) || v.title.includes(kw)),
+            )
+            .map(v => ({
+              aid: v.aid,
+              bvid: v.bvid,
+              title: v.title,
+              author: v.owner.name,
+              duration: v.pages.length > 1 ? "1:55" : "1:00",
+            }));
+          return sendJson(response, 200, base({ result, numPages: 2 }));
+        }
+        const v = reviewVideos.find(v => v.bvid === url.searchParams.get("bvid"));
+        if (!v || (v.song === 7 && v.version === 1)) return sendJson(response, 200, { code: 62002 });
+        return sendJson(response, 200, base(v));
+      }
+      if (path === "/x/v3/fav/resource/infos") {
+        const ids = (url.searchParams.get("resources") ?? "").split(",").map(t => Number(t.split(":")[0]));
+        const selected = reviewVideos.filter(v => ids.includes(v.aid));
+        if (selected.length) {
+          review.detect++;
+          return sendJson(
+            response,
+            200,
+            base(
+              selected.map(v => ({
+                id: v.aid,
+                type: 2,
+                attr: v.version === 0 || (v.song === 6 && v.version === 1) ? 1 : 0,
+                duration: v.duration,
+              })),
+            ),
+          );
+        }
+      }
       if (await applyFault(`${host}${path}`, response)) return;
 
       if (host === "api.bilibili.com" || host === "www.bilibili.com" || host === "s.search.bilibili.com") {

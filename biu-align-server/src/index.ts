@@ -27,7 +27,12 @@ const failures = new FailureCache(config.dataDir, mock ? "mock" : undefined);
 const drafts = new DraftStore(config.dataDir, mock ? "mock" : undefined);
 const inputs = new InputStore(config.dataDir, mock ? "mock" : undefined);
 const submissions = new SubmissionStore(mock ? path.join(config.dataDir, "mock") : config.dataDir);
-const replacements = new Replacements(submissions, cache);
+const sandboxOrigin = process.env.BIU_SANDBOX_UPSTREAM_ORIGIN;
+const review =
+  mock && sandboxOrigin
+    ? await (await import("./lib/review-sandbox.js")).createReviewSandbox(sandboxOrigin, submissions, cache)
+    : undefined;
+const replacements = review ?? new Replacements(submissions, cache);
 const pageWithEvidence = (bvid: string, cid: string) => getVideoPage(bvid, cid, view => replacements.remember(view));
 const reports = new ReportStore(config.dataDir);
 const feedbacks = new FeedbackStore(config.dataDir);
@@ -74,6 +79,12 @@ const app = createApp({
   rateLimitPerMinute: config.rateLimitPerMinute,
   corsOrigin: config.corsOrigin,
 });
+if (review)
+  app.post("/__sandbox/review-reset", (req, res) => {
+    if (!req.is("application/json") || req.headers.origin) return res.sendStatus(403);
+    review.reset();
+    return res.set("Cache-Control", "no-store").json({ ok: true });
+  });
 app.listen(config.port, "127.0.0.1", () => {
   console.log(`[biu-align-server] listening on http://127.0.0.1:${config.port}`);
   if (mock) console.warn("[biu-align-server] mock 模式：不访问 B 站、不跑 Python，对齐结果是假的，只用于开发");

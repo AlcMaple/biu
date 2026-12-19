@@ -43,3 +43,6 @@ export const SANDBOX_VEIL_ID = "biu-sandbox-veil-el";
 export const SANDBOX_VEIL_STYLE =
   "position:fixed;inset:0;z-index:2147483647;background:rgb(23,24,26);transition:opacity 200ms ease;pointer-events:none";
 export const SANDBOX_VEIL_BOOT = `try{if(sessionStorage.getItem("${SANDBOX_VEIL_FLAG}")){var v=document.createElement("div");v.id="${SANDBOX_VEIL_ID}";v.style.cssText="${SANDBOX_VEIL_STYLE}";document.documentElement.appendChild(v)}}catch(e){}`;
+
+export type ReviewFault = "normal" | "removed" | "timeout" | "429";
+export type ReviewStats = { search: number; detail: number; detect: number; fault: ReviewFault };

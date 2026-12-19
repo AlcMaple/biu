@@ -81,6 +81,8 @@ const durationToSeconds = (d: number | string | undefined): number => {
 };
 
 // 本次启动内已后台检测过失效状态的收藏夹，避免来回切换页面时反复请求
+const ReviewTools =
+  process.env.BIU_SANDBOX === "true" ? React.lazy(() => import("@/components/sandbox-identity/review-tools")) : null;
 const invalidCheckedFolders = new Set<string>();
 const EMPTY_LOCAL_FAV_ITEMS: LocalFavItem[] = [];
 
@@ -298,6 +300,7 @@ const LocalFavorites = () => {
           invalidCheckedFolders.delete(key);
           return;
         }
+        if (process.env.BIU_SANDBOX === "true") window.dispatchEvent(new Event("review-counts"));
         updateInvalidFlags(folderId, invalid, checked);
         // 「点播放栏收藏」入口存入时没有播放量，这里用 infos 的真实播放量补全「-」
         updatePlayCounts(folderId, playByRid);
@@ -584,7 +587,7 @@ const LocalFavorites = () => {
     {
       key: "simulate-invalid",
       label: "【调试】生成失效记录演示数据",
-      hidden: !import.meta.env.DEV,
+      hidden: !import.meta.env.DEV || process.env.BIU_SANDBOX === "true",
       startContent: <RiErrorWarningLine size={18} />,
       className: undefined as string | undefined,
       color: undefined as "danger" | undefined,
@@ -649,6 +652,11 @@ const LocalFavorites = () => {
       resetOnChange={folderIdStr}
       className="h-full w-full px-4 pb-6"
     >
+      {ReviewTools && (
+        <React.Suspense>
+          <ReviewTools folderId={folderId} open={openLog} />
+        </React.Suspense>
+      )}
       <Header
         type={CollectionType.Favorite}
         cover={latestCover ?? folder?.cover}

@@ -77,6 +77,9 @@ async function webAlignRequest(req: AlignRequest): Promise<AlignResponse> {
     }
   } catch {
     return { status: 0, data: { error: { code: "CLIENT", message: "连不上歌词对齐服务，请检查网络" } } };
+  } finally {
+    if (process.env.BIU_SANDBOX === "true" && req.path.startsWith("/replacements/"))
+      window.dispatchEvent(new CustomEvent("review-counts", { detail: req.path }));
   }
 }
 
@@ -359,6 +362,17 @@ const platform: Platform = {
     try {
       const target = new URL(url, window.location.href);
       if (target.protocol !== "http:" && target.protocol !== "https:") return false;
+      if (
+        process.env.BIU_SANDBOX === "true" &&
+        target.hostname === "www.bilibili.com" &&
+        target.pathname.startsWith("/video/BV171")
+      ) {
+        const { addToast } = await import("@heroui/react");
+        addToast({
+          title: "模拟打开 · " + target.pathname.split("/").pop() + " · P" + (target.searchParams.get("p") ?? 1),
+        });
+        return true;
+      }
       window.open(target.href, "_blank", "noopener,noreferrer");
       return true;
     } catch {

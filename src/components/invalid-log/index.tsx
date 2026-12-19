@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 
 import { addToast, Button, Modal, ModalBody, ModalContent, ModalHeader } from "@heroui/react";
 import { RiPauseFill, RiPlayFill, RiStopFill } from "@remixicon/react";
@@ -28,6 +28,8 @@ interface Props {
   onClose: () => void;
   onManualSearch: (log: ReplaceLog) => void;
 }
+const ReviewTools =
+  process.env.BIU_SANDBOX === "true" ? lazy(() => import("@/components/sandbox-identity/review-tools")) : null;
 const empty: ReplaceLog[] = [];
 function Track({ label, item }: { label: string; item: NonNullable<ReplaceLog["current"]> | ReplacementCandidate }) {
   const seconds = parseDuration(item.duration);
@@ -149,11 +151,22 @@ export default function InvalidLogModal({ folderId: id, isOpen, onClose, onManua
         scrollBehavior="inside"
       >
         <ModalContent>
-          <ModalHeader className="flex-wrap items-center gap-x-4 pr-12">替换失效歌曲</ModalHeader>
+          <ModalHeader className="flex-wrap items-center gap-x-4 pr-12">
+            替换失效歌曲
+            {ReviewTools && (
+              <Suspense>
+                <ReviewTools folderId={id} modal />
+              </Suspense>
+            )}
+          </ModalHeader>
           <ModalBody className="pb-6">
             {!logs.length && <div className="text-foreground-500 py-10 text-center text-sm">这个歌单没有失效歌曲</div>}
             {logs.map(l => (
-              <div key={l.id} className="bg-content2 flex min-w-0 flex-col gap-3 rounded-xl p-4">
+              <div
+                id={process.env.BIU_SANDBOX === "true" ? "review-" + l.id : undefined}
+                key={l.id}
+                className="bg-content2 flex min-w-0 flex-col gap-3 rounded-xl p-4"
+              >
                 <div className="flex items-start gap-2">
                   <Track label="原曲" item={l.original} />
                   <span className="shrink-0 text-xs">

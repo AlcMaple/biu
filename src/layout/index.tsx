@@ -104,6 +104,11 @@ const Layout = () => {
               >
                 <Navbar />
               </div>
+              {SandboxIdentitySwitcher && (
+                <Suspense>
+                  <SandboxIdentitySwitcher />
+                </Suspense>
+              )}
               {/* 根文档滚动时播放栏是 fixed 的，底部留出它的常量高度，最后一行才能滚到它上面 */}
               <div
                 className={clx("flex-1", {
@@ -143,11 +148,6 @@ const Layout = () => {
       <PlayListDrawer />
       <FullScreenPlayer />
       <LyricsBroadcaster />
-      {SandboxIdentitySwitcher && (
-        <Suspense>
-          <SandboxIdentitySwitcher />
-        </Suspense>
-      )}
     </ErrorBoundary>
   );
 };
