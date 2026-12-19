@@ -1129,3 +1129,27 @@ test("切歌等待分集请求时真正移除媒体 src，避免空字符串触�
   finish({ code: 0, data: [{ cid: 11, page: 1, part: "waiting", duration: 120 }] });
   await vi.waitFor(() => expect(usePlayList.getState().isPlaying).toBe(true));
 });
+
+test("指定分 P 加到下一首时只插入 OP，不展开 ED", async () => {
+  const s = usePlayList.getState();
+  await s.init();
+  await s.playList([{ type: "audio", sid: 10, title: "前一首" }]);
+  await s.addToNext({ type: "mv", bvid: "BVx", cid: "12", title: "OP" });
+  expect(usePlayList.getState().list.map(i => i.cid)).toEqual([undefined, "12"]);
+  await s.next();
+  expect(usePlayList.getState().getPlayItem()?.cid).toBe("12");
+});
+
+test("分 P 下架不回退到第一集；点播和播放全部只保留指定 OP", async () => {
+  const s = usePlayList.getState();
+  await s.init();
+  const op = { type: "mv" as const, bvid: "BVx", cid: "12", title: "OP" };
+  await s.play({ ...op, cid: "999" });
+  expect(usePlayList.getState().list).toHaveLength(0);
+  await s.play(op);
+  expect(usePlayList.getState().list.map(i => i.cid)).toEqual(["12"]);
+  await s.playList([op, { type: "audio", sid: 10, title: "下一首" }]);
+  await s.next();
+  expect(usePlayList.getState().getPlayItem()?.sid).toBe(10);
+  expect(usePlayList.getState().list.map(i => i.cid)).toEqual(["12", undefined]);
+});

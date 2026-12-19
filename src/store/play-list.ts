@@ -1642,6 +1642,7 @@ export const usePlayList = create<State & Action>()(
             // 分集显示标题/封面跟随调用方传入的值（如收藏夹里重命名后再次点击）
             if (targetCid && currentItem) {
               set(state => {
+                state.list = state.list.filter(item => !(item.bvid === bvid && item.cid !== targetCid));
                 const target = state.list.find(item => item.id === currentItem.id);
                 if (!target) return;
                 if (sanitizedTitle) {
@@ -1764,9 +1765,9 @@ export const usePlayList = create<State & Action>()(
           }
 
           // 指定了分集时定位到目标分集，否则从第一项开始
-          const nextPlayItem = (targetCid ? playItem.find(p => p.cid === targetCid) : undefined) ?? playItem[0];
+          const nextPlayItem = targetCid ? playItem.find(p => p.cid === targetCid) : playItem[0];
           if (!nextPlayItem) {
-            toastError("播放失败：无法获取播放信息");
+            toastError(targetCid ? "找不到指定分集，请重新选择" : "播放失败：无法获取播放信息");
             return;
           }
 
@@ -1785,8 +1786,8 @@ export const usePlayList = create<State & Action>()(
           set(state => {
             // 指定了分集时只加入目标分集，避免其余分集自动续播
             const itemsToAdd = targetCid ? [nextPlayItem] : playItem;
-            // 整集播放时，若队列中已有该视频的部分分集（如之前按分集收藏），先清理再重新入队全集
-            if (!targetCid && bvid) {
+            // 点播单集时也要移除同稿旧占位，否则切歌时会再次展开整部合集。
+            if (bvid) {
               state.list = state.list.filter(item => item.bvid !== bvid);
             }
             // 插到当前播放歌曲的下一位而不是队尾：插入的歌播完后顺着原歌单继续，
@@ -2074,6 +2075,7 @@ export const usePlayList = create<State & Action>()(
           type,
           title,
           bvid,
+          cid,
           sid,
           cover,
           ownerName,
@@ -2088,21 +2090,22 @@ export const usePlayList = create<State & Action>()(
           const currentItem = list.find(item => item.id === playId);
           const sanitizedTitle = sanitizeTitle(title);
           const candidate = { type, bvid, sid, source, id };
+          const matches = (item?: PlayData) => isSame(candidate, item) && (!cid || item?.cid === cid);
           // 如果当前正在播放，则不添加
-          if (isSame(candidate, currentItem)) {
+          if (matches(currentItem)) {
             return;
           }
 
           // 如果下一首就是要添加的，则不添加
           if (currentNextId) {
             const currentNextItem = list.find(item => item.id === currentNextId);
-            if (isSame(candidate, currentNextItem)) {
+            if (matches(currentNextItem)) {
               return;
             }
           }
 
           // 列表已存在
-          const existItemIndex = list?.findIndex(item => isSame(item, candidate)) ?? -1;
+          const existItemIndex = list?.findIndex(matches) ?? -1;
           if (existItemIndex !== -1) {
             set(state => {
               state.nextId = list[existItemIndex].id;
@@ -2123,6 +2126,7 @@ export const usePlayList = create<State & Action>()(
                     id,
                     type,
                     bvid,
+                    cid,
                     sid,
                     source,
                     audioUrl,
@@ -2138,6 +2142,7 @@ export const usePlayList = create<State & Action>()(
                     id: idGenerator(),
                     type,
                     bvid,
+                    cid,
                     sid,
                     title: sanitizedTitle,
                     cover: cover ? formatUrlProtocol(cover) : undefined,
@@ -2147,7 +2152,7 @@ export const usePlayList = create<State & Action>()(
                     duration,
                   },
                 ];
-          if (source !== "local" && (!cover || !ownerName || !ownerMid)) {
+          if (!cid && source !== "local" && (!cover || !ownerName || !ownerMid)) {
             if (type === "mv" && bvid) {
               nextPlayItem = await getMVData(bvid);
             }
