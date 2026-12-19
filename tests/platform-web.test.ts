@@ -72,3 +72,8 @@ describe("Web platform adapter", () => {
     await expect(webPlatform.deleteLocalMusicFile("/tmp/song.mp3")).resolves.toBe(false);
   });
 });
+
+it("Web 音频下载调用不会创建下载记录", async () => {
+  await webPlatform.addMediaDownloadTask({ outputFileType: "audio", title: "访客测试", bvid: "BV1test" });
+  expect(await webPlatform.getMediaDownloadTaskList()).toEqual([]);
+});

@@ -57,3 +57,12 @@ export function getRegionFeedRcmd(params: WebRegionFeedRcmdParams) {
     useWbi: true,
   });
 }
+
+// 公开榜使用旧版分区号，与分区推荐的 1003 / 1007 不通用。
+export function getPublicRegionRank(tab: "music" | "guichu") {
+  return apiRequest.get<{
+    code: number;
+    message?: string;
+    data?: { list?: (Archive & { pic: string; owner?: Author })[] };
+  }>("/x/web-interface/ranking/v2", { params: { rid: tab === "music" ? 3 : 119, type: "all" } });
+}

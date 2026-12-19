@@ -1,6 +1,7 @@
 import { lazy } from "react";
 import { Navigate, type RouteObject } from "react-router";
 
+import { useWebGuest } from "@/common/hooks/use-web-guest";
 import { isStaticDemo } from "@/common/offline-demo";
 import { isWeb } from "@/platform";
 
@@ -31,6 +32,10 @@ const UserProfile = lazy(() => import("./pages/user-profile"));
 const Folder = lazy(() => import("./pages/video-collection"));
 const LocalFavorites = lazy(() => import("./pages/video-collection/local-favorites"));
 
+function WebMember({ children }: { children: React.ReactNode }) {
+  return useWebGuest() ? <Navigate to="/" replace /> : children;
+}
+
 export const createRoutes = (web = isWeb): RouteObject[] => [
   {
     path: "/",
@@ -42,7 +47,13 @@ export const createRoutes = (web = isWeb): RouteObject[] => [
       },
       {
         path: "heartbeat",
-        element: <Heartbeat />,
+        element: web ? (
+          <WebMember>
+            <Heartbeat />
+          </WebMember>
+        ) : (
+          <Heartbeat />
+        ),
       },
       {
         path: "later",
@@ -90,7 +101,13 @@ export const createRoutes = (web = isWeb): RouteObject[] => [
       },
       {
         path: "download-list",
-        element: <DownloadList />,
+        element: web ? (
+          <WebMember>
+            <DownloadList />
+          </WebMember>
+        ) : (
+          <DownloadList />
+        ),
       },
       {
         path: "dynamic-feed",

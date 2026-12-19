@@ -6,12 +6,15 @@ import { twMerge } from "tailwind-merge";
 
 import type { ContextMenuItem } from "@/components/context-menu";
 
+import { useWebGuest } from "@/common/hooks/use-web-guest";
+
 export interface OperationMenuProps {
   items: ContextMenuItem[];
   onAction?: (key: string) => void;
 }
 
 const OperationMenu = ({ items, onAction }: OperationMenuProps) => {
+  const guest = useWebGuest();
   const [isOpen, setIsOpen] = useState(false);
 
   return (
@@ -41,7 +44,7 @@ const OperationMenu = ({ items, onAction }: OperationMenuProps) => {
             className="p-2"
           >
             {items
-              .filter(item => !item.hidden)
+              .filter(item => !item.hidden && !(guest && item.key.startsWith("download-")))
               .map(item => (
                 <ListboxItem
                   key={item.key}
