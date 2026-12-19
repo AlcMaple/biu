@@ -1,11 +1,23 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { addToast, Button, Modal, ModalBody, ModalContent, ModalHeader } from "@heroui/react";
 
-import { findAnother, removeInvalidItem, undoReplacement } from "@/common/utils/replace-invalid";
-import { formatMillisecond } from "@/common/utils/time";
-import { log as logger } from "@/platform";
+import { useIsMobileLayout } from "@/common/hooks/use-responsive";
+import {
+  confirmReplacement,
+  findAnother,
+  pauseReplacement,
+  removeInvalidItem,
+  selectManual,
+  undoReplacement,
+} from "@/common/utils/replace-invalid";
+import { parseDuration } from "@/common/utils/time";
+import { openBiliVideoLink } from "@/common/utils/url";
+import { getReplacementParts } from "@/service/lyrics-align";
 import { type ReplaceLog, useLocalFavItemsStore } from "@/store/local-fav-items";
+import { usePlaylistSession } from "@/store/playlist-session";
+
+import PartList from "./part-list";
 
 interface Props {
   folderId: number;
@@ -13,104 +25,266 @@ interface Props {
   onClose: () => void;
   onManualSearch: (log: ReplaceLog) => void;
 }
+const empty: ReplaceLog[] = [];
+function Track({ label, item }: { label: string; item: NonNullable<ReplaceLog["current"]> | ReplacementCandidate }) {
+  const seconds = parseDuration(item.duration);
+  const part = item.partTitle !== "P" + item.page ? item.partTitle : undefined;
+  const hasPartInTitle = item.page && item.title.includes(" · P" + item.page + " ");
+  const info = [
+    !hasPartInTitle && item.page && (item.page > 1 || part || ("pageCount" in item && (item.pageCount ?? 0) > 1))
+      ? "P" + item.page
+      : undefined,
+    hasPartInTitle ? undefined : part,
+    item.ownerName,
+    seconds ? Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0") : undefined,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return (
+    <div className="flex min-w-0 flex-1 items-start gap-3 text-sm">
+      <span className={label === "推荐" ? "text-primary shrink-0" : "text-foreground-500 shrink-0"}>{label}</span>
+      <div className="min-w-0 [overflow-wrap:anywhere]">
+        <div className="font-medium">{item.title}</div>
+        {info && <div className="text-foreground-500 mt-0.5 text-xs">{info}</div>}
+      </div>
+    </div>
+  );
+}
+function BiliButton({ item, label = "在 B 站打开" }: { item?: { bvid?: string; page?: number }; label?: string }) {
+  const bvid = item?.bvid;
+  if (!bvid) return null;
+  return (
+    <Button size="sm" variant="light" onPress={() => openBiliVideoLink({ type: "mv", bvid, pageIndex: item?.page })}>
+      {label}
+    </Button>
+  );
+}
 
-const EMPTY_LOGS: ReplaceLog[] = [];
-
-const STATUS_LABEL: Record<ReplaceLog["status"], { text: string; className: string }> = {
-  replaced: { text: "已替换", className: "bg-success/15 text-success" },
-  pending: { text: "待处理", className: "bg-warning/15 text-warning" },
-  error: { text: "搜索出错", className: "bg-danger/15 text-danger" },
-};
-
-const InvalidLogModal = ({ folderId, isOpen, onClose, onManualSearch }: Props) => {
-  const logs = useLocalFavItemsStore(s => s.replaceLogs?.[folderId]) ?? EMPTY_LOGS;
-  const [busyId, setBusyId] = useState<string | null>(null);
-
-  const runFindAnother = async (entry: ReplaceLog) => {
-    setBusyId(entry.id);
+export default function InvalidLogModal({ folderId: id, isOpen, onClose, onManualSearch }: Props) {
+  const mobile = useIsMobileLayout();
+  const logs = useLocalFavItemsStore(s => s.replaceLogs[id]) ?? empty;
+  const [more, setMore] = useState<string>();
+  const [selection, setSelection] = useState<{
+    log: ReplaceLog;
+    pages: ReplacementCandidate[];
+    session: ReturnType<typeof usePlaylistSession.getState>;
+  }>();
+  const [opening, setOpening] = useState<ReplaceLog>();
+  const [busy, setBusy] = useState<ReplaceLog>();
+  const epoch = useRef(0);
+  useEffect(
+    () => () => {
+      epoch.current++;
+    },
+    [id, isOpen],
+  );
+  const choosePart = async (log: ReplaceLog) => {
+    const c = log.proposal;
+    const session = usePlaylistSession.getState();
+    if (!c || opening || !session.ready) return;
+    const generation = epoch.current;
+    setOpening(log);
     try {
-      const found = await findAnother(folderId, entry);
-      if (!found) addToast({ title: "没有更多可信的候选了，可以自己搜索", color: "warning" });
-    } catch (err) {
-      const reason = err instanceof Error ? err.message : "搜索失败";
-      logger.warn("[invalid-log] 换一个失败", reason);
-      addToast({ title: reason, color: "danger" });
+      const pages = await getReplacementParts(c);
+      if (
+        epoch.current !== generation ||
+        session !== usePlaylistSession.getState() ||
+        !useLocalFavItemsStore.getState().replaceLogs[id]?.includes(log)
+      )
+        return;
+      if (
+        !pages.some(p => p.cid === c.cid) ||
+        pages.some(p => p.bvid !== c.bvid || !p.cid || !p.page || p.pageCount !== pages.length)
+      )
+        throw Error("分集信息已变化，请换一个版本");
+      if (pages.length === 1) return void addToast({ title: "该视频只有一集" });
+      setSelection({ log, pages, session });
+    } catch (e) {
+      if (epoch.current === generation && session === usePlaylistSession.getState())
+        addToast({ title: e instanceof Error ? e.message : "读取分集失败", color: "danger" });
     } finally {
-      setBusyId(null);
+      setOpening(undefined);
     }
   };
-
+  const run = async (l: ReplaceLog, confirm: boolean) => {
+    setMore(undefined);
+    const generation = epoch.current;
+    setBusy(l);
+    try {
+      if (confirm) {
+        const ok = await confirmReplacement(id, l, () => epoch.current === generation);
+        if (epoch.current === generation)
+          addToast({ title: ok ? "已替换" : "记录已变化，请重新核对", color: ok ? "success" : "warning" });
+      } else await findAnother(id, l);
+    } catch (e) {
+      if (epoch.current === generation)
+        addToast({ title: e instanceof Error ? e.message : "核验未完成", color: "danger" });
+    } finally {
+      setBusy(undefined);
+    }
+  };
   return (
-    <Modal isOpen={isOpen} onClose={onClose} size="2xl" scrollBehavior="inside">
-      <ModalContent>
-        <ModalHeader className="flex-col items-start gap-1">失效记录</ModalHeader>
-        <ModalBody className="pb-6">
-          {!logs.length && (
-            <div className="text-foreground-500 py-10 text-center text-sm">这个歌单暂时没有失效记录</div>
-          )}
-          <div className="flex flex-col gap-3">
-            {logs.map(entry => {
-              const status = STATUS_LABEL[entry.status];
-              const busy = busyId === entry.id;
-              return (
-                <div key={entry.id} className="bg-content2 flex flex-col gap-2 rounded-lg p-3">
-                  <div className="flex items-center gap-2 text-xs">
-                    <span className={`rounded px-1.5 py-0.5 ${status.className}`}>{status.text}</span>
-                    <span className="text-foreground-500">{formatMillisecond(entry.time)}</span>
-                    {entry.status === "replaced" && (
-                      <span className="text-foreground-500">{entry.mode === "auto" ? "自动" : "手动"}</span>
+    <>
+      <Modal
+        isOpen={isOpen}
+        onClose={() => {
+          epoch.current++;
+          setMore(undefined);
+          setSelection(undefined);
+          onClose();
+        }}
+        size="2xl"
+        scrollBehavior="inside"
+      >
+        <ModalContent>
+          <ModalHeader className="flex-wrap items-center gap-x-4 pr-12">替换失效歌曲</ModalHeader>
+          <ModalBody className="pb-6">
+            {!logs.length && <div className="text-foreground-500 py-10 text-center text-sm">这个歌单没有失效歌曲</div>}
+            {logs.map(l => (
+              <div key={l.id} className="bg-content2 flex min-w-0 flex-col gap-3 rounded-xl p-4">
+                <div className="flex items-start gap-2">
+                  <Track label="原曲" item={l.original} />
+                  <span className="shrink-0 text-xs">
+                    {l.proposal ? (
+                      <span className="text-primary">待确认</span>
+                    ) : l.status === "error" ? (
+                      <span className="text-danger">查询出错</span>
+                    ) : l.current && !l.expectedInvalid ? (
+                      <span className="text-success">{l.mode === "auto" ? "已自动替换" : "已替换"}</span>
+                    ) : l.paused ? (
+                      "已暂缓"
+                    ) : (
+                      "待处理"
                     )}
+                  </span>
+                </div>
+                {l.current && <Track label={l.expectedInvalid ? "失效" : "当前"} item={l.current} />}
+                {l.proposal && (
+                  <div className="border-divider flex items-center gap-2 border-t pt-3">
+                    <Track label="推荐" item={l.proposal} />
+                    {!mobile && <BiliButton item={l.proposal} />}
                   </div>
-                  <div className="text-foreground-500 line-clamp-2 text-sm line-through">{entry.original.title}</div>
-                  {entry.status === "replaced" && entry.current && (
-                    <div className="line-clamp-2 text-sm">→ {entry.current.title}</div>
+                )}
+                {l.reason && !l.paused && <div className="text-foreground-500 text-xs">{l.reason}</div>}
+                <div className="flex flex-wrap items-center gap-2">
+                  {l.proposal && (
+                    <Button
+                      size="sm"
+                      color="primary"
+                      isLoading={busy === l}
+                      isDisabled={!!busy}
+                      onPress={() => void run(l, true)}
+                    >
+                      替换
+                    </Button>
                   )}
-                  {entry.reason && <div className="text-foreground-500 text-xs">{entry.reason}</div>}
-                  <div className="flex flex-wrap justify-end gap-2">
-                    {entry.status === "replaced" && (
-                      <>
-                        <Button size="sm" variant="flat" isLoading={busy} onPress={() => void runFindAnother(entry)}>
-                          换一个
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="light"
-                          isDisabled={busy}
-                          onPress={() => undoReplacement(folderId, entry)}
-                        >
-                          撤销
-                        </Button>
-                      </>
-                    )}
-                    {entry.status === "error" && (
-                      <Button size="sm" variant="flat" isLoading={busy} onPress={() => void runFindAnother(entry)}>
-                        重试
+                  <Button size="sm" variant="flat" isDisabled={!!busy} onPress={() => void run(l, false)}>
+                    {l.proposal ? "换一个" : l.status === "error" ? "重试" : l.paused ? "重新查找" : "查找推荐"}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="flat"
+                    isDisabled={!!busy}
+                    onPress={() => {
+                      onManualSearch(l);
+                    }}
+                  >
+                    搜索
+                  </Button>
+                  {l.proposal?.cid && l.proposal.pageCount !== 1 && (
+                    <Button
+                      size="sm"
+                      variant="flat"
+                      isDisabled={!!busy || !!opening}
+                      isLoading={opening === l}
+                      onPress={() => void choosePart(l)}
+                    >
+                      选集
+                    </Button>
+                  )}
+                  <Button
+                    size="sm"
+                    variant="light"
+                    className="ml-auto"
+                    aria-expanded={more === l.id}
+                    isDisabled={!!busy}
+                    onPress={() => setMore(more === l.id ? undefined : l.id)}
+                  >
+                    {more === l.id ? "收起" : "更多"}
+                  </Button>
+                </div>
+                {more === l.id && (
+                  <div className="border-divider flex flex-wrap justify-end gap-1 border-t pt-2">
+                    {mobile && <BiliButton item={l.proposal} />}
+                    {l.current?.page && <BiliButton item={l.current} label="打开当前版本" />}
+                    {l.original.page && <BiliButton item={l.original} label="打开原曲" />}
+                    {l.proposal && (
+                      <Button
+                        size="sm"
+                        variant="light"
+                        isDisabled={!!busy}
+                        onPress={() => {
+                          setMore(undefined);
+                          pauseReplacement(id, l);
+                        }}
+                      >
+                        暂不替换
                       </Button>
                     )}
-                    {entry.status !== "replaced" && (
-                      <>
-                        <Button size="sm" color="primary" onPress={() => onManualSearch(entry)}>
-                          自己搜索
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="light"
-                          color="danger"
-                          onPress={() => removeInvalidItem(folderId, entry)}
-                        >
-                          删除
-                        </Button>
-                      </>
+                    {l.current ? (
+                      <Button
+                        size="sm"
+                        variant="light"
+                        onPress={() => {
+                          if (!undoReplacement(id, l)) addToast({ title: "原曲已存在或歌单已变化", color: "warning" });
+                        }}
+                      >
+                        撤销替换
+                      </Button>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="light"
+                        color="danger"
+                        isDisabled={!!busy}
+                        onPress={() => removeInvalidItem(id, l)}
+                      >
+                        从歌单删除
+                      </Button>
                     )}
                   </div>
-                </div>
-              );
-            })}
-          </div>
-        </ModalBody>
-      </ModalContent>
-    </Modal>
+                )}
+              </div>
+            ))}
+          </ModalBody>
+        </ModalContent>
+      </Modal>
+      {selection && isOpen && logs.includes(selection.log) && (
+        <Modal isOpen onClose={() => setSelection(undefined)} size="2xl" scrollBehavior="inside">
+          <ModalContent>
+            <ModalHeader className="flex-col gap-1">
+              选择分集
+              <span className="text-foreground-500 truncate text-xs font-normal">{selection.log.proposal?.title}</span>
+            </ModalHeader>
+            <ModalBody className="pb-6">
+              <PartList
+                parts={selection.pages}
+                current={selection.log.proposal?.cid}
+                onSelect={part => {
+                  const { log, session } = selection;
+                  if (
+                    session !== usePlaylistSession.getState() ||
+                    (part.cid !== log.proposal?.cid && !selectManual(id, log.original, part, log))
+                  ) {
+                    addToast({ title: "歌单已变化或已收藏此版本", color: "warning" });
+                  }
+                  setSelection(undefined);
+                }}
+              />
+            </ModalBody>
+          </ModalContent>
+        </Modal>
+      )}
+    </>
   );
-};
-
-export default InvalidLogModal;
+}

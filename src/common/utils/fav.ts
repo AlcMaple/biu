@@ -1,4 +1,3 @@
-import { usePlaylistSession } from "@/store/playlist-session";
 import { chunk } from "es-toolkit/array";
 
 import type { FavSelectModalData } from "@/store/modal/fav-select-modal";
@@ -11,6 +10,7 @@ import { parseDuration } from "@/common/utils/time";
 import { getFavResourceIds, type FavMedia } from "@/service/fav-resource";
 import { getFavResourceInfos, type FavResourceInfo } from "@/service/fav-resource-infos";
 import { type LocalFavItem, useLocalFavItemsStore } from "@/store/local-fav-items";
+import { usePlaylistSession } from "@/store/playlist-session";
 
 /** 是否个人私密收藏夹 */
 export const isPrivateFav = (attr: number) => {
@@ -154,17 +154,40 @@ export const getLocalFolderLatestCover = (items?: LocalFavItem[]): string | unde
   return items.reduce((latest, item) => (item.fav_time > latest.fav_time ? item : latest)).cover;
 };
 
-/**
- * 批量检测本地收藏夹中 B 站资源的失效状态。
- * - 分集收藏的 rid 是 cid，不能直接查资源接口，统一用 bvid 转 avid 查询（同视频多分集共享检测结果）。
- * - 本地歌曲不参与检测。
- * - 网络失败/接口报错的分片、以及响应里缺席的条目都不计入 checked，避免把网络问题或接口偶发缺失误判成失效；
- *   只有接口明确返回该资源且 attr !== 0 才判定失效。
- * - 顺带从同一批 infos 响应里取播放量和时长，供本地歌单补全，不额外发请求。
- * @returns checked: 实际完成检测的 rid 集合；invalid: 其中已失效的 rid 集合；playByRid: rid -> 播放量；durationByRid: rid -> 时长
- */
+type InfoBatch = ReturnType<typeof getFavResourceInfos>;
+const recentChecks = new WeakMap<
+  ReturnType<typeof usePlaylistSession.getState>,
+  Map<string, { job: InfoBatch; expires: number }>
+>();
+
+// 只复用同一登录周期、同一批资源的成功响应。失效标志仍由调用方按实际返回的资源更新。
+function checkBatch(session: ReturnType<typeof usePlaylistSession.getState>, resources: string) {
+  const load = () => getFavResourceInfos({ resources, platform: "web" });
+  if (!session.ready || !session.mid) return load();
+  let cache = recentChecks.get(session);
+  if (!cache) {
+    cache = new Map();
+    recentChecks.set(session, cache);
+  }
+  const hit = cache.get(resources);
+  if (hit && hit.expires > Date.now()) return hit.job;
+  const entry = { job: load(), expires: Infinity };
+  cache.set(resources, entry);
+  if (cache.size > 100) cache.delete(cache.keys().next().value!);
+  entry.job.then(
+    result => {
+      entry.expires = result?.code === 0 ? Date.now() + 30000 : 0;
+    },
+    () => {
+      entry.expires = 0;
+    },
+  );
+  return entry.job;
+}
+
 export const detectInvalidLocalFavItems = async (items: LocalFavItem[]) => {
   // resource key（"avid:2" / "auid:12"）-> 该资源对应的所有 rid（分集会多对一）
+  const owner = usePlaylistSession.getState();
   const resourceToRids = new Map<string, string[]>();
   for (const item of items) {
     if (isLocalSourceItem(item)) continue;
@@ -190,7 +213,8 @@ export const detectInvalidLocalFavItems = async (items: LocalFavItem[]) => {
   // 本地歌单打开时的后台检测按分片顺序执行，避免大歌单一次并发打满 B 站接口。
   for (const keys of chunks) {
     try {
-      results.push(await getFavResourceInfos({ resources: keys.join(","), platform: "web" }));
+      if (owner !== usePlaylistSession.getState()) break;
+      results.push(await checkBatch(owner, keys.join(",")));
     } catch {
       results.push(null);
     }

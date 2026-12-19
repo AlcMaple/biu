@@ -229,7 +229,12 @@ const LocalFavorites = () => {
     flash(result.index);
   }, [flash, items, rawItems]);
 
-  const logCount = useLocalFavItemsStore(s => s.replaceLogs?.[folderId]?.length ?? 0);
+  const logs = useLocalFavItemsStore(s => s.replaceLogs[folderId]);
+  const proposals = useMemo(
+    () => new Map(logs?.filter(l => l.proposal).map(l => [String(l.current?.rid ?? l.id), l])),
+    [logs],
+  );
+  const logCount = proposals.size;
 
   // 当前歌单内实际用到的标签（标签筛选只针对歌单内部）
   const availableTagIds = useMemo(() => {
@@ -255,7 +260,9 @@ const LocalFavorites = () => {
   // （二者共用同一批 infos 请求；每次启动每个收藏夹只检测一次）
   useEffect(() => {
     const key = String(session.mid) + ":" + folderId;
-    if (!folderId || invalidCheckedFolders.has(key)) return;
+    if (!session.ready || !folderId) return;
+    void autoReplaceFolder(folderId);
+    if (invalidCheckedFolders.has(key)) return;
     const allItems = useLocalFavItemsStore.getState().folderItems[folderId];
     if (!allItems?.length) return;
     invalidCheckedFolders.add(key);
@@ -515,8 +522,11 @@ const LocalFavorites = () => {
     onRenameClose();
   }, [renameValue, renameTarget, renameItem, folderId, itemToPlayItem, onRenameClose]);
 
-  const openLog = () => setIsLogOpen(true);
-  // 仅开发环境：生成已替换 / 待处理 / 搜索出错三种失效记录，并让之后的搜索走模拟数据，不请求 B 站
+  const openLog = useCallback(() => setIsLogOpen(true), []);
+  useEffect(() => {
+    setManualTarget(null);
+    setIsLogOpen(false);
+  }, [session, folderId]);
   const handleSimulateInvalid = useCallback(() => {
     const source = rawItems.find(i => i.type === 2 && !i.invalid && !isLocalSourceItem(i));
     if (!source) {
@@ -561,7 +571,7 @@ const LocalFavorites = () => {
     },
     {
       key: "filter-invalid",
-      label: `失效记录 (${logCount})`,
+      label: logCount ? `替换失效歌曲 · ${logCount} 首待确认` : "失效歌曲",
       hidden: !isMobileLayout,
       startContent: <RiErrorWarningLine size={18} />,
       className: undefined as string | undefined,
@@ -596,8 +606,14 @@ const LocalFavorites = () => {
   ].filter(m => !(m.key === "delete" && folder?.isDefault));
 
   const invalidButton = (
-    <Button variant="flat" startContent={<RiErrorWarningLine size={16} />} onPress={openLog} className="shrink-0">
-      {`失效记录 (${logCount})`}
+    <Button
+      variant="flat"
+      color={logCount ? "primary" : "default"}
+      startContent={<RiErrorWarningLine size={16} />}
+      onPress={openLog}
+      className="shrink-0"
+    >
+      {logCount ? `替换失效歌曲 · ${logCount} 首待确认` : "失效歌曲"}
     </Button>
   );
   const tagFilter = (
@@ -669,9 +685,13 @@ const LocalFavorites = () => {
             </DropdownMenu>
           </Dropdown>
         </div>
-        <div className={isMobileLayout ? "flex w-full min-w-0 items-center gap-2" : "flex items-center space-x-2"}>
+        <div
+          className={
+            isMobileLayout ? "flex w-full min-w-0 flex-wrap items-center gap-2" : "flex items-center space-x-2"
+          }
+        >
           {isMobileLayout && tagFilter}
-          {!isMobileLayout && invalidButton}
+          {(!isMobileLayout || logCount > 0) && invalidButton}
           {!isMobileLayout && tagFilter}
           <SearchWithSort onKeywordSearch={setKeyword} />
         </div>
@@ -735,7 +755,12 @@ const LocalFavorites = () => {
         onClose={() => setIsLogOpen(false)}
         onManualSearch={entry => setManualTarget(entry.original)}
       />
-      <ManualSearchModal folderId={folderId} target={manualTarget} onClose={() => setManualTarget(null)} />
+      <ManualSearchModal
+        onReview={openLog}
+        folderId={folderId}
+        target={manualTarget}
+        onClose={() => setManualTarget(null)}
+      />
       <Modal isOpen={isRenameOpen} onClose={onRenameClose} size="sm">
         <ModalContent>
           <ModalHeader className="flex items-center gap-2">

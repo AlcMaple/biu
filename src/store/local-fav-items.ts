@@ -1,8 +1,9 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-import { clearPlaylistStore, mergePlaylistState, readPlaylistState, writePlaylistStore } from "./playlist-session";
 import { StoreNameMap } from "@shared/store";
+
+import { clearPlaylistStore, mergePlaylistState, readPlaylistState, writePlaylistStore } from "./playlist-session";
 
 /** 本地收藏夹中的媒体项 */
 export interface LocalFavItem {
@@ -13,6 +14,7 @@ export interface LocalFavItem {
   /** 来源：local=本地文件 online=B站在线资源 */
   source?: "local" | "online";
   title: string;
+  publicTitle?: string;
   cover?: string;
   /** 视频 bvid（type=2 且 online 时用于播放） */
   bvid?: string;
@@ -40,15 +42,20 @@ export interface LocalFavItem {
   invalid?: boolean;
 }
 
-/** 失效视频的处理记录：自动替换的结果、没找到可信候选的待处理项、搜索出错的项 */
+/** 失效视频的处理记录：实际替换与尚未确认的建议分别保存 */
 export interface ReplaceLog {
   /** 原失效项的 rid，同时是记录在歌单内的唯一键 */
   id: string;
   status: "replaced" | "pending" | "error";
-  /** 失效项的原样快照，撤销或候选耗尽时据此还原 */
+  /** 失效项的原样快照，仅显式撤销时据此还原 */
   original: LocalFavItem;
-  /** status=replaced 时歌单里当前顶替它的视频 */
-  current?: { rid: string | number; bvid?: string; title: string };
+  // 再次失效时，仍要保留上一次实际替换的版本。
+  current?: Pick<LocalFavItem, "rid" | "title" | "bvid" | "cid" | "page" | "partTitle" | "duration" | "ownerName">;
+  proposal?: ReplacementCandidate;
+  pool?: ReplacementCandidate[];
+  reviewedRid?: string;
+  expectedInvalid?: boolean;
+  paused?: boolean;
   /** 已经看过的候选 bvid，「换一个」不会重复给出 */
   tried: string[];
   time: number;
@@ -75,11 +82,6 @@ interface Action {
   mergeFolder: (fromId: number, toId: number) => void;
   /** 跨所有收藏夹按 rid 设置自定义歌手 */
   setCustomArtistByRid: (rid: string | number, artist: string | undefined) => void;
-  /**
-   * 用 next 替换原项并保留原位置、收藏时间和自定义歌手；
-   * 收藏夹里已有 next 时不重复插入，只移除旧项。next.invalid 不传即清除失效标记（撤销时传 true 还原）。
-   */
-  replaceItem: (folderId: number, oldRid: string | number, next: Omit<LocalFavItem, "fav_time">) => void;
   upsertReplaceLog: (folderId: number, log: ReplaceLog) => void;
   removeReplaceLog: (folderId: number, id: string) => void;
   /** 清掉对应视频已不在歌单里、或失效项已恢复有效的记录 */
@@ -127,6 +129,10 @@ export const useLocalFavItemsStore = create<State & Action>()(
         }),
       removeItem: (folderId, rid) =>
         set(state => ({
+          replaceLogs: {
+            ...state.replaceLogs,
+            [folderId]: (state.replaceLogs[folderId] ?? []).filter(l => String(l.current?.rid ?? l.id) !== String(rid)),
+          },
           folderItems: {
             ...state.folderItems,
             [folderId]: (state.folderItems[folderId] ?? []).filter(i => String(i.rid) !== String(rid)),
@@ -137,7 +143,7 @@ export const useLocalFavItemsStore = create<State & Action>()(
           folderItems: {
             ...state.folderItems,
             [folderId]: (state.folderItems[folderId] ?? []).map(i =>
-              String(i.rid) === String(rid) ? { ...i, title: newTitle } : i,
+              String(i.rid) === String(rid) ? { ...i, publicTitle: i.publicTitle ?? i.title, title: newTitle } : i,
             ),
           },
         })),
@@ -151,7 +157,9 @@ export const useLocalFavItemsStore = create<State & Action>()(
         set(state => {
           const next = { ...state.folderItems };
           delete next[folderId];
-          return { folderItems: next };
+          const replaceLogs = { ...state.replaceLogs };
+          delete replaceLogs[folderId];
+          return { folderItems: next, replaceLogs };
         }),
       mergeFolder: (fromId, toId) =>
         set(state => {
@@ -163,27 +171,23 @@ export const useLocalFavItemsStore = create<State & Action>()(
           const merged = [...to, ...from.filter(i => !seen.has(String(i.rid)))];
           const next = { ...state.folderItems, [toId]: merged };
           delete next[fromId];
-          return { folderItems: next };
-        }),
-      replaceItem: (folderId, oldRid, next) =>
-        set(state => {
-          const current = state.folderItems[folderId] ?? [];
-          const index = current.findIndex(i => String(i.rid) === String(oldRid));
-          if (index === -1) return {};
-          const duplicated = current.some((i, idx) => idx !== index && String(i.rid) === String(next.rid));
-          if (duplicated) {
-            return { folderItems: { ...state.folderItems, [folderId]: current.filter((_, idx) => idx !== index) } };
-          }
-          const old = current[index];
-          const updated = [...current];
-          updated[index] = { ...next, fav_time: old.fav_time, customArtist: old.customArtist, invalid: next.invalid };
-          return { folderItems: { ...state.folderItems, [folderId]: updated } };
+          const replaceLogs = { ...state.replaceLogs };
+          const existing = replaceLogs[toId] ?? [];
+          replaceLogs[toId] = [
+            ...existing,
+            ...(replaceLogs[fromId] ?? []).filter(
+              l => !seen.has(String(l.current?.rid ?? l.id)) && !existing.some(other => other.id === l.id),
+            ),
+          ];
+          delete replaceLogs[fromId];
+          return { folderItems: next, replaceLogs };
         }),
       upsertReplaceLog: (folderId, log) =>
         set(state => {
           const current = state.replaceLogs?.[folderId] ?? [];
-          const rest = current.filter(l => l.id !== log.id);
-          return { replaceLogs: { ...state.replaceLogs, [folderId]: [log, ...rest] } };
+          const index = current.findIndex(l => l.id === log.id);
+          const next = index < 0 ? [log, ...current] : current.map((row, i) => (i === index ? log : row));
+          return { replaceLogs: { ...state.replaceLogs, [folderId]: next } };
         }),
       removeReplaceLog: (folderId, id) =>
         set(state => ({
@@ -198,9 +202,10 @@ export const useLocalFavItemsStore = create<State & Action>()(
           if (!logs?.length) return {};
           const items = state.folderItems[folderId] ?? [];
           const kept = logs.filter(log => {
-            if (log.status === "replaced") return items.some(i => String(i.rid) === String(log.current?.rid));
+            if (log.current)
+              return items.some(i => String(i.rid) === String(log.current?.rid) && i.bvid === log.current?.bvid);
             const origin = items.find(i => String(i.rid) === log.id);
-            return Boolean(origin?.invalid);
+            return Boolean(origin?.invalid && origin.bvid === log.original.bvid);
           });
           if (kept.length === logs.length) return {};
           return { replaceLogs: { ...state.replaceLogs, [folderId]: kept } };
