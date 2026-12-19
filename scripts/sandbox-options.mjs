@@ -19,6 +19,7 @@ export function parseSandboxOptions(args, cwd = process.cwd(), home = homedir())
     alignPort: 3013,
     // 放在用户目录而不是系统临时目录：重启电脑后沙盒里造的数据还在，只有 --reset 才清
     dataRoot: join(home, ".biu-sandbox"),
+    musicManifest: undefined,
     reset: false,
     help: false,
   };
@@ -32,11 +33,15 @@ export function parseSandboxOptions(args, cwd = process.cwd(), home = homedir())
       options[flag === "--reset" ? "reset" : "help"] = true;
       continue;
     }
-    if (!(flag in PORT_FLAGS) && flag !== "--data-dir") throw new Error(`未知参数：${flag}`);
+    if (!(flag in PORT_FLAGS) && flag !== "--data-dir" && flag !== "--music-manifest") {
+      throw new Error(`未知参数：${flag}`);
+    }
     const value = inline.length ? inline.join("=") : args[++index];
     if (!value || value.startsWith("--")) throw new Error(`${flag} 需要参数值`);
     if (flag === "--data-dir") {
       options.dataRoot = resolve(cwd, value);
+    } else if (flag === "--music-manifest") {
+      options.musicManifest = resolve(cwd, value);
     } else {
       if (!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > 65535) {
         throw new Error(`${flag} 需要 1–65535 的整数端口`);
@@ -47,6 +52,7 @@ export function parseSandboxOptions(args, cwd = process.cwd(), home = homedir())
   if (new Set(sandboxPorts(options)).size !== 4) throw new Error("Web、假 B 站、同步、对齐服务需要四个不同端口");
   // 自定义目录可能含其他用途的文件，不让一个新增路径参数扩大旧清理命令的删除范围。
   if (options.reset && seen.has("--data-dir")) throw new Error("--reset 不与 --data-dir 同用；请换用新的专用沙箱目录");
+  if (options.reset && options.musicManifest) throw new Error("--reset 不与 --music-manifest 同用");
   return options;
 }
 
@@ -65,10 +71,11 @@ export async function checkSandboxPorts(options) {
 export const sandboxWebOrigin = port => `http://${port === 5679 ? "localhost" : "127.0.0.1"}:${port}`;
 
 export const sandboxHelp = `Biu 本地沙箱
-用法：pnpm sandbox [--port <Web端口>] [--bilibili-port <假B站端口>] [--sync-port <同步端口>] [--align-port <对齐端口>] [--data-dir <服务数据目录>]
+用法：pnpm sandbox [--port <Web端口>] [--bilibili-port <假B站端口>] [--sync-port <同步端口>] [--align-port <对齐端口>] [--data-dir <服务数据目录>] [--music-manifest <本机歌曲清单>]
 默认：Web 5679；假 B 站 3010；同步服务 3012；对齐服务 3013；数据 ~/.biu-sandbox；仅监听 127.0.0.1
 --help, -h  显示帮助，不启动服务
 --reset     清空默认沙箱的同步、对齐数据，不与 --data-dir 同用
 同一角色续用原 Web 端口和数据目录；全新会话使用新的 Web 端口。
 端口隔离浏览器本地存储，数据目录隔离同步、对齐服务数据。
+可选的本机歌曲清单只供假 B 站读取；不指定时仍使用合成音频。
 同主机不同端口仍共享 Cookie；独立身份用不同 localhost 主机名或浏览器 profile，不等于生产账号隔离。`;
