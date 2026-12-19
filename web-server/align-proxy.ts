@@ -22,6 +22,7 @@ export interface BiuAlignProxyHandlerOptions {
 }
 
 export interface AlignTokenSource {
+  peek?: (session: ResolvedWebSession) => { token: string } | undefined;
   get: (session: ResolvedWebSession, signal: AbortSignal) => Promise<{ token: string }>;
   invalidate: (sessionId: string) => void;
 }
@@ -115,8 +116,18 @@ export function createBiuAlignProxyHandler(options: BiuAlignProxyHandlerOptions 
           signal: controller.signal,
         });
 
-      let upstream = await send(session ? (await tokenCache.get(session, controller.signal)).token : undefined);
-      if (upstream.status === 401 && session) {
+      const cachedOnly = path.startsWith("/replacements/");
+      const token = session
+        ? cachedOnly
+          ? tokenCache.peek?.(session)
+          : await tokenCache.get(session, controller.signal)
+        : undefined;
+      if (session && !token) {
+        errorJson(response, 401, "对齐会话尚未就绪，请稍后手动重查");
+        return true;
+      }
+      let upstream = await send(token?.token);
+      if (!cachedOnly && upstream.status === 401 && session) {
         await upstream.body?.cancel();
         tokenCache.invalidate(session.sessionId);
         upstream = await send((await tokenCache.get(session, controller.signal)).token);

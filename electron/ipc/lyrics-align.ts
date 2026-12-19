@@ -27,12 +27,13 @@ const errorResponse = (status: number, message: string): AlignResponse => ({
 // token 只在主进程里换、只在主进程里用，渲染层拿不到
 let cachedToken: { token: string; sessdata: string } | undefined;
 
-async function exchangeToken(): Promise<string> {
+async function exchangeToken(cacheOnly = false): Promise<string> {
   // 本地 mock 开发：biu-align-server 的 `pnpm token` 签出的测试 token，正式密钥换不出能在本机服务验签的 token
   if (process.env.BIU_ALIGN_TOKEN) return process.env.BIU_ALIGN_TOKEN;
   const [sessdata] = await session.defaultSession.cookies.get({ name: "SESSDATA", domain: ".bilibili.com" });
   if (!sessdata?.value) throw new AlignTransportError(401, "请先登录 B 站，上传歌词、报错和逐字对齐都要用登录身份");
   if (cachedToken?.sessdata === sessdata.value) return cachedToken.token;
+  if (cacheOnly) throw new AlignTransportError(401, "对齐会话尚未就绪，请稍后手动重查");
   const res = await got.post(ALIGN_TOKEN_EXCHANGE_URL, {
     json: { cookie: `SESSDATA=${sessdata.value}` },
     timeout: { request: 10_000 },
@@ -54,6 +55,7 @@ async function exchangeToken(): Promise<string> {
 async function send(base: string, req: AlignRequest, token: string | undefined): Promise<AlignResponse> {
   const res = await got(`${base}${req.path}`, {
     method: req.method,
+    followRedirect: false,
     ...(req.method === "POST" ? { json: req.body ?? {} } : {}),
     headers: token ? { authorization: `Bearer ${token}` } : {},
     timeout: { request: 15_000 },
@@ -78,7 +80,9 @@ export async function alignRequest(req: AlignRequest): Promise<AlignResponse> {
   if (!route) return errorResponse(400, "不支持的歌词对齐请求");
   const base = normalizeAlignServerUrl(appSettingsStore.get("appSettings").alignServerUrl);
   try {
-    const res = await send(base, req, route.auth ? await exchangeToken() : undefined);
+    const cachedOnly = req.path.startsWith("/replacements/");
+    const res = await send(base, req, route.auth ? await exchangeToken(cachedOnly) : undefined);
+    if (cachedOnly) return res;
     // token 过期 / 服务端换了密钥：重新换一次再发，仍 401 就交给用户（不循环）
     if (res.status === 401 && route.auth && cachedToken) {
       cachedToken = undefined;

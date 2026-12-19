@@ -60,6 +60,7 @@ const getStorage = (): Storage | undefined => {
 async function webAlignRequest(req: AlignRequest): Promise<AlignResponse> {
   try {
     const res = await fetch(`${WEB_ALIGN_PROXY_ROOT}${req.path}`, {
+      redirect: "error",
       method: req.method,
       credentials: "same-origin",
       cache: "no-store",

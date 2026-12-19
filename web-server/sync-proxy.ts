@@ -135,6 +135,11 @@ export class SyncTokenCache {
     this.entries.delete(sessionId);
   }
 
+  peek(session: ResolvedWebSession) {
+    const cached = this.entries.get(session.sessionId);
+    return cached && cached.expiresAt > this.now() ? cached : undefined;
+  }
+
   async get(session: ResolvedWebSession, signal: AbortSignal): Promise<CachedSyncToken> {
     const now = this.now();
     const cached = this.entries.get(session.sessionId);

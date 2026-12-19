@@ -194,3 +194,18 @@ interface FeedbackItem {
   createdAt: number;
   reviewedAt?: number;
 }
+
+interface ReplacementCandidate {
+  pageCount?: number;
+  bvid: string;
+  aid?: number;
+  cid?: string;
+  title: string;
+  duration: number;
+  page?: number;
+  partTitle?: string;
+  ownerName?: string;
+  lyricsHash?: string;
+  approvedAt?: number;
+  source?: "auto" | "admin" | "upload";
+}

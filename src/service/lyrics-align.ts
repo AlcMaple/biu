@@ -132,3 +132,30 @@ export const getFeedbackList = (status: "pending" | "done" = "pending") =>
 
 export const markFeedbackDone = (id: string, reply?: string) =>
   call<FeedbackItem>({ method: "POST", path: `/admin/feedback/${id}/done`, body: { reply } });
+
+export const lookupReplacements = (groups: string[][]) =>
+  call<ReplacementCandidate[][]>({ method: "POST", path: "/replacements/lookup", body: { groups } });
+export const getReplacementParts = ({
+  bvid,
+  aid,
+  cid,
+  lyricsHash,
+  approvedAt,
+}: Pick<ReplacementCandidate, "bvid" | "aid" | "cid" | "lyricsHash" | "approvedAt">) =>
+  call<ReplacementCandidate[]>({
+    method: "POST",
+    path: "/replacements/parts",
+    body: { bvid, aid, ...(lyricsHash ? { cid, lyricsHash, approvedAt } : {}) },
+  });
+export const verifyReplacement = ({ bvid, cid, aid, lyricsHash, approvedAt }: ReplacementCandidate) =>
+  call<ReplacementCandidate>({
+    method: "POST",
+    path: "/replacements/verify",
+    body: { bvid, aid, ...(lyricsHash ? { cid, lyricsHash, approvedAt } : { manualCid: cid }) },
+  });
+export const searchVideoPage = (keyword: string, page: number) =>
+  call<{ list: { bvid: string; aid: number; title: string; duration: string; author: string }[]; numPages: number }>({
+    method: "POST",
+    path: "/replacements/search",
+    body: { keyword, page },
+  });
