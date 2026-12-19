@@ -5,6 +5,7 @@ import {
   Drawer,
   DrawerBody,
   DrawerContent,
+  DrawerHeader,
   Popover,
   PopoverContent,
   PopoverTrigger,
@@ -69,7 +70,7 @@ const CustomRow = ({ active }: { active: boolean }) => {
 
   if (editing) {
     return (
-      <div className="border-content3 flex min-h-[54px] items-center gap-2.5 border-t px-3.5 py-2.5">
+      <div className="border-content3 flex min-h-[54px] items-center gap-2.5 border-t px-3.5 py-2.5 [@media(max-height:360px)]:min-h-10">
         <label className="bg-content3 focus-within:ring-primary flex h-[34px] min-w-0 flex-1 items-center rounded-full px-3.5 focus-within:ring-1">
           <input
             ref={inputRef}
@@ -84,7 +85,7 @@ const CustomRow = ({ active }: { active: boolean }) => {
             onKeyDown={e => {
               if (e.key === "Enter") submit();
             }}
-            className="placeholder:text-foreground-500 min-w-0 flex-1 appearance-none bg-transparent text-[15px] tabular-nums outline-none [-moz-appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+            className="placeholder:text-foreground-500 min-w-0 flex-1 appearance-none bg-transparent text-base tabular-nums outline-none [-moz-appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
           />
           <span className="text-foreground-500 flex-none text-[13px]">分钟</span>
         </label>
@@ -113,7 +114,7 @@ const CustomRow = ({ active }: { active: boolean }) => {
     <button
       type="button"
       className={clx(
-        "border-content3 flex min-h-[54px] w-full items-center justify-center border-t px-3.5 text-sm",
+        "border-content3 flex min-h-[54px] w-full items-center justify-center border-t px-3.5 text-sm [@media(max-height:360px)]:min-h-10",
         active && isCustom ? "text-primary" : "text-foreground-500",
       )}
       onClick={() => {
@@ -141,12 +142,11 @@ const SleepTimerPanel = () => {
 
   return (
     <div className="flex w-full flex-col">
-      <div className="text-foreground-500 px-1 pb-2.5 text-sm">定时关闭</div>
       <div className="bg-content2 rounded-xl">
-        <div className="flex items-center justify-between px-3.5 py-3">
+        <div className="flex items-center justify-between px-3.5 py-3 [@media(max-height:360px)]:py-1">
           <div>
             <div className="text-[15px] font-semibold">选择时间</div>
-            <div className="text-primary mt-0.5 min-h-4 text-xs tabular-nums">{status}</div>
+            <div className="text-primary mt-0.5 min-h-4 text-xs tabular-nums empty:hidden">{status}</div>
           </div>
           <Switch
             size="sm"
@@ -155,13 +155,13 @@ const SleepTimerPanel = () => {
             onValueChange={on => (on ? start(minutes ?? SLEEP_TIMER_DEFAULT_MINUTES, isCustom) : cancel())}
           />
         </div>
-        <div className="grid grid-cols-6 gap-2 px-3.5 pb-3.5">
+        <div className="grid grid-cols-6 gap-1.5 px-2 pb-3.5 [@media(max-height:360px)]:pb-2">
           {SLEEP_TIMER_PRESETS.map(m => (
             <button
               key={m}
               type="button"
               className={clx(
-                "aspect-square rounded-full text-[15px] tabular-nums",
+                "aspect-square w-full max-w-12 justify-self-center rounded-full text-[15px] tabular-nums",
                 active && !isCustom && minutes === m ? "bg-primary text-black" : "bg-content3",
               )}
               onClick={() => start(m)}
@@ -174,7 +174,7 @@ const SleepTimerPanel = () => {
       </div>
       <button
         type="button"
-        className="flex items-center justify-center gap-2 px-1 pt-3.5 pb-1 text-[13px]"
+        className="flex items-center justify-center gap-2 px-1 pt-3.5 pb-1 text-[13px] [@media(max-height:360px)]:pt-2"
         onClick={() => setWaitSongEnd(!waitSongEnd)}
       >
         {waitSongEnd ? (
@@ -194,6 +194,12 @@ const SleepTimerButton = () => {
   const pending = useSleepTimer(s => s.pending);
   const remain = useRemain();
   const [open, setOpen] = useState(false);
+
+  const done = (
+    <Button variant="light" color="primary" className="min-w-14 px-2" onPress={() => setOpen(false)}>
+      完成
+    </Button>
+  );
 
   const trigger = (
     <IconButton
@@ -215,8 +221,12 @@ const SleepTimerButton = () => {
       <>
         {trigger}
         <Drawer isOpen={open} onOpenChange={setOpen} placement="bottom" hideCloseButton>
-          <DrawerContent className="pb-[var(--safe-bottom)]">
-            <DrawerBody className="px-4 pt-3.5 pb-7">
+          <DrawerContent className="max-h-[calc(100dvh-24px-env(safe-area-inset-top))] pb-[var(--safe-bottom)]">
+            <DrawerHeader className="mx-auto flex w-full max-w-md shrink-0 items-center justify-between px-4 py-1 text-base">
+              定时关闭
+              {done}
+            </DrawerHeader>
+            <DrawerBody className="mx-auto min-h-0 w-full max-w-md overflow-y-auto overscroll-contain px-4 pt-0 pb-2">
               <SleepTimerPanel />
             </DrawerBody>
           </DrawerContent>
@@ -228,7 +238,11 @@ const SleepTimerButton = () => {
   return (
     <Popover placement="top" isOpen={open} onOpenChange={setOpen}>
       <PopoverTrigger>{trigger}</PopoverTrigger>
-      <PopoverContent className="w-[340px] p-3">
+      <PopoverContent className="max-h-[calc(100dvh-32px-var(--safe-bottom))] w-[340px] overflow-y-auto overscroll-contain px-3 pt-0 pb-2">
+        <div className="bg-content1 sticky top-0 z-10 flex w-full shrink-0 items-center justify-between pl-1 text-sm">
+          定时关闭
+          {done}
+        </div>
         <SleepTimerPanel />
       </PopoverContent>
     </Popover>

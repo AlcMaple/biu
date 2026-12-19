@@ -23,7 +23,10 @@ const MusicListHeader = ({ className, hidePubTime, timeTitle, sortable, sortBy, 
   const displayMode = useSettings(state => state.displayMode);
   const isCompact = displayMode === "compact";
 
-  const { gridCols, showUp, showPlayCount, showPubTime, showDuration } = useMusicListColumns(isCompact, hidePubTime);
+  const { gridCols, isMobile, showUp, showPlayCount, showPubTime, showDuration } = useMusicListColumns(
+    isCompact,
+    hidePubTime,
+  );
 
   const renderCell = (key: MusicListSortKey, label: string, align: "left" | "right") => {
     const canSort = sortable?.includes(key);
@@ -57,13 +60,14 @@ const MusicListHeader = ({ className, hidePubTime, timeTitle, sortable, sortBy, 
   return (
     <div
       className={clx(
-        "text-default-500 border-divider mb-2 grid w-full items-center gap-4 border-b text-sm",
-        isCompact ? "h-8" : "h-10 px-2",
+        "text-default-500 border-divider mb-2 grid w-full items-center border-b text-sm",
+        isMobile ? "gap-3" : "gap-4",
+        isCompact ? "h-8" : isMobile ? "h-10 px-1" : "h-10 px-2",
         gridCols,
         className,
       )}
     >
-      <div className="min-w-8 text-center">#</div>
+      <div className={clx("text-center", isMobile ? "min-w-6" : "min-w-8")}>#</div>
       {renderCell("title", "标题", "left")}
       {showUp && <div className="text-left">UP</div>}
       {showPlayCount && renderCell("playCount", "播放量", "right")}

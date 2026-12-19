@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:lang="zh-CN" width="920" height="370" viewBox="0 0 920 370" role="img" aria-labelledby="title desc">
+  <title id="title">桌面怎么选地址、怎么记住用过的路线（2/3）</title>
+  <desc id="desc">取址获得同一音轨的候选，检查使用桌面播放的网络环境，实际起播后才保存主机。受控多候选测试中，记住路线后同一首从十一笔检查减到一笔。</desc>
+  <style>
+    text { font-family: -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif; }
+    .heading { font-size: 19px; font-weight: 700; fill: #282529; }
+    .sub { font-size: 12.5px; fill: #756f73; }
+    .section { font-size: 14px; font-weight: 700; fill: #282529; }
+    .label { font-size: 12.5px; font-weight: 700; }
+    .body { font-size: 11px; }
+    .neutral { fill: #4a4450; }
+    .blue { fill: #36566d; }
+    .green { fill: #316247; }
+    .yellow { fill: #7a6234; }
+  </style>
+  <rect x="1" y="1" width="918" height="368" rx="14" fill="#fbfafb" stroke="#e2dcdf"/>
+  <text x="24" y="36" class="heading">桌面怎么选地址、怎么记住用过的路线（2/3）</text>
+  <text x="24" y="59" class="sub">同一首歌的受控多候选实测。上次起播的主机命中后，后台检查由 11 笔降为 1 笔。</text>
+  <path d="M24 77H896" stroke="#e2dcdf"/>
+
+  <text x="24" y="102" class="section">取址、检查和起播各自确认什么</text>
+  <rect x="24" y="118" width="272" height="92" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+  <rect x="324" y="118" width="272" height="92" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+  <rect x="624" y="118" width="272" height="92" rx="10" fill="#edf7f1" stroke="#7fad91"/>
+  <path d="M302 164h16m-4-4 4 4-4 4M602 164h16m-4-4 4 4-4 4" fill="none" stroke="#8f8792" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="38" y="143" class="label blue">取址 · 拿到同一音轨的候选</text>
+  <text x="38" y="163" class="body blue">去掉重复、临近到期和未获允许的地址。</text>
+  <text x="38" y="181" class="body blue">上次成功的主机如果还在，排到前面。</text>
+  <text x="338" y="143" class="label blue">检查 · 确认候选能读到开头</text>
+  <text x="338" y="163" class="body blue">用正式播放的网络会话和代理。</text>
+  <text x="338" y="181" class="body blue">每次只验证首字节，能读到就停。</text>
+  <text x="638" y="143" class="label green">起播 · 确认已正式开始播放</text>
+  <text x="638" y="163" class="body green">播放器真正开始播放后才记住主机。</text>
+  <text x="638" y="181" class="body green">同账号、同曲和同音轨下次优先使用。</text>
+
+  <text x="24" y="241" class="section">为什么逐条检查、只记主机</text>
+  <rect x="24" y="256" width="425" height="76" rx="10" fill="#fff8e8" stroke="#d9bd85"/>
+  <rect x="471" y="256" width="425" height="76" rx="10" fill="#fff8e8" stroke="#d9bd85"/>
+  <text x="38" y="279" class="label yellow">让检查节奏留在歌尾</text>
+  <text x="38" y="299" class="body yellow">串行、随机间隔能减少集中请求，首条通过时就能停。</text>
+  <text x="38" y="316" class="body yellow">用近期成功准备的耗时调整提前量，倍速按实际余时算。</text>
+  <text x="485" y="279" class="label yellow">用新签名重走成功路线</text>
+  <text x="485" y="299" class="body yellow">签名地址会过期，下一次用当前候选匹配记住的主机。</text>
+  <text x="485" y="316" class="body yellow">首字节通过之后仍可能断流。实际播放失败时可换源。</text>
+
+  <text x="24" y="353" class="body neutral">后台首字节检查用于桌面版。网页版继续在歌尾提前取址。</text>
+</svg>

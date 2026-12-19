@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef } from "react";
 
 import { addToast, Drawer, DrawerBody, DrawerContent, DrawerHeader, Switch } from "@heroui/react";
-import { RiDeleteBinLine, RiFocus3Line } from "@remixicon/react";
+import { RiCloseLine, RiDeleteBinLine, RiFocus3Line } from "@remixicon/react";
 import { uniqBy } from "es-toolkit/array";
 
 import { PlayMode } from "@/common/constants/audio";
@@ -175,6 +175,11 @@ const PlayListDrawer = () => {
                   <RiDeleteBinLine size={16} />
                 </IconButton>
               </>
+            )}
+            {isMobileLayout && (
+              <IconButton aria-label="关闭播放列表" onPress={() => setOpen(false)}>
+                <RiCloseLine size={18} />
+              </IconButton>
             )}
           </div>
         </DrawerHeader>

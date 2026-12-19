@@ -9,6 +9,7 @@ import {
   BILIBILI_MEDIA_PROXY_PREFIX,
   BILIBILI_UPSTREAMS,
   getBilibiliMediaProxyExpiry,
+  getBilibiliMediaSourceId,
   isBilibiliMediaProxyUrl,
 } from "@shared/bilibili-web-proxy";
 
@@ -220,11 +221,13 @@ describe("Web media session and token stores", () => {
     });
     const proxyUrl = tokens.register(MEDIA_TARGET, "session-a");
 
-    expect(proxyUrl).toBe(`${BILIBILI_MEDIA_PROXY_PREFIX}/${MEDIA_TOKEN}?e=6`);
-    expect(tokens.resolve(MEDIA_TOKEN, "session-a")?.toString()).toBe(MEDIA_TARGET);
-    expect(tokens.resolve(MEDIA_TOKEN, "session-b")).toBeUndefined();
+    const token = matchBilibiliMediaProxyToken(proxyUrl ?? "");
+    expect(token).toMatch(new RegExp(`^s1_[0-9a-f]{16}_${MEDIA_TOKEN}$`));
+    expect(getBilibiliMediaProxyExpiry(proxyUrl)).toBe(6);
+    expect(tokens.resolve(token!, "session-a")?.toString()).toBe(MEDIA_TARGET);
+    expect(tokens.resolve(token!, "session-b")).toBeUndefined();
     now = 6_001;
-    expect(tokens.resolve(MEDIA_TOKEN, "session-a")).toBeUndefined();
+    expect(tokens.resolve(token!, "session-a")).toBeUndefined();
   });
 
   it("rewrites every playurl/audio URL field without leaving upstream URLs in JSON", () => {
@@ -253,6 +256,21 @@ describe("Web media session and token stores", () => {
     expect(serialized).not.toContain("https://");
     expect(serialized).toContain(BILIBILI_MEDIA_PROXY_PREFIX);
   });
+});
+
+it("keeps a CDN identifier across fresh media tokens and separates different CDN hosts", () => {
+  const first = new MediaTokenStore().register(MEDIA_TARGET, "session-a");
+  const second = new MediaTokenStore().register(MEDIA_TARGET.replace("/test/", "/fresh/"), "session-b");
+  const other = new MediaTokenStore().register(
+    MEDIA_TARGET.replace("upos-sz-mirror08h", "upos-sz-mirror09h"),
+    "session-a",
+  );
+  expect(first).not.toBe(second);
+  expect(getBilibiliMediaSourceId(first)).toMatch(/^[0-9a-f]{16}$/);
+  expect(getBilibiliMediaSourceId(second)).toBe(getBilibiliMediaSourceId(first));
+  expect(getBilibiliMediaSourceId(other)).not.toBe(getBilibiliMediaSourceId(first));
+  expect(getBilibiliMediaSourceId(`${BILIBILI_MEDIA_PROXY_PREFIX}/${MEDIA_TOKEN}?e=6`)).toBeUndefined();
+  expect(getBilibiliMediaSourceId(`https://outside.invalid${first}`)).toBeUndefined();
 });
 
 describe("Web proxy same-origin enforcement", () => {

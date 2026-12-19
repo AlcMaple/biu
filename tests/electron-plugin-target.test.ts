@@ -19,6 +19,7 @@ beforeEach(() => {
     return {
       buildElectronConfig: async (mode?: string) => {
         h.events.push(`config:${mode ?? "production"}`);
+        return { close: async () => h.events.push("close") };
       },
     };
   });
@@ -37,6 +38,7 @@ async function load(target: string) {
   vi.stubEnv("BIU_TARGET", target);
   const hooks: {
     dev?: (options: { isFirstCompile: boolean }) => Promise<void>;
+    close?: () => Promise<void>;
     before?: () => Promise<void>;
     after?: () => Promise<void>;
   } = {};
@@ -44,6 +46,9 @@ async function load(target: string) {
   pluginElectron().setup({
     onAfterDevCompile: (fn: typeof hooks.dev) => {
       hooks.dev = fn;
+    },
+    onCloseDevServer: (fn: typeof hooks.close) => {
+      hooks.close = fn;
     },
     onBeforeBuild: (fn: typeof hooks.before) => {
       hooks.before = fn;
@@ -74,6 +79,8 @@ describe("按目标加载Electron工具", () => {
     await hooks.dev?.({ isFirstCompile: true });
     expect(h.events).toEqual(["config:development", "start"]);
     expect(h.loaded).not.toContain("build");
+    await hooks.close?.();
+    expect(h.events.at(-1)).toBe("close");
   });
 
   it("桌面构建保留清理、编译和打包，不加载开发启动器", async () => {

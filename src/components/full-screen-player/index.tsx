@@ -174,7 +174,8 @@ const FullScreenPlayer = () => {
     scheduleHideUi(3000);
   };
 
-  const coverSrc = useLoadableCover([playItem?.pageCover, playItem?.cover]);
+  const usesFancyPlayer = !isWeb && useFancyPlayer;
+  const coverSrc = useLoadableCover(usesFancyPlayer ? [] : [playItem?.pageCover, playItem?.cover]);
   const { effectsProfile, bgLayerA, bgLayerB, activeBgLayer, cssVars } = useGlassmorphism(
     coverSrc,
     primaryColor,
@@ -226,9 +227,9 @@ const FullScreenPlayer = () => {
 
   if (!playItem) return null;
 
-  if (isMobileLayout) return <MobileFullScreenPlayer />;
+  if (usesFancyPlayer) return <FancyFullScreenPlayer />;
 
-  if (!isWeb && useFancyPlayer) return <FancyFullScreenPlayer />;
+  if (isMobileLayout) return <MobileFullScreenPlayer />;
 
   const coverWidth = Math.max(260, Math.min(windowWidth * 0.7, windowHeight * 0.48, 520));
   const coverHeight = coverWidth * 0.75;

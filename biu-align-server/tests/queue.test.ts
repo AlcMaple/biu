@@ -51,7 +51,8 @@ const job = (mid: string, lyricsHash: string, origin: JobOrigin = "auto") => ({
   lines: [{ t: 0, text: "你好" }],
 });
 
-const flush = () => new Promise(r => setTimeout(r, 20));
+const waitWorker = (release: Array<() => void>) => vi.waitFor(() => expect(release.length).toBeGreaterThan(0));
+const waitIdle = (queue: AlignQueue) => vi.waitFor(() => expect(queue.foregroundBusy).toBe(false));
 
 describe("AlignQueue", () => {
   it("只有管理员手动重跑和上传才允许 worker 忽略对不上的原时间；自动对齐不放宽", async () => {
@@ -76,7 +77,7 @@ describe("AlignQueue", () => {
     const again = await queue.submit(job("2", "h1"));
     expect(again.id).toBe(a.id);
     const b = await queue.submit(job("2", "h2"));
-    await flush();
+    await waitWorker(release);
     expect(runWorker).toHaveBeenCalledTimes(1);
     expect(queue.get(b.id!)).toMatchObject({ state: "queued", position: 1 });
 
@@ -93,7 +94,7 @@ describe("AlignQueue", () => {
   it("不设上限：同一人可以排很多首；出队按人轮转，每人先跑最近点的那首", async () => {
     const { queue, release } = await setup();
     await queue.submit(job("0", "running"));
-    await flush();
+    await waitWorker(release);
     const a1 = await queue.submit(job("A", "a1"));
     await new Promise(r => setTimeout(r, 2));
     const a2 = await queue.submit(job("A", "a2"));
@@ -103,7 +104,7 @@ describe("AlignQueue", () => {
     // A 最近点的 a3 先，然后轮到 B，再回到 A 的更早的歌
     expect([a3, b1, a2, a1].map(v => queue.get(v.id!).position)).toEqual([1, 2, 3, 4]);
     release.shift()!();
-    await flush();
+    await waitWorker(release);
     expect(queue.get(a3.id!).state).toBe("running");
   });
 
@@ -113,18 +114,18 @@ describe("AlignQueue", () => {
     await queue.submit(job("2", "h2"));
     const m = await queue.submit(job("900", "h3", "manual"));
     expect(queue.get(m.id!).position).toBe(1);
-    await flush();
+    await waitWorker(release);
     release.shift()!();
-    await flush();
+    await waitWorker(release);
     expect(queue.get(m.id!).state).toBe("running");
     release.shift()!();
-    await flush();
+    await waitWorker(release);
     release.shift()!();
-    await flush();
+    await waitIdle(queue);
     expect(queue.get(first.id!).state).toBe("done");
     const rerun = await queue.submit(job("900", "h1", "manual"));
     expect(rerun.id).not.toBeNull();
-    await flush();
+    await waitWorker(release);
     expect(runWorker).toHaveBeenCalledTimes(4);
   });
 
@@ -136,14 +137,14 @@ describe("AlignQueue", () => {
       }),
     });
     const a = await queue.submit(job("1", "h1"));
-    await flush();
+    await waitIdle(queue);
     expect(queue.get(a.id!).error?.code).toBe("BILIBILI_RATE_LIMITED");
     expect((await queue.submit(job("2", "h1"))).id).not.toBeNull();
-    await flush();
+    await waitIdle(queue);
 
     fail = new AlignError("LYRICS_MISMATCH");
     const b = await queue.submit(job("1", "h2"));
-    await flush();
+    await waitIdle(queue);
     expect(queue.get(b.id!).error?.code).toBe("LYRICS_MISMATCH");
     expect(await queue.submit(job("3", "h2"))).toMatchObject({
       id: null,
@@ -158,9 +159,9 @@ describe("AlignQueue", () => {
     const onAligned = vi.fn(async () => {});
     const { queue, release } = await setup({ onAligned });
     await queue.submit(job("1", "h1"));
-    await flush();
+    await waitWorker(release);
     release.shift()!();
-    await flush();
+    await waitIdle(queue);
     expect(onAligned).toHaveBeenCalledWith(expect.objectContaining({ origin: "auto", lyricsHash: "h1" }));
   });
 
@@ -172,18 +173,17 @@ describe("AlignQueue", () => {
   it("管理员手动对齐的结果只进草稿，不碰所有人在用的缓存；再提交直接给回草稿，force 才重跑", async () => {
     const { queue, deps, release, runWorker } = await setup();
     const auto = await queue.submit(job("1", "h1"));
-    await flush();
+    await waitWorker(release);
     release.shift()!();
-    await flush();
+    await waitIdle(queue);
     const live = await deps.cache.get(`${page.bvid}/1/h1`);
     expect(live).toBeDefined();
     expect(queue.get(auto.id!).state).toBe("done");
 
     const m = await queue.submit(job("900", "h1", "manual"));
-    await flush();
+    await waitWorker(release);
     release.shift()!();
-    await flush();
-    expect(queue.get(m.id!)).toMatchObject({ state: "done", draft: true });
+    await vi.waitFor(() => expect(queue.get(m.id!)).toMatchObject({ state: "done", draft: true }));
     expect(await deps.cache.get(`${page.bvid}/1/h1`)).toEqual(live);
     expect(await deps.drafts.get({ bvid: page.bvid, cid: "1", lyricsHash: "h1" })).toMatchObject({ by: "900" });
     expect(await deps.inputs.get(`${page.bvid}/1/h1`)).toEqual([{ t: 0, text: "你好" }]);
@@ -192,7 +192,7 @@ describe("AlignQueue", () => {
     expect(runWorker).toHaveBeenCalledTimes(2);
     const forced = await queue.submit({ ...job("900", "h1", "manual"), force: true });
     expect(forced.id).not.toBeNull();
-    await flush();
+    await waitWorker(release);
     expect(runWorker).toHaveBeenCalledTimes(3);
   });
 
@@ -205,12 +205,106 @@ describe("AlignQueue", () => {
     const a = await queue.submit(job("1", "h1"));
     const m = await queue.submit(job("900", "h1", "manual"));
     expect(m.id).not.toBe(a.id);
-    await flush();
-    await flush();
+    await waitIdle(queue);
     expect(queue.get(m.id!).error?.code).toBe("LYRICS_MISMATCH");
     const m2 = await queue.submit(job("900", "h2", "manual"));
-    await flush();
+    await waitIdle(queue);
     expect(queue.get(m2.id!).state).toBe("failed");
     expect(await deps.failures.get(`${page.bvid}/1/h2`)).toBeUndefined();
   });
+});
+
+import { IdleGate } from "../src/lib/idle.js";
+describe("idle gate", () => {
+  it("另一台仍在播放、本机暂停、过期、公平轮转和单一领取", () => {
+    let now = 0;
+    const gate = new IdleGate(
+      () => false,
+      () => now,
+    );
+    gate.play("one", "A");
+    gate.play("two", "B");
+    gate.play("one");
+    expect(gate.request("1", "one").token).toBeUndefined();
+    now += 18001;
+    const lease = gate.request("1", "one").token!;
+    expect(lease).toBeTruthy();
+    expect(gate.request("1", "other").token).toBeUndefined();
+    expect(gate.request("2", "two").token).toBeUndefined();
+    gate.request("1", "one", lease, true);
+    expect(gate.request("1", "one").token).toBeUndefined();
+    expect(gate.request("2", "two").token).toBeTruthy();
+    gate.interrupt();
+  });
+  it("运行或等待前台任务时禁止领取，前台全部完成才放行", async () => {
+    const { queue, release } = await setup();
+    const gate = new IdleGate(() => queue.foregroundBusy);
+    await queue.submit(job("1", "a"));
+    await queue.submit(job("2", "b"));
+    await vi.waitFor(() => expect(release).toHaveLength(1));
+    expect(gate.request("3", "D").token).toBeUndefined();
+    release[0]();
+    await vi.waitFor(() => expect(release).toHaveLength(2));
+    expect(gate.request("3", "D").token).toBeUndefined();
+    release[1]();
+    await vi.waitFor(() => expect(queue.foregroundBusy).toBe(false));
+    expect(gate.request("3", "D").token).toBeTruthy();
+    gate.interrupt();
+  });
+  it("运行中的 A 收到取消，B 先完成，A 重新领取；同版提升不重复计算", async () => {
+    const events: string[] = [];
+    const { queue, deps } = await setup({
+      runWorker: async (_a, _l, _d, opts) => {
+        events.push("run");
+        if (events.length === 1)
+          await new Promise<void>(resolve =>
+            opts!.signal!.addEventListener("abort", () => {
+              events.push("abort");
+              resolve();
+            }),
+          );
+        return goodOutput;
+      },
+    });
+    const gate = new IdleGate(() => queue.foregroundBusy);
+    queue.onForeground = () => gate.interrupt();
+    const track = page.bvid + "/1";
+    const issue = () => gate.ticket("1", gate.request("1", "D").token, track)!;
+    const a = await queue.submit({ ...job("1", "a"), ticket: issue() });
+    await vi.waitFor(() => expect(events).toEqual(["run"]));
+    gate.play("D2", page.bvid + "/2");
+    const b = await queue.submit({ ...job("2", "b"), cid: "2" });
+    await vi.waitFor(() => expect(queue.get(b.id!).state).toBe("done"));
+    expect(queue.get(a.id!).error?.code).toBe("IDLE_INTERRUPTED");
+    expect(events).toEqual(["run", "abort", "run"]);
+    gate.play("D2");
+    const resumed = await queue.submit({ ...job("1", "a"), ticket: issue() });
+    gate.play("D2", track);
+    const joined = await queue.submit(job("2", "a"));
+    await vi.waitFor(() => expect(queue.get(resumed.id!).state).toBe("done"));
+    expect(joined.id === resumed.id || joined.state === "done").toBe(true);
+    expect(deps.downloadAudio).toHaveBeenCalledTimes(3);
+    expect(events).toEqual(["run", "abort", "run", "run"]);
+  });
+});
+
+it("同曲仅提优搜词，别人切到另一首立即撤销；未提交的旧领取权过期失效", () => {
+  let now = 0;
+  const gate = new IdleGate(
+    () => false,
+    () => now,
+  );
+  const token = gate.request("1", "a").token!;
+  const search = { track: "A/1", v: 6 };
+  gate.request("1", "a", token, false, search);
+  gate.play("b", search.track);
+  expect(gate.searching(search.track)).toBe(6);
+  expect(gate.request("1", "a", token, false, search).token).toBe(token);
+  expect(() => gate.ticket("1", token, search.track)).toThrow();
+  gate.play("b", "A/2");
+  expect(gate.searching(search.track)).toBeUndefined();
+  gate.play("b");
+  const expired = gate.request("1", "a").token!;
+  now = 18001;
+  expect(() => gate.ticket("1", expired, "A/1")).toThrow();
 });

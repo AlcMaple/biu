@@ -3,6 +3,8 @@ import React, { useCallback, useState } from "react";
 import { Listbox, ListboxItem, Popover, PopoverContent, PopoverTrigger } from "@heroui/react";
 import { twMerge } from "tailwind-merge";
 
+import { useWebGuest } from "@/common/hooks/use-web-guest";
+
 export interface ContextMenuItem {
   key: string;
   label: React.ReactNode;
@@ -22,6 +24,7 @@ export interface ContextMenuProps {
 }
 
 const ContextMenu = ({ children, items, className, contentClassName, disabled, onAction }: ContextMenuProps) => {
+  const guest = useWebGuest();
   const [isOpen, setIsOpen] = useState(false);
   const [position, setPosition] = useState<{ x: number; y: number } | null>(null);
 
@@ -96,7 +99,7 @@ const ContextMenu = ({ children, items, className, contentClassName, disabled, o
               className="p-2"
             >
               {items
-                .filter(item => !item.hidden)
+                .filter(item => !item.hidden && !(guest && item.key.startsWith("download-")))
                 .map(item => (
                   <ListboxItem
                     key={item.key}

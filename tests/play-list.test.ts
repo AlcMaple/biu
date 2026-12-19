@@ -1,6 +1,8 @@
 import { describe, expect, test, beforeEach, vi } from "vitest";
 
 import { getPlayModeList, PlayMode } from "@/common/constants/audio";
+import { getLocalFavMedia } from "@/common/utils/fav";
+import { useLocalFavItemsStore } from "@/store/local-fav-items";
 import { refreshCurrentAudioSource, usePlayList } from "@/store/play-list";
 import { usePlayProgress } from "@/store/play-progress";
 
@@ -142,6 +144,36 @@ const withFakeMse = () => {
 };
 
 describe("play-list store", () => {
+  test("侧边栏循环播放从默认排序的第一首有效歌曲开始，保留分 P", async () => {
+    const items = [
+      { rid: 1, type: 2, title: "旧歌", fav_time: 1, bvid: "BVold" },
+      { rid: 2, type: 2, title: "失效", fav_time: 3, bvid: "BVgone", invalid: true },
+      { rid: 3, type: 2, title: "新歌", fav_time: 2, bvid: "BVnew", cid: "33" },
+    ] as const;
+    const spy = vi.spyOn(useLocalFavItemsStore.getState(), "getItems").mockReturnValue([...items]);
+    try {
+      usePlayList.setState({ playMode: PlayMode.Loop });
+      await usePlayList.getState().playList(getLocalFavMedia(8));
+      const { list, playId } = usePlayList.getState();
+      expect(list.map(song => song.title)).toEqual(["新歌", "旧歌"]);
+      expect(list[0]).toMatchObject({ id: playId, cid: "33" });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test("本地歌单改名只更新队列中对应的分 P", () => {
+    const target = { type: "mv" as const, bvid: "BVabc", cid: "11" };
+    usePlayList.setState({
+      list: [
+        { ...target, id: "a", title: "专辑", pageTitle: "P1" },
+        { ...target, cid: "12", id: "b", title: "专辑", pageTitle: "P2" },
+      ],
+    });
+    usePlayList.getState().renameTrack(target, "主题曲");
+    expect(usePlayList.getState().list.map(item => item.pageTitle)).toEqual(["主题曲", "P2"]);
+  });
+
   test("initial state", () => {
     const s = usePlayList.getState();
     expect(s.isPlaying).toBe(false);
@@ -186,8 +218,10 @@ describe("play-list store", () => {
     const id = usePlayList.getState().playId as string;
     expect(typeof id).toBe("string");
     const audio = s.getAudio();
-    expect(audio.src).toContain("audio.test");
-    expect(navigator.mediaSession.playbackState).toBe("playing");
+    await vi.waitFor(() => {
+      expect(audio.src).toContain("audio.test");
+      expect(navigator.mediaSession.playbackState).toBe("playing");
+    });
   });
 
   test("play preserves the duration supplied by a search/list result", async () => {
@@ -220,6 +254,7 @@ describe("play-list store", () => {
     await s.play({ type: "mv", bvid: "BVx", title: "mv" });
 
     // 卸载空源也调用 load()，只统计实际媒体源挂载，仍须恰好一次。
+    await vi.waitFor(() => expect(usePlayList.getState().isPlaying).toBe(true));
     expect(loadedSources).toEqual(["https://video.test/a.mp3"]);
     expect(usePlayList.getState().list).toHaveLength(2);
     expect(usePlayList.getState().playId).toBe(usePlayList.getState().list[0].id);
@@ -266,6 +301,37 @@ describe("play-list store", () => {
     expect(s.getAudio().src).toContain("second.m4s");
     expect(usePlayList.getState().list.find(item => item.id === "first")?.audioUrl).toBeUndefined();
     expect(usePlayList.getState().list.find(item => item.id === "second")?.audioUrl).toContain("second.m4s");
+  });
+
+  test("切走再切回同一队列项，第一次选择的迟到地址不能覆盖新地址", async () => {
+    const { getDashUrl } = await import("@/common/utils/audio");
+    const store = usePlayList.getState();
+    const latest = "https://audio.test/b-2.m4s";
+    let finishOld!: (source: Awaited<ReturnType<typeof getDashUrl>>) => void;
+    const old = new Promise<Awaited<ReturnType<typeof getDashUrl>>>(resolve => {
+      finishOld = resolve;
+    });
+    vi.mocked(getDashUrl)
+      .mockReturnValueOnce(old)
+      .mockResolvedValueOnce({ audioUrl: "https://audio.test/c.m4s", isLossless: false })
+      .mockResolvedValueOnce({ audioUrl: latest, isLossless: false });
+
+    usePlayList.setState({
+      list: [
+        { id: "b", type: "mv", bvid: "BV_b", cid: "1", title: "B" },
+        { id: "c", type: "mv", bvid: "BV_c", cid: "2", title: "C" },
+      ],
+      playId: undefined,
+    });
+    await store.playListItem("b");
+    await store.playListItem("c");
+    await store.playListItem("b");
+
+    await vi.waitFor(() => expect(store.getAudio().src).toBe(latest));
+    finishOld({ audioUrl: "https://audio.test/b-1.m4s", isLossless: false });
+    await old;
+    expect(store.getAudio().src).toBe(latest);
+    expect(usePlayList.getState().getPlayItem()?.audioUrl).toBe(latest);
   });
 
   test("concurrent playback failures single-flight source refresh by play id", async () => {
@@ -1094,4 +1160,28 @@ test("切歌等待分集请求时真正移除媒体 src，避免空字符串触�
   expect(audio.getAttribute("src")).toBeNull();
   finish({ code: 0, data: [{ cid: 11, page: 1, part: "waiting", duration: 120 }] });
   await vi.waitFor(() => expect(usePlayList.getState().isPlaying).toBe(true));
+});
+
+test("指定分 P 加到下一首时只插入 OP，不展开 ED", async () => {
+  const s = usePlayList.getState();
+  await s.init();
+  await s.playList([{ type: "audio", sid: 10, title: "前一首" }]);
+  await s.addToNext({ type: "mv", bvid: "BVx", cid: "12", title: "OP" });
+  expect(usePlayList.getState().list.map(i => i.cid)).toEqual([undefined, "12"]);
+  await s.next();
+  expect(usePlayList.getState().getPlayItem()?.cid).toBe("12");
+});
+
+test("分 P 下架不回退到第一集；点播和播放全部只保留指定 OP", async () => {
+  const s = usePlayList.getState();
+  await s.init();
+  const op = { type: "mv" as const, bvid: "BVx", cid: "12", title: "OP" };
+  await s.play({ ...op, cid: "999" });
+  expect(usePlayList.getState().list).toHaveLength(0);
+  await s.play(op);
+  expect(usePlayList.getState().list.map(i => i.cid)).toEqual(["12"]);
+  await s.playList([op, { type: "audio", sid: 10, title: "下一首" }]);
+  await s.next();
+  expect(usePlayList.getState().getPlayItem()?.sid).toBe(10);
+  expect(usePlayList.getState().list.map(i => i.cid)).toEqual(["12", undefined]);
 });

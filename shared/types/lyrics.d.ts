@@ -138,6 +138,8 @@ interface LyricLine {
 }
 
 interface MusicLyrics {
+  // 本地音频没有共享身份；自动查无只对本机当前匹配版本有效。
+  autoMissing?: { v: number; missingUntil: number };
   fontSize?: number;
   offset?: number;
   lyrics?: string;

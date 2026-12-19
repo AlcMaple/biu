@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="493" viewBox="0 0 920 493" role="img" aria-labelledby="title">
+<title id="title">闲时歌词（1/3）｜关掉客户端，谁来准备歌词？</title>
+<rect x="1" y="1" width="918" height="491" rx="14" fill="#fbfafb" stroke="#e2dcdf"/>
+<g font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif">
+<text x="26" y="39" font-size="19" font-weight="700" fill="#282529" text-anchor="start">闲时歌词（1/3）｜关掉客户端，谁来准备歌词？</text>
+<text x="26" y="65" font-size="12.5" font-weight="400" fill="#756f73" text-anchor="start">在线歌曲只要已同步到服务器，即使从未播放，服务器也能在空闲时找词、对齐。首播有现成结果就直接用。</text>
+<path d="M26 83H894" stroke="#e2dcdf"/><text x="26" y="111" font-size="14" font-weight="700" fill="#282529" text-anchor="start">用户看到的</text>
+<rect x="26" y="126" width="199" height="81" rx="10" fill="#f4f2f5" stroke="#c3bcc6"/><text x="40" y="150" font-size="12.5" font-weight="700" fill="#4a4450" text-anchor="start">收藏一首新歌</text>
+<text x="40" y="172" font-size="11" font-weight="400" fill="#4a4450" text-anchor="start">加入本地歌单，</text>
+<text x="40" y="190" font-size="11" font-weight="400" fill="#4a4450" text-anchor="start">还没有播放过。</text>
+<path d="M229 166h15m-5 -4 5 4 -5 4" stroke="#918993" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/><rect x="249" y="126" width="199" height="81" rx="10" fill="#f4f2f5" stroke="#c3bcc6"/><text x="263" y="150" font-size="12.5" font-weight="700" fill="#4a4450" text-anchor="start">关闭网页或退出应用</text>
+<text x="263" y="172" font-size="11" font-weight="400" fill="#4a4450" text-anchor="start">收藏已经同步，</text>
+<text x="263" y="190" font-size="11" font-weight="400" fill="#4a4450" text-anchor="start">无需把播放器挂着。</text>
+<path d="M452 166h15m-5 -4 5 4 -5 4" stroke="#918993" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/><rect x="472" y="126" width="199" height="81" rx="10" fill="#eef4f8" stroke="#91adc1"/><text x="486" y="150" font-size="12.5" font-weight="700" fill="#36566d" text-anchor="start">没有人在听歌</text>
+<text x="486" y="172" font-size="11" font-weight="400" fill="#36566d" text-anchor="start">不需要点播放，</text>
+<text x="486" y="190" font-size="11" font-weight="400" fill="#36566d" text-anchor="start">也不会新增播放记录。</text>
+<path d="M675 166h15m-5 -4 5 4 -5 4" stroke="#918993" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/><rect x="695" y="126" width="199" height="81" rx="10" fill="#edf7f1" stroke="#7fad91"/><text x="709" y="150" font-size="12.5" font-weight="700" fill="#316247" text-anchor="start">第一次点播放</text>
+<text x="709" y="172" font-size="11" font-weight="400" fill="#316247" text-anchor="start">有可用的逐字歌词，</text>
+<text x="709" y="190" font-size="11" font-weight="400" fill="#316247" text-anchor="start">就跟着歌声逐字显示。</text>
+<text x="26" y="239" font-size="14" font-weight="700" fill="#282529" text-anchor="start">服务器和播放器在做什么</text>
+<rect x="26" y="254" width="199" height="82" rx="10" fill="#eef4f8" stroke="#91adc1"/><text x="40" y="278" font-size="12.5" font-weight="700" fill="#36566d" text-anchor="start">读取已同步的收藏</text>
+<text x="40" y="300" font-size="11" font-weight="400" fill="#36566d" text-anchor="start">不改动原歌单，跳过</text>
+<text x="40" y="318" font-size="11" font-weight="400" fill="#36566d" text-anchor="start">已删、失效条目和本机文件。</text>
+<path d="M229 294h15m-5 -4 5 4 -5 4" stroke="#918993" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/><rect x="249" y="254" width="199" height="82" rx="10" fill="#eef4f8" stroke="#91adc1"/><text x="263" y="278" font-size="12.5" font-weight="700" fill="#36566d" text-anchor="start">对齐服务接手</text>
+<text x="263" y="300" font-size="11" font-weight="400" fill="#36566d" text-anchor="start">按投稿和分集去重。</text>
+<text x="263" y="318" font-size="11" font-weight="400" fill="#36566d" text-anchor="start">同一视频的不同分集分开算。</text>
+<path d="M452 294h15m-5 -4 5 4 -5 4" stroke="#918993" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/><rect x="472" y="254" width="199" height="82" rx="10" fill="#eef4f8" stroke="#91adc1"/><text x="486" y="278" font-size="12.5" font-weight="700" fill="#36566d" text-anchor="start">空闲时逐首准备</text>
+<text x="486" y="300" font-size="11" font-weight="400" fill="#36566d" text-anchor="start">先查共享结果，再补缺项。</text>
+<text x="486" y="318" font-size="11" font-weight="400" fill="#36566d" text-anchor="start">按账号轮流处理。</text>
+<path d="M675 294h15m-5 -4 5 4 -5 4" stroke="#918993" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/><rect x="695" y="254" width="199" height="82" rx="10" fill="#edf7f1" stroke="#7fad91"/><text x="709" y="278" font-size="12.5" font-weight="700" fill="#316247" text-anchor="start">播放器读取结果</text>
+<text x="709" y="300" font-size="11" font-weight="400" fill="#316247" text-anchor="start">已有生效版本就复用，</text>
+<text x="709" y="318" font-size="11" font-weight="400" fill="#316247" text-anchor="start">不重复搜词或计算时间轴。</text>
+<text x="26" y="370" font-size="14" font-weight="700" fill="#282529" text-anchor="start">本地联调｜同一首歌收藏到两个歌单，最后一个客户端上报暂停并断开后计时</text>
+<rect x="26" y="385" width="199" height="62" rx="10" fill="#fdeef0" stroke="#d99aa5"/><text x="40" y="409" font-size="12.5" font-weight="700" fill="#96434f" text-anchor="start">有人在听</text>
+<text x="40" y="431" font-size="11" font-weight="400" fill="#96434f" text-anchor="start">未启动搜词</text>
+<path d="M229 416h15m-5 -4 5 4 -5 4" stroke="#918993" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/><rect x="249" y="385" width="199" height="62" rx="10" fill="#eef4f8" stroke="#91adc1"/><text x="263" y="409" font-size="12.5" font-weight="700" fill="#36566d" text-anchor="start">断开后 2.52 秒</text>
+<text x="263" y="431" font-size="11" font-weight="400" fill="#36566d" text-anchor="start">保存歌词</text>
+<path d="M452 416h15m-5 -4 5 4 -5 4" stroke="#918993" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/><rect x="472" y="385" width="199" height="62" rx="10" fill="#edf7f1" stroke="#7fad91"/><text x="486" y="409" font-size="12.5" font-weight="700" fill="#316247" text-anchor="start">断开后 2.85 秒</text>
+<text x="486" y="431" font-size="11" font-weight="400" fill="#316247" text-anchor="start">生成 1 份对齐结果</text>
+<path d="M675 416h15m-5 -4 5 4 -5 4" stroke="#918993" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/><rect x="695" y="385" width="199" height="62" rx="10" fill="#edf7f1" stroke="#7fad91"/><text x="709" y="409" font-size="12.5" font-weight="700" fill="#316247" text-anchor="start">重启后首次查询</text>
+<text x="709" y="431" font-size="11" font-weight="400" fill="#316247" text-anchor="start">命中结果，未改写缓存</text>
+<text x="26" y="469" font-size="11" font-weight="400" fill="#756f73" text-anchor="start">实测范围：本地同步和对齐服务，模拟歌词源、下载与模型。耗时仅用于核对事件顺序，不代表线上处理速度。</text>
+</g>
+</svg>

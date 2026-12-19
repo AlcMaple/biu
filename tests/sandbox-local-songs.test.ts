@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { reviewVideo } from "../biu-align-server/src/lib/review-catalog";
 import { loadSandboxLocalSongs } from "../scripts/sandbox-bilibili/local-songs";
 import { createSandboxBilibiliServer } from "../scripts/sandbox-bilibili/server";
 import { createWebApplicationHandler } from "../web-server/application";
@@ -105,6 +106,28 @@ describe("sandbox local songs", () => {
     const saved = (await favorites.json()) as { data: { medias: { title: string; id: number }[] } };
     expect(saved.data.medias.map(item => item.title)).toEqual(entries.map(item => item.title));
     expect(saved.data.medias.map(item => item.id)).toEqual(configured.map(item => item.aid));
+  });
+
+  it("启用本机歌曲后，替换试听仍按分集返回不同的合成音", async () => {
+    const video = reviewVideo(9, 4);
+    const api = upstreamOrigin + "/__host/api.bilibili.com/x/player/";
+    const pages = await fetch(api + "pagelist?bvid=" + video.bvid);
+    expect(await pages.json()).toMatchObject({ data: video.pages });
+    const samples: Buffer[] = [];
+    for (const page of video.pages) {
+      const play = await fetch(api + "wbi/playurl?bvid=" + video.bvid + "&cid=" + page.cid);
+      const result = (await play.json()) as { data: { dash: { audio: { baseUrl: string }[] } } };
+      const url = new URL(result.data.dash.audio[0].baseUrl);
+      const media = await fetch(upstreamOrigin + "/__host/" + url.host + url.pathname, {
+        headers: { Range: "bytes=0-4095" },
+      });
+      expect(media.status).toBe(206);
+      const bytes = Buffer.from(await media.arrayBuffer());
+      expect(bytes.toString("ascii", 0, 4)).toBe("RIFF");
+      samples.push(bytes);
+    }
+    expect(samples).toHaveLength(2);
+    expect(samples[0].equals(samples[1])).toBe(false);
   });
 
   it("streams the selected file through the real BFF with Range and rejects unknown ids", async () => {

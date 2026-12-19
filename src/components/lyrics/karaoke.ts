@@ -15,8 +15,9 @@ export interface KaraokeTiming {
 // 最后一行没有下一行可参照，沿用当时的 5 s
 export const SYNTH_LAST_LINE_MS = 5000;
 
-// 缺少句尾结束时间时，下一句前的停顿不能算进尾音的填色时长。
+// 短字尾没有量到结束时，避免把下句前的停顿整段算进填色。
 export const SHORT_TAIL_MAX_MS = 240;
+const LATIN = /\p{Script=Latin}/u;
 
 const CJK = "\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Hangul}";
 const ATTACHED = "\\s\\p{P}\\p{S}";
@@ -53,6 +54,7 @@ export function karaokeTiming(line: LyricLine, nextTime?: number): KaraokeTiming
           text: previous.text + word.text,
           time: word.time,
           ...(end > word.time ? { end } : {}),
+          ...(previous.continuesWord ? { continuesWord: true as const } : {}),
         };
       } else {
         words.push(word);
@@ -66,12 +68,14 @@ export function karaokeTiming(line: LyricLine, nextTime?: number): KaraokeTiming
       .filter(ms => ms > 0)
       .sort((a, b) => a - b);
     const pace = intervals[Math.floor(intervals.length / 2)] ?? SHORT_TAIL_MAX_MS;
-    const estimatedEnd = last.time + Math.min(pace, SHORT_TAIL_MAX_MS);
-    const end = Math.min(
-      limit,
-      line.end !== undefined && Number.isFinite(line.end) && line.end > last.time ? line.end : estimatedEnd,
+    const latinTail = LATIN.test(last.text);
+    const knownEnds = [last.end, line.end].filter(
+      (t): t is number => t !== undefined && Number.isFinite(t) && t > last.time,
     );
-    return { words, end, ...(end - last.time <= SHORT_TAIL_MAX_MS ? { accelerateLastWord: true as const } : {}) };
+    // 旧英文结果只有整词起点，缺少音素时间时按当前行的窗口渐亮。
+    const duration = latinTail ? SYNTH_LAST_LINE_MS : Math.min(pace, SHORT_TAIL_MAX_MS);
+    const end = Math.min(limit, ...(knownEnds.length ? knownEnds : [last.time + duration]));
+    return { words, end, ...(!latinTail && end - last.time <= SHORT_TAIL_MAX_MS ? { accelerateLastWord: true } : {}) };
   }
   const units = splitUnits(line.text);
   if (!units.length) return { words: [], end: line.time };

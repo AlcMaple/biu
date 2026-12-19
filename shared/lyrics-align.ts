@@ -18,6 +18,9 @@ const REPORT_STATUS = "pending|resolved|dismissed";
 // 只放行这几条：传输层都在持有用户凭证的一侧（主进程 / 原生 / BFF），白名单之外的路径一律不发，
 // 免得渲染层能借它把 token 带去任意接口
 const ROUTES: { method: "GET" | "POST"; pattern: RegExp; auth: boolean }[] = [
+  { method: "POST", pattern: /^\/replacements\/(lookup|verify|search|parts)$/, auth: true },
+  { method: "POST", pattern: /^\/activity$/, auth: false },
+  { method: "POST", pattern: /^\/idle$/, auth: true },
   { method: "GET", pattern: /^\/me$/, auth: true },
   { method: "POST", pattern: /^\/align\/jobs$/, auth: true },
   { method: "GET", pattern: new RegExp(`^/align/jobs/${UUID}$`), auth: true },

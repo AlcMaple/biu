@@ -31,3 +31,8 @@ describe("Web 本地音乐隔离", () => {
     expect(localCollectionRoute?.element?.type).not.toBe(Navigate);
   });
 });
+
+it.each(["/heartbeat", "/download-list"])("仅 Web 需要登录才展示 %s", href => {
+  expect(getDefaultMenuList(true).find(item => item.href === href)?.needLogin).toBe(true);
+  expect(getDefaultMenuList(false).find(item => item.href === href)?.needLogin).toBeFalsy();
+});

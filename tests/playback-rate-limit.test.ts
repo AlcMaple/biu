@@ -36,6 +36,34 @@ const rateLimitToasts = () =>
 describe("取址接口识别限流", () => {
   beforeEach(() => vi.clearAllMocks());
 
+  test("兼容 DASH 下划线字段，正常 CDN 排在 PCDN 主地址前", async () => {
+    const pcdn = "https://site.mcdn.bilivideo.cn/upgcxcode/audio.m4s";
+    const backup = "https://upos-sz-mirror08h.bilivideo.com/upgcxcode/audio.m4s";
+    vi.mocked(getPlayerPlayurl).mockResolvedValue({
+      code: 0,
+      data: {
+        dash: {
+          audio: [
+            {
+              id: 30280,
+              bandwidth: 12_800,
+              codecs: "mp4a.40.2",
+              base_url: pcdn,
+              backup_url: [backup],
+              segment_base: { initialization: "0-933", index_range: "934-1481" },
+            },
+          ],
+        },
+      },
+    } as Awaited<ReturnType<typeof getPlayerPlayurl>>);
+
+    await expect(getDashUrl("BV1", 1)).resolves.toMatchObject({
+      audioUrl: backup,
+      audioUrlCandidates: [backup, pcdn],
+      audioSegmentBase: { initializationEnd: 933, indexStart: 934, indexEnd: 1481 },
+    });
+  });
+
   test.each([-412, -352])("playurl 业务码 %i 抛出限流错误，而不是当成拿不到地址", async code => {
     vi.mocked(getPlayerPlayurl).mockResolvedValueOnce({ code } as any);
     await expect(getDashUrl("BV1", 1)).rejects.toBeInstanceOf(BiliRateLimitError);
@@ -53,7 +81,7 @@ describe("取址接口识别限流", () => {
 
   test.each([403, 500, 502])("playurl HTTP %i 不算限流", async status => {
     vi.mocked(getPlayerPlayurl).mockRejectedValueOnce(httpError(status));
-    await expect(getDashUrl("BV1", 1)).resolves.toEqual({ isLossless: false });
+    await expect(getDashUrl("BV1", 1)).rejects.toBeInstanceOf(AxiosError);
   });
 
   test("音频区取址的业务码和 HTTP 状态同样识别", async () => {
@@ -67,6 +95,8 @@ describe("取址接口识别限流", () => {
 });
 
 describe("被限流后播放器停手", () => {
+  const primary = "/__biu_proxy/bilibili/media/" + "a".repeat(32);
+  const backup = "/__biu_proxy/bilibili/media/" + "b".repeat(32);
   let fetchStatus = 200;
   const fetchMock = vi.fn(async () => new Response(null, { status: fetchStatus }));
 
@@ -82,6 +112,31 @@ describe("被限流后播放器停手", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
+  });
+
+  test("缓存的主要地址剩四分钟时直接起播放有效的备用地址", () => {
+    const now = Math.floor(Date.now() / 1000);
+    const nearExpiry = `${primary}?e=${now + 240}`;
+    const validMirror = `${backup}?e=${now + 600}`;
+    usePlayList.setState({
+      list: [
+        {
+          id: "a",
+          type: "mv",
+          bvid: "BV_a",
+          cid: "1",
+          title: "a",
+          cover: "/a.png",
+          audioUrl: nearExpiry,
+          audioUrlCandidates: [nearExpiry, validMirror],
+        },
+      ],
+      playId: "a",
+    });
+
+    expect(usePlayList.getState().getAudio().src).toBe(validMirror);
+    expect(usePlayList.getState().getPlayItem()?.audioUrl).toBe(validMirror);
+    expect(getPlayerPlayurl).not.toHaveBeenCalled();
   });
 
   test("切到新歌时取址被限流：停在这首、不查失效、不跳歌、提示写明限流", async () => {
@@ -116,15 +171,15 @@ describe("被限流后播放器停手", () => {
           bvid: "BV_a",
           cid: "1",
           title: "a",
-          audioUrl: "https://cdn.test/0.m4s",
-          audioUrlCandidates: ["https://cdn.test/0.m4s", "https://cdn.test/1.m4s"],
+          cover: "/cover.png",
+          audioUrl: primary,
+          audioUrlCandidates: [primary, backup],
         },
         { id: "b", type: "mv", bvid: "BV_b", cid: "2", title: "b" },
       ],
       playId: "a",
     });
     await vi.advanceTimersByTimeAsync(100);
-    audio.src = "https://cdn.test/0.m4s";
     vi.mocked(getPlayerPlayurl).mockClear();
     vi.mocked(getWebInterfaceView).mockClear();
     const load = vi.spyOn(audio, "load");
@@ -143,7 +198,7 @@ describe("被限流后播放器停手", () => {
     expect(usePlayList.getState().isPlaying).toBe(false);
   });
 
-  test("拉流返回 503 不是限流：照常换到备用地址自救", async () => {
+  test("拉流返回 503：原地暂停并提示服务错误", async () => {
     vi.useFakeTimers();
     fetchStatus = 503;
     const s = usePlayList.getState();
@@ -156,38 +211,40 @@ describe("被限流后播放器停手", () => {
           bvid: "BV_a",
           cid: "1",
           title: "a",
-          audioUrl: "https://cdn.test/0.m4s",
-          audioUrlCandidates: ["https://cdn.test/0.m4s", "https://cdn.test/1.m4s"],
+          cover: "/cover.png",
+          audioUrl: primary,
+          audioUrlCandidates: [primary, backup],
         },
       ],
       playId: "a",
     });
     await vi.advanceTimersByTimeAsync(100);
-    audio.src = "https://cdn.test/0.m4s";
     vi.spyOn(audio, "play").mockResolvedValue(undefined as any);
     (audio as any).error = { code: 2, message: "network" };
 
     audio.onerror?.(new Event("error") as any);
     await vi.advanceTimersByTimeAsync(5000);
 
-    expect(audio.src).toBe("https://cdn.test/1.m4s");
+    expect(audio.src).toBe(primary);
+    expect(getPlayerPlayurl).not.toHaveBeenCalled();
+    expect(getWebInterfaceView).not.toHaveBeenCalled();
+    expect(usePlayList.getState().isPlaying).toBe(false);
     expect(vi.mocked(addToast).mock.calls.some(([toast]) => toast.title === BILI_RATE_LIMIT_MESSAGE)).toBe(false);
   });
 
   test("换源后重新取址时被限流：不再查失效、不跳下一首", async () => {
     vi.useFakeTimers();
-    fetchStatus = 503;
+    fetchStatus = 206;
     const s = usePlayList.getState();
     const audio = s.getAudio();
     usePlayList.setState({
       list: [
-        { id: "a", type: "mv", bvid: "BV_a", cid: "1", title: "a", audioUrl: "https://cdn.test/0.m4s" },
+        { id: "a", type: "mv", bvid: "BV_a", cid: "1", title: "a", cover: "/cover.png", audioUrl: primary },
         { id: "b", type: "mv", bvid: "BV_b", cid: "2", title: "b" },
       ],
       playId: "a",
     });
     await vi.advanceTimersByTimeAsync(100);
-    audio.src = "https://cdn.test/0.m4s";
     vi.mocked(getPlayerPlayurl)
       .mockReset()
       .mockResolvedValue({ code: -412 } as any);

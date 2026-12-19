@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:lang="zh-CN" width="1000" height="473" viewBox="0 0 1000 473" role="img" aria-labelledby="title desc">
+  <title id="title">iPhone 切歌与歌尾选源（2/3）</title>
+  <desc id="desc">上半区列出 iPhone Chrome 的两次生产实测，下半区解释歌尾探测遇到线路拒绝或上游故障时的不同处理。</desc>
+  <style>
+    text { font-family: -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif; }
+    .heading { font-size: 19px; font-weight: 700; fill: #282529; }
+    .sub { font-size: 12.5px; fill: #756f73; }
+    .section { font-size: 14px; font-weight: 700; fill: #282529; }
+    .label { font-size: 12.5px; font-weight: 700; }
+    .body { font-size: 11px; }
+    .neutral { fill: #4a4450; }
+    .blue { fill: #36566d; }
+    .green { fill: #316247; }
+    .red { fill: #96434f; }
+    .yellow { fill: #7a6234; }
+  </style>
+  <rect x="1" y="1" width="998" height="471" rx="14" fill="#fbfafb" stroke="#e2dcdf"/>
+  <text x="24" y="36" class="heading">iPhone 切歌与歌尾选源（2/3）</text>
+  <text x="24" y="59" class="sub">新版生产日志记录了两次切歌。首段分别在切歌后 0.45 秒和 0.62 秒就绪。</text>
+  <path d="M24 77H976" stroke="#e2dcdf"/>
+  <text x="24" y="103" class="section">iPhone Chrome 生产实测 · 2026-12-04 北京时间</text>
+  <text x="24" y="154" class="label neutral">第一处转场</text>
+  <g class="blue">
+    <rect x="132" y="119" width="264" height="60" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+    <text x="146" y="142" class="label">17:15:18 · 歌尾准备</text>
+    <text x="146" y="162" class="body">取址 200，媒体预检 206。</text>
+  </g>
+  <path d="M402 149h14m-4-4 4 4-4 4" fill="none" stroke="#8f8792" stroke-linecap="round" stroke-linejoin="round"/>
+  <g class="blue">
+    <rect x="422" y="119" width="264" height="60" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+    <text x="436" y="142" class="label">17:15:42 · 切到下一首</text>
+    <text x="436" y="162" class="body">沿用通过预检的地址，正式拉流 200。</text>
+  </g>
+  <path d="M692 149h14m-4-4 4 4-4 4" fill="none" stroke="#8f8792" stroke-linecap="round" stroke-linejoin="round"/>
+  <g class="green">
+    <rect x="712" y="119" width="264" height="60" rx="10" fill="#edf7f1" stroke="#7fad91"/>
+    <text x="726" y="142" class="label">切歌后 0.45 秒 · 首段就绪</text>
+    <text x="726" y="162" class="body">随后线路记忆回写 200。</text>
+  </g>
+  <text x="24" y="229" class="label neutral">第二处转场</text>
+  <g class="blue">
+    <rect x="132" y="194" width="264" height="60" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+    <text x="146" y="217" class="label">17:19:23 · 歌尾准备</text>
+    <text x="146" y="237" class="body">取址 200，媒体预检 206。</text>
+  </g>
+  <path d="M402 224h14m-4-4 4 4-4 4" fill="none" stroke="#8f8792" stroke-linecap="round" stroke-linejoin="round"/>
+  <g class="blue">
+    <rect x="422" y="194" width="264" height="60" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+    <text x="436" y="217" class="label">17:19:47 · 切到下一首</text>
+    <text x="436" y="237" class="body">沿用通过预检的地址，正式拉流 200。</text>
+  </g>
+  <path d="M692 224h14m-4-4 4 4-4 4" fill="none" stroke="#8f8792" stroke-linecap="round" stroke-linejoin="round"/>
+  <g class="green">
+    <rect x="712" y="194" width="264" height="60" rx="10" fill="#edf7f1" stroke="#7fad91"/>
+    <text x="726" y="217" class="label">切歌后 0.62 秒 · 首段就绪</text>
+    <text x="726" y="237" class="body">随后线路记忆回写 200。</text>
+  </g>
+  <text x="24" y="280" class="sub">耗时按浏览器的切歌挂载到首段缓冲就绪计算。生产日志未标记锁屏状态，连续有声以实听为准。</text>
+  <text x="24" y="316" class="section">歌尾探测遇到异常时</text>
+  <g class="yellow">
+    <rect x="24" y="331" width="463" height="91" rx="10" fill="#fff8e8" stroke="#d9bd85"/>
+    <text x="38" y="354" class="label">单条线路明确被拒绝 · 代理标记 422</text>
+    <text x="38" y="374" class="body">同一线路换了临时地址仍可能被拦。</text>
+    <text x="38" y="391" class="body">本轮跳过该线路的其他地址，继续串行检查不同线路。</text>
+  </g>
+  <g class="red">
+    <rect x="513" y="331" width="463" height="91" rx="10" fill="#fdeef0" stroke="#d99aa5"/>
+    <text x="527" y="354" class="label">上游返回 412、429 或 5xx</text>
+    <text x="527" y="374" class="body">停止后续自动请求。</text>
+    <text x="527" y="391" class="body">当前歌曲播完后停在原曲，等用户手动播放。</text>
+  </g>
+  <text x="24" y="447" class="sub">本次两处生产转场均走正常路径，未记录上述异常。</text>
+</svg>

@@ -8,6 +8,7 @@ import type { LyricLine } from "./lyrics.js";
 import { config } from "./config.js";
 import { AlignError } from "./errors.js";
 import { readJson } from "./json-file.js";
+import { grouped, stopWorker } from "./worker-process.js";
 
 const WORKER_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../worker");
 // 部署前在 macOS 上用 `pnpm build:ocr` 编出来，随 release 一起拷贝（见 README）
@@ -32,18 +33,33 @@ export interface ScreenOutput {
   confident: boolean;
 }
 
-export type RunScreen = (video: string, subtitle: SubtitleLine[], workdir: string) => Promise<ScreenOutput>;
+export type RunScreen = (
+  video: string,
+  subtitle: SubtitleLine[],
+  workdir: string,
+  signal?: AbortSignal,
+) => Promise<ScreenOutput>;
 
-function run(bin: string, args: string[], deadline: number): Promise<{ code: number | "timeout"; stderr: string }> {
+function run(
+  bin: string,
+  args: string[],
+  deadline: number,
+  signal?: AbortSignal,
+): Promise<{ code: number | "timeout"; stderr: string }> {
   return new Promise((resolve, reject) => {
     const stderr: string[] = [];
+    signal?.throwIfAborted();
     const child = spawn(bin, args, {
+      detached: grouped,
       stdio: ["ignore", "ignore", "pipe"],
       env: { ...process.env, PYTHONUNBUFFERED: "1" },
     });
+    const abort = () => stopWorker(child);
+    signal?.addEventListener("abort", abort, { once: true });
+    child.once("close", () => signal?.removeEventListener("abort", abort));
     const timer = setTimeout(
       () => {
-        child.kill("SIGKILL");
+        stopWorker(child);
         resolve({ code: "timeout", stderr: stderr.join("") });
       },
       Math.max(0, deadline - Date.now()),
@@ -66,7 +82,7 @@ function run(bin: string, args: string[], deadline: number): Promise<{ code: num
 
 const tail = (text: string) => text.trim().split("\n").slice(-5).join(" | ");
 
-export const runScreen: RunScreen = async (video, subtitle, workdir) => {
+export const runScreen: RunScreen = async (video, subtitle, workdir, signal) => {
   // 画面文字识别用的是 macOS 自带的 Vision；别的系统上直接说不支持，客户端退回用 AI 字幕原文
   if (process.platform !== "darwin") throw new AlignError("SCREEN_UNSUPPORTED");
   const deadline = Date.now() + config.jobTimeoutMs;
@@ -74,12 +90,12 @@ export const runScreen: RunScreen = async (video, subtitle, workdir) => {
   const subFile = path.join(workdir, "subtitle.json");
   const outFile = path.join(workdir, "screen.json");
 
-  const ocr = await run(OCR_BIN, [video, ocrFile], deadline);
+  const ocr = await run(OCR_BIN, [video, ocrFile], deadline, signal);
   if (ocr.code === "timeout") throw new AlignError("SCREEN_TIMEOUT");
   if (ocr.code !== 0) throw new AlignError("SCREEN_FAILED", `ocr 退出码 ${ocr.code}：${tail(ocr.stderr)}`);
 
   await writeFile(subFile, JSON.stringify(subtitle));
-  const py = await run(config.pythonBin, [SCRIPT, ocrFile, subFile, outFile], deadline);
+  const py = await run(config.pythonBin, [SCRIPT, ocrFile, subFile, outFile], deadline, signal);
   if (py.code === "timeout") throw new AlignError("SCREEN_TIMEOUT");
   if (py.code !== 0) throw new AlignError("SCREEN_FAILED", `screen_lyrics 退出码 ${py.code}：${tail(py.stderr)}`);
 

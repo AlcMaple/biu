@@ -5,6 +5,7 @@ import path from "node:path";
 import type { AlignmentCache, FailureCache } from "./alignment-cache.js";
 import type { downloadAudio, getVideoPage } from "./bilibili.js";
 import type { DraftStore, InputStore } from "./drafts.js";
+import type { IdleTicket } from "./idle.js";
 import type { LyricLine } from "./lyrics.js";
 import type { RunWorker } from "./worker.js";
 
@@ -19,6 +20,7 @@ type JobState = "queued" | "running" | "done" | "failed";
 export type JobOrigin = "auto" | "upload" | "manual";
 
 interface Job {
+  ticket?: IdleTicket;
   id: string;
   key: string;
   mid: string;
@@ -85,7 +87,19 @@ export class AlignQueue {
 
   constructor(private readonly deps: QueueDeps) {}
 
+  onForeground?: () => void;
+  onDrained?: () => void;
+
+  get foregroundBusy() {
+    return Boolean(
+      (this.running && (!this.running.ticket || this.running.ticket.promoted)) ||
+      this.waiting.some(j => !j.ticket || j.ticket.promoted) ||
+      this.receivingLocal.size,
+    );
+  }
+
   async submit(input: {
+    ticket?: IdleTicket;
     mid: string;
     origin: JobOrigin;
     bvid: string;
@@ -114,8 +128,17 @@ export class AlignQueue {
     }
 
     // 手动和非手动的结果写到不同地方（草稿 / 对齐缓存），不能互相合并
+    input.ticket?.check();
     const same = [...this.jobs.values()].find(j => j.key === key && isActive(j) && (j.origin === "manual") === manual);
-    if (same) return this.view(same);
+    if (same && !same.ticket?.controller.signal.aborted) {
+      if (input.ticket) throw new AlignError("IDLE_INTERRUPTED");
+      if (!input.ticket && same.ticket) {
+        same.ticket.promoted = true;
+        same.ticket.confirmed = true;
+      }
+      return this.view(same);
+    }
+    if (!input.ticket) this.onForeground?.();
 
     return this.enqueue({ ...rest, id: randomUUID(), key });
   }
@@ -130,6 +153,7 @@ export class AlignQueue {
     ) {
       throw new AlignError("LOCAL_AUDIO_BUSY");
     }
+    this.onForeground?.();
     this.receivingLocal.add(mid);
     const id = randomUUID();
     const dir = path.join(this.deps.workDir, "private-local-align", id);
@@ -152,6 +176,7 @@ export class AlignQueue {
       throw err;
     } finally {
       this.receivingLocal.delete(mid);
+      if (!this.foregroundBusy) this.onDrained?.();
     }
   }
 
@@ -202,7 +227,7 @@ export class AlignQueue {
     const job = this.order()[0];
     if (!job) return;
     this.waiting.splice(this.waiting.indexOf(job), 1);
-    if (job.origin !== "manual") this.lastServed.set(job.mid, Date.now());
+    if (!job.ticket && job.origin !== "manual") this.lastServed.set(job.mid, Date.now());
     this.running = job;
     job.state = "running";
     const local = job.origin === "local";
@@ -210,13 +235,19 @@ export class AlignQueue {
       ? path.join(this.deps.workDir, "private-local-align", job.id)
       : path.join(this.deps.workDir, job.id);
     try {
+      job.ticket?.check();
       await mkdir(dir, { recursive: true });
+      job.ticket?.check();
       job.stage = "download";
       const audio = path.join(dir, local ? "audio.wav" : "audio.m4a");
       const page = await this.prepareAudio(job, dir, audio);
       job.stage = "align";
       // 自动对齐的歌词来自五个渠道，时间可信，对不上就说明配错了歌；管理员给的歌词时间可能是估的
-      const out = await this.deps.runWorker(audio, job.lines, dir, { looseTimes: job.origin !== "auto" });
+      const out = await this.deps.runWorker(audio, job.lines, dir, {
+        looseTimes: job.origin !== "auto",
+        ...(job.ticket && { signal: job.ticket.controller.signal }),
+      });
+      job.ticket?.check();
       const alignment = buildAlignment(job, page, job.lines, out);
       if (
         looksMismatched(
@@ -250,7 +281,11 @@ export class AlignQueue {
       job.alignment = alignment;
       job.state = "done";
     } catch (err) {
-      job.error = err instanceof AlignError ? err : new AlignError("ALIGN_FAILED", String(err));
+      job.error = job.ticket?.controller.signal.aborted
+        ? new AlignError("IDLE_INTERRUPTED")
+        : err instanceof AlignError
+          ? err
+          : new AlignError("ALIGN_FAILED", String(err));
       job.state = "failed";
       // 手动重跑的失败不记：它和成功结果一样只是给管理员看的，不该改变其他听众自动对齐时拿到的结果
       if (!local && job.origin !== "manual" && STICKY_FAILURES.has(job.error.code)) {
@@ -262,10 +297,12 @@ export class AlignQueue {
     } finally {
       job.finishedAt = Date.now();
       job.lines = [];
+      job.ticket?.finish();
       this.running = undefined;
       await this.removeWorkDir(dir);
       setTimeout(() => this.jobs.delete(job.id), FINISHED_JOB_TTL_MS).unref();
       void this.pump();
+      if (!this.foregroundBusy) this.onDrained?.();
     }
   }
 
@@ -277,8 +314,10 @@ export class AlignQueue {
       await rm(upload);
       return { bvid: "", cid: "", title: "本地歌曲", part: "", durationSec };
     }
-    const page = await this.deps.getVideoPage(job.bvid, job.cid);
-    await this.deps.downloadAudio(page, audio);
+    const page = await this.deps.getVideoPage(job.bvid, job.cid, undefined, job.ticket?.controller.signal);
+    job.ticket?.check();
+    await this.deps.downloadAudio(page, audio, job.ticket?.controller.signal);
+    job.ticket?.check();
     return page;
   }
 

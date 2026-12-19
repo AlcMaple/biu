@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:lang="zh-CN" width="1000" height="451" viewBox="0 0 1000 451" role="img" aria-labelledby="title desc">
+  <title id="title">切歌与断流各自怎么发请求（2/3）</title>
+  <desc id="desc">切歌时撤掉上一首发起的首字节检查，仍可复用正在进行的取址。已经在播的音乐断流时检查当前故障状态，再按条件尝试备用线路或重新取址。</desc>
+  <style>
+    text { font-family: -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif; }
+    .heading { font-size: 19px; font-weight: 700; fill: #282529; }
+    .sub { font-size: 12.5px; fill: #756f73; }
+    .section { font-size: 14px; font-weight: 700; fill: #282529; }
+    .label { font-size: 12.5px; font-weight: 700; }
+    .body { font-size: 11px; }
+    .neutral { fill: #4a4450; }
+    .blue { fill: #36566d; }
+    .green { fill: #316247; }
+    .yellow { fill: #7a6234; }
+    .red { fill: #96434f; }
+  </style>
+  <rect x="1" y="1" width="998" height="449" rx="14" fill="#fbfafb" stroke="#e2dcdf"/>
+  <text x="24" y="36" class="heading">切歌与断流各自怎么发请求（2/3）</text>
+  <text x="24" y="59" class="sub">正常切歌直接开始播放；播中失败时，播放器先判断当前故障，再决定从哪里续播。</text>
+  <path d="M24 77H976" stroke="#e2dcdf"/>
+
+  <text x="24" y="103" class="section">正常切歌</text>
+  <rect x="24" y="117" width="294" height="76" rx="10" fill="#f4f2f5" stroke="#c3bcc6"/>
+  <text x="38" y="141" class="label neutral">上一首到歌尾</text>
+  <text x="38" y="160" class="body neutral">后台可能还在为下一首取地址，</text>
+  <text x="38" y="177" class="body neutral">或正在读取音频首字节。</text>
+  <rect x="353" y="117" width="294" height="76" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+  <text x="367" y="141" class="label blue">自然结束或手动切歌</text>
+  <text x="367" y="160" class="body blue">撤掉旧的首字节检查，避免和播放并行。</text>
+  <text x="367" y="177" class="body blue">下一首仍可共用尚未完成的取址请求。</text>
+  <rect x="682" y="117" width="294" height="76" rx="10" fill="#edf7f1" stroke="#7fad91"/>
+  <text x="696" y="141" class="label green">下一首开始加载</text>
+  <text x="696" y="160" class="body green">已有有效地址就直接用。</text>
+  <text x="696" y="177" class="body green">已确认被拦的候选会从当前列表剔除。</text>
+  <path d="M325 155h21m-4-4 4 4-4 4M654 155h21m-4-4 4 4-4 4" fill="none" stroke="#8f8792" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <text x="24" y="222" class="section">播中断流或起播失败</text>
+  <rect x="24" y="236" width="294" height="91" rx="10" fill="#fdeef0" stroke="#d99aa5"/>
+  <text x="38" y="260" class="label red">保留当前歌曲和进度</text>
+  <text x="38" y="280" class="body red">同次故障可共用还在进行的状态查询。</text>
+  <text x="38" y="298" class="body red">后续失败重新判断，能读到新的限流响应。</text>
+  <rect x="353" y="236" width="294" height="91" rx="10" fill="#fff8e8" stroke="#d9bd85"/>
+  <text x="367" y="260" class="label yellow">允许恢复时才等候换源</text>
+  <text x="367" y="280" class="body yellow">首轮和后续自动换源前各随机等一小段。</text>
+  <text x="367" y="298" class="body yellow">等待时暂停、切歌或换账号，旧恢复作废。</text>
+  <rect x="682" y="236" width="294" height="91" rx="10" fill="#edf7f1" stroke="#7fad91"/>
+  <text x="696" y="260" class="label green">尝试从原进度续播</text>
+  <text x="696" y="280" class="body green">优先用可选的备用源，需要时重新取址。</text>
+  <text x="696" y="298" class="body green">分段播放换线路时也等候，并核对接缝。</text>
+  <path d="M325 280h21m-4-4 4 4-4 4M654 280h21m-4-4 4 4-4 4" fill="none" stroke="#8f8792" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <rect x="24" y="351" width="952" height="76" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+  <text x="38" y="375" class="label blue">为什么重新取址后仍要认得旧线路</text>
+  <text x="38" y="394" class="body blue">临时地址变了，媒体主机可能还是同一个。本轮恢复按线路标识避开代理明确拦下的源。</text>
+  <text x="38" y="411" class="body blue">网页代理要求浏览器跳过媒体响应的缓存留存，后续诊断查询当前状态。</text>
+</svg>

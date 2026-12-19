@@ -26,6 +26,7 @@ pnpm start:web
 | `BIU_WEB_PUBLIC_ORIGIN` | 本机开发时按连接推导 | 对外完整 origin，例如 `https://music.example.com`；生产或非 loopback 监听时必填 |
 | `BIU_WEB_CLIENT_IP_HEADER` | 未启用 | 可信反代覆盖写入的单值客户端 IP header，例如 `X-Biu-Client-IP` |
 | `BIU_WEB_SESSION_DIR` | `~/.biu-web/sessions` | 登录会话落盘目录（目录权限 0700，`sessions.enc` 权限 0600，原子写入）；必须在 release 目录之外，才能在换版本时保留登录态。设为 `memory` 则不落盘，重启会让所有 Web 用户退出登录 |
+| `BIU_WEB_PLAYBACK_MEMORY_FILE` | `~/.biu-web/playback-memory/sources.sqlite` | 网页线路记忆 SQLite 文件，放在 release 和静态文件目录之外，纳入私有数据备份。按账号、手机/电脑、曲目分集和音轨规格保存最近成功的线路标识，无固定保留期限和条数。文件包含曲目记录，按用户私有数据管理 |
 | `BIU_WEB_SESSION_KEY` | 未设置 | 会话文件的加密口令；缺省时在会话目录生成并复用权限 0600 的 `session.key`。更换口令会使旧会话文件无法解密 |
 | `BIU_SYNC_INTERNAL_ORIGIN` | `http://127.0.0.1:3002` | 本机 sync 服务的受信任内部 origin；HTTP 只允许 loopback |
 | `BIU_ACME_CHALLENGE_ORIGIN` | 未启用 | 可选的本机 HTTP-01 challenge 服务；只允许 loopback origin |

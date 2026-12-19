@@ -23,6 +23,7 @@ import {
 } from "@remixicon/react";
 
 import { CollectionType } from "@/common/constants/collection";
+import { getLocalPlayAll } from "@/common/hooks/use-local-play-all";
 import { useIsMobileLayout } from "@/common/hooks/use-responsive";
 import { getAllFavMedia, getLocalFavMedia, getLocalFolderLatestCover } from "@/common/utils/fav";
 import { type ContextMenuItem } from "@/components/context-menu";
@@ -32,11 +33,11 @@ import SortableMenuItem from "@/layout/side/collection/sortable-menu-item";
 import { postFavFolderDel } from "@/service/fav-folder-del";
 import { postFavFolderUnfav } from "@/service/fav-folder-unfav";
 import { getUserVideoArchivesList } from "@/service/user-video-archives-list";
-import { usePlaylistSession } from "@/store/playlist-session";
 import { useFavoritesStore, type FavoriteItem } from "@/store/favorite";
 import { useLocalFavItemsStore } from "@/store/local-fav-items";
 import { useModalStore } from "@/store/modal";
 import { usePlayList } from "@/store/play-list";
+import { usePlaylistSession } from "@/store/playlist-session";
 import { useSettings } from "@/store/settings";
 import { useUser } from "@/store/user";
 
@@ -150,6 +151,12 @@ const Collection = ({ isCollapsed, onOpenAddFavorite, onOpenEditFavorite }: Prop
 
   const handlePlayFavorite = useCallback(async (favoriteId: number, title?: string, isLocal?: boolean) => {
     try {
+      const playAll = isLocal ? getLocalPlayAll(favoriteId) : undefined;
+      if (playAll) {
+        await playAll();
+        return;
+      }
+
       const medias = isLocal ? getLocalFavMedia(favoriteId) : await getAllFavMedia({ id: String(favoriteId) });
 
       if (!medias.length) {
@@ -288,7 +295,7 @@ const Collection = ({ isCollapsed, onOpenAddFavorite, onOpenEditFavorite }: Prop
         },
       });
     },
-    [onOpenConfirmModal, rmCreatedFavorite],
+    [clearLocalFolder, onOpenConfirmModal, rmCreatedFavorite],
   );
 
   const handleUnfavoriteFavorite = useCallback(

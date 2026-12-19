@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { createPortal } from "react-dom";
 
 import { Card } from "@heroui/react";
 import clx from "classnames";
@@ -7,6 +8,7 @@ import { useIsMobileLayout, useIsTabletLayout } from "@/common/hooks/use-respons
 import { setVolumeBoost } from "@/common/utils/audio-graph";
 import { restoreSession } from "@/store/heartbeat";
 import { usePlayList } from "@/store/play-list";
+import { useReplacementPreview } from "@/store/replacement-preview";
 import { useSettings } from "@/store/settings";
 
 import Center from "./center";
@@ -18,6 +20,8 @@ import Right from "./right";
  * 播放任务栏
  */
 function PlayBar() {
+  const previewing = useReplacementPreview(s => !!s.active);
+  const host = useReplacementPreview(s => s.host);
   const playId = usePlayList(s => s.playId);
   const init = usePlayList(s => s.init);
   const volumeBoost = useSettings(s => s.volumeBoost);
@@ -37,11 +41,9 @@ function PlayBar() {
     setVolumeBoost((volumeBoost ?? 100) / 100);
   }, [volumeBoost]);
 
-  if (isMobileLayout) {
-    return <MobilePlayBar />;
-  }
-
-  return (
+  const bar = isMobileLayout ? (
+    <MobilePlayBar />
+  ) : (
     <Card
       radius="none"
       shadow="sm"
@@ -52,11 +54,13 @@ function PlayBar() {
           : "grid-cols-[minmax(0,1fr)_minmax(0,3fr)_minmax(0,1fr)] px-4",
       )}
     >
-      <div className="h-full">{Boolean(playId) && <Left />}</div>
+      <div className="h-full">{(previewing || Boolean(playId)) && <Left />}</div>
       <Center />
       <Right />
     </Card>
   );
+  // 弹窗的焦点和遮罩会拦截外部交互，试听时把同一个播放栏放进弹窗内。
+  return previewing && host ? createPortal(bar, host) : bar;
 }
 
 export default PlayBar;
