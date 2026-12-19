@@ -14,6 +14,7 @@ import type { SubmissionStore, Submission } from "./lib/submissions.js";
 import { type AuthedRequest, isAdmin, requireAdmin, requireAuth } from "./lib/auth.js";
 import { AlignError } from "./lib/errors.js";
 import { FEEDBACK_KINDS, type FeedbackKind } from "./lib/feedbacks.js";
+import { IdleGate } from "./lib/idle.js";
 import { localAudioUpload } from "./lib/local-audio.js";
 import { lyricsHash, MAX_CHARS, parseLyrics, parseTarget } from "./lib/lyrics.js";
 import { cacheKey } from "./lib/queue.js";
@@ -27,6 +28,7 @@ import { Replacements } from "./lib/replacements.js";
 import { OTHER_TYPES, type OtherType, type Report, type ReportStore } from "./lib/reports.js";
 
 export interface RouteDeps {
+  idle?: IdleGate;
   replacements?: Replacements;
   queue: AlignQueue;
   cache: AlignmentCache;
@@ -154,6 +156,51 @@ export function createRouter(deps: RouteDeps): Router {
     },
   });
 
+  const idle = deps.idle ?? new IdleGate(() => queue.foregroundBusy || screen.foregroundBusy);
+  queue.onForeground = screen.onForeground = () => idle.interrupt();
+  queue.onDrained = screen.onDrained = () => idle.onChange?.();
+  const deviceId = (id: unknown) => {
+    if (typeof id !== "string" || !/^[a-f0-9-]{36}$/.test(id)) throw new AlignError("BAD_REQUEST");
+    return id;
+  };
+  router.post(
+    "/activity",
+    rateLimit({ windowMs: 60000, limit: 600, legacyHeaders: false }),
+    wrap(async (req, res) => {
+      const { device, playing, searching, bvid, cid } = req.body ?? {};
+      if (typeof playing !== "boolean") throw new AlignError("BAD_REQUEST");
+      const busy = playing || searching === true;
+      if (busy && bvid) parseTarget(bvid, cid);
+      idle.play(deviceId(device), busy ? (bvid ? `${bvid}/${cid}` : "active") : undefined);
+      res.set("Cache-Control", "no-store").json({ ok: true });
+    }),
+  );
+  router.post(
+    "/idle",
+    requireAuth,
+    rateLimit({ windowMs: 60000, limit: 300, keyGenerator: req => (req as AuthedRequest).mid!, legacyHeaders: false }),
+    wrap(async (req, res) => {
+      const { device, token, release, mid, search } = req.body ?? {};
+      if (search) {
+        parseTarget(search.bvid, search.cid);
+        if (!token || !Number.isInteger(search.v) || search.v < 1 || search.v > 1000)
+          throw new AlignError("BAD_REQUEST");
+      }
+      if (String(mid) !== req.mid) throw new AlignError("FORBIDDEN");
+      res
+        .set("Cache-Control", "no-store")
+        .json(
+          idle.request(
+            req.mid!,
+            deviceId(device),
+            token,
+            release === true,
+            search ? { track: `${search.bvid}/${search.cid}`, v: search.v } : undefined,
+          ),
+        );
+    }),
+  );
+
   const published = async (bvid: string, cid: string) => {
     const cur = await submissions.getPublished(bvid, cid);
     const alignment = cur ? await cache.get(cacheKey({ bvid, cid, lyricsHash: cur.lyricsHash })) : undefined;
@@ -223,6 +270,7 @@ export function createRouter(deps: RouteDeps): Router {
       const lines = parseLyrics(req.body.lyrics);
       const origin = req.body?.manual === true && isAdmin(req.mid) ? "manual" : "auto";
       const view = await queue.submit({
+        ticket: origin === "auto" ? idle.ticket(req.mid!, req.body.idleToken, `${bvid}/${cid}`) : undefined,
         mid: req.mid!,
         origin,
         bvid,
@@ -364,6 +412,7 @@ export function createRouter(deps: RouteDeps): Router {
       const v = req.body?.v;
       if (!Number.isInteger(v) || v < 1 || v > 1000) throw new AlignError("BAD_REQUEST", "v 不对");
       const view = await screen.submit({
+        ticket: idle.ticket(req.mid!, req.body.idleToken, `${bvid}/${cid}`),
         mid: req.mid!,
         bvid,
         cid,
@@ -385,7 +434,7 @@ export function createRouter(deps: RouteDeps): Router {
     "/lyrics/:bvid/:cid/recognized",
     wrap(async (req, res) => {
       const { bvid, cid } = parseTarget(req.params.bvid, req.params.cid);
-      res.json(await recognized.get(bvid, cid));
+      res.json({ ...(await recognized.get(bvid, cid)), searching: idle.searching(`${bvid}/${cid}`) });
     }),
   );
 

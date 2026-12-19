@@ -81,7 +81,7 @@ function readIntegerQuery(url: URL, name: string, fallback: number, min: number,
   return value;
 }
 
-function matchLyricsRoute(url: URL): LyricsRoute | undefined {
+export function matchLyricsRoute(url: URL): LyricsRoute | undefined {
   if (url.pathname === WEB_LYRICS_PROXY_PATHS.neteaseSearch) {
     assertAllowedQuery(url, new Set(["s", "type", "limit", "offset"]));
     const target = new URL("/api/search/get", NETEASE_ORIGIN);
@@ -168,7 +168,7 @@ function matchLyricsRoute(url: URL): LyricsRoute | undefined {
   return undefined;
 }
 
-async function readResponseBody(upstream: Response, limit: number) {
+export async function readResponseBody(upstream: Response, limit: number) {
   if (!upstream.body) return "";
 
   const reader = upstream.body.getReader();
@@ -191,7 +191,7 @@ async function readResponseBody(upstream: Response, limit: number) {
   return Buffer.concat(chunks.map(chunk => Buffer.from(chunk))).toString("utf8");
 }
 
-function upstreamHeaders(target: URL): HeadersInit {
+export function upstreamHeaders(target: URL): HeadersInit {
   if (target.origin === NETEASE_ORIGIN) {
     return {
       ...UPSTREAM_HEADERS,

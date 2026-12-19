@@ -6,10 +6,12 @@ import path from "node:path";
 
 import { createApp } from "./app.js";
 import { AlignmentCache, FailureCache } from "./lib/alignment-cache.js";
-import { downloadAudio, downloadVideo, getVideoPage } from "./lib/bilibili.js";
+import { downloadAudio, downloadVideo, getVideoPage, resolveFavorite } from "./lib/bilibili.js";
 import { config } from "./lib/config.js";
 import { DraftStore, InputStore } from "./lib/drafts.js";
 import { FeedbackStore } from "./lib/feedbacks.js";
+import { IdleFavorites, type ServerMatcher } from "./lib/idle-favorites.js";
+import { IdleGate } from "./lib/idle.js";
 import { decodeLocalAudio } from "./lib/local-audio.js";
 import { mockDownloadAudio, mockDownloadVideo, mockGetVideoPage, mockRunScreen, mockRunWorker } from "./lib/mock.js";
 import { AlignQueue } from "./lib/queue.js";
@@ -33,7 +35,8 @@ const review =
     ? await (await import("./lib/review-sandbox.js")).createReviewSandbox(sandboxOrigin, submissions, cache)
     : undefined;
 const replacements = review ?? new Replacements(submissions, cache);
-const pageWithEvidence = (bvid: string, cid: string) => getVideoPage(bvid, cid, view => replacements.remember(view));
+const pageWithEvidence: typeof getVideoPage = (bvid, cid, _remember, signal) =>
+  getVideoPage(bvid, cid, view => replacements.remember(view), signal);
 const reports = new ReportStore(config.dataDir);
 const feedbacks = new FeedbackStore(config.dataDir);
 const recognized = new RecognizedStore(config.dataDir);
@@ -64,7 +67,9 @@ const screen = new ScreenQueue({
 // 私有任务不会跨重启恢复，异常退出留下的原音频和临时文件随启动清理。
 await rm(path.join(config.workDir, "private-local-align"), { recursive: true, force: true });
 
+const idle = new IdleGate(() => queue.foregroundBusy || screen.foregroundBusy);
 const app = createApp({
+  idle,
   replacements,
   queue,
   cache,
@@ -90,3 +95,41 @@ app.listen(config.port, "127.0.0.1", () => {
   if (mock) console.warn("[biu-align-server] mock 模式：不访问 B 站、不跑 Python，对齐结果是假的，只用于开发");
   if (!config.adminMids.size) console.warn("[biu-align-server] ADMIN_MIDS 为空，提交的歌词没有人能审核");
 });
+
+// 沙盒要显式指定自己的只读快照，避免 mock 模式读取真实歌单。
+const syncRoot = process.env.BIU_SYNC_DATA_DIR?.trim() || (mock ? undefined : "/data/biu-sync");
+if (syncRoot) {
+  const matcher: ServerMatcher = await import(new URL("../dist/matcher.js", import.meta.url).href);
+  const runner = new IdleFavorites(syncRoot, {
+    idle,
+    queue,
+    screen,
+    recognized,
+    submissions,
+    cache,
+    resolve: mock
+      ? async (_bv, cid, page) => ({ cid: cid ?? String(page ?? 1), title: "测试歌曲", duration: 180 })
+      : resolveFavorite,
+    matcher: mock
+      ? {
+          ...matcher,
+          search: async () => ({
+            exhausted: false,
+            hit: { from: "netease", lyrics: "[00:01.00]测试第一行\n[00:04.00]测试第二行\n[00:08.00]测试第三行" },
+          }),
+        }
+      : matcher,
+  });
+  // 服务刚重启时播放表为空，先给已在听歌的设备留出完整的心跳租期。
+  const start = async () => {
+    try {
+      await runner.start();
+      console.info("[idle] 服务端歌单预处理已启用");
+    } catch (error) {
+      runner.stop();
+      console.error("[idle] 同步目录不可用，后台预处理已暂停", (error as NodeJS.ErrnoException).code);
+    }
+  };
+  if (mock) await start();
+  else setTimeout(() => void start(), 18000).unref();
+}

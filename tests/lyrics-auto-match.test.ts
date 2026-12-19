@@ -461,3 +461,28 @@ describe("歌名与歌手顺序、纯符号歌名", () => {
     expect((await match(symbolTitle, 218))?.lyrics).toBe(lyrics(11));
   });
 });
+
+it("后台 IPC 尚未返回时取消，前台直接拿到串行位，旧请求不再派生取词", async () => {
+  const abort = new AbortController();
+  let release!: () => void;
+  mocks.searchNeteaseSongs.mockImplementationOnce(
+    () =>
+      new Promise(resolve => {
+        release = () => resolve({ code: 200, result: { songs: [] } });
+      }),
+  );
+  const work = autoMatchLyrics("后台歌曲", 180, () => abort.signal.aborted, undefined, {
+    signal: abort.signal,
+    check: async () => abort.signal.throwIfAborted(),
+  }).catch(() => null);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(mocks.searchNeteaseSongs).toHaveBeenCalledTimes(1);
+  abort.abort();
+  const foreground = autoMatchLyrics("前台歌曲", 180);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(mocks.searchNeteaseSongs.mock.calls[1][0].s).toBe("前台歌曲");
+  release();
+  await vi.runAllTimersAsync();
+  await Promise.all([foreground, work]);
+  expect(mocks.getNeteaseLyrics).not.toHaveBeenCalled();
+});

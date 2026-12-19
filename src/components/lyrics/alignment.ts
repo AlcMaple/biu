@@ -74,6 +74,7 @@ export async function adoptAlignment(
   alignment: LyricsAlignment,
   source: AlignedSource,
   canAdopt: (previous?: MusicLyrics) => boolean = () => true,
+  preserveOffset = false,
 ) {
   const lines = alignmentToLines(alignment.lines);
   const ownTranslation = alignmentTrack(alignment.lines, "translation");
@@ -84,7 +85,7 @@ export async function adoptAlignment(
     const prev = previous ?? {};
     const refreshing =
       source === "approved" && prev.source === "approved" && prev.alignment?.lyricsHash === alignment.lyricsHash;
-    offset = refreshing && typeof prev.offset === "number" ? prev.offset : 0;
+    offset = (preserveOffset || refreshing) && typeof prev.offset === "number" ? prev.offset : 0;
     const preAlign =
       prev.preAlign ??
       (!refreshing && (prev.lyrics || prev.tLyrics)

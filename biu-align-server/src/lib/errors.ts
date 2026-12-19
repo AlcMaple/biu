@@ -3,6 +3,7 @@ import type { NextFunction, Request, Response } from "express";
 // 每种失败给出用户能据此行动的文案，不做统一兜底：被 B 站限流、歌词不对、服务器出错，用户该做的事完全不同，
 // 统一说「网络请求失败」会让人反复手动重试，反而把限流打得更狠（AGENTS.md「错误处理」）。
 const CATALOG = {
+  IDLE_INTERRUPTED: [409, "已让出后台任务"],
   INDEX_UNAVAILABLE: [503, "推荐索引暂不可用"],
   CHECK_UNKNOWN: [502, "暂时无法核实 B 站返回的信息，请稍后再试"],
   VIDEO_DELETED: [404, "该投稿已删除"],
@@ -24,6 +25,7 @@ const CATALOG = {
   LOCAL_AUDIO_UNAVAILABLE: [503, "对齐服务器尚未配置本地音频解码"],
   VIDEO_NOT_FOUND: [404, "找不到这个投稿或分 P，可能已被删除或设为仅自己可见"],
   VIDEO_TOO_LONG: [422, "投稿超过 10 分钟，暂不做歌词对齐"],
+  BILIBILI_UNAVAILABLE: [503, "B 站服务暂时出错，已停止后台请求"],
   BILIBILI_RATE_LIMITED: [503, "B 站暂时限制了服务器的访问，请过半小时再试，连续重试会延长限制"],
   AUDIO_PCDN_ONLY: [503, "B 站这次只给了不稳定的 PCDN 节点，请过一会儿再试"],
   AUDIO_DOWNLOAD_FAILED: [502, "从 B 站下载音频失败，请过一会儿再试"],

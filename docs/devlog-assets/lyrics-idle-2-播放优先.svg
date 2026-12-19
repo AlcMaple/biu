@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="555" viewBox="0 0 920 555" role="img" aria-labelledby="title">
+<title id="title">闲时歌词（2/3）｜有人开始听歌，后台怎样让路？</title>
+<rect x="1" y="1" width="918" height="553" rx="14" fill="#fbfafb" stroke="#e2dcdf"/>
+<g font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif">
+<text x="26" y="39" font-size="19" font-weight="700" fill="#282529" text-anchor="start">闲时歌词（2/3）｜有人开始听歌，后台怎样让路？</text>
+<text x="26" y="65" font-size="12.5" font-weight="400" fill="#756f73" text-anchor="start">只有全服无人播放、前台也没有等待或执行中的任务，后台才会领取下一首。某台设备暂停，不等于全服空闲。</text>
+<path d="M26 83H894" stroke="#e2dcdf"/><text x="26" y="111" font-size="14" font-weight="700" fill="#282529" text-anchor="start">两项条件都要满足</text>
+<rect x="26" y="126" width="199" height="82" rx="10" fill="#fdeef0" stroke="#d99aa5"/><text x="40" y="150" font-size="12.5" font-weight="700" fill="#96434f" text-anchor="start">有人听，队列空</text>
+<text x="40" y="172" font-size="11" font-weight="400" fill="#96434f" text-anchor="start">即使听的是已对齐的歌，</text>
+<text x="40" y="190" font-size="11" font-weight="400" fill="#96434f" text-anchor="start">后台也要等。</text>
+<rect x="249" y="126" width="199" height="82" rx="10" fill="#fdeef0" stroke="#d99aa5"/><text x="263" y="150" font-size="12.5" font-weight="700" fill="#96434f" text-anchor="start">没人听，仍有排队</text>
+<text x="263" y="172" font-size="11" font-weight="400" fill="#96434f" text-anchor="start">先处理排在前面的任务，</text>
+<text x="263" y="190" font-size="11" font-weight="400" fill="#96434f" text-anchor="start">后台不占位置。</text>
+<rect x="472" y="126" width="199" height="82" rx="10" fill="#fdeef0" stroke="#d99aa5"/><text x="486" y="150" font-size="12.5" font-weight="700" fill="#96434f" text-anchor="start">没人听，前台仍在忙</text>
+<text x="486" y="172" font-size="11" font-weight="400" fill="#96434f" text-anchor="start">搜词、画面识别或对齐</text>
+<text x="486" y="190" font-size="11" font-weight="400" fill="#96434f" text-anchor="start">还没结束，继续等。</text>
+<rect x="695" y="126" width="199" height="82" rx="10" fill="#edf7f1" stroke="#7fad91"/><text x="709" y="150" font-size="12.5" font-weight="700" fill="#316247" text-anchor="start">无人播放，前台空闲</text>
+<text x="709" y="172" font-size="11" font-weight="400" fill="#316247" text-anchor="start">只取下一首，</text>
+<text x="709" y="190" font-size="11" font-weight="400" fill="#316247" text-anchor="start">不把整张歌单排进队列。</text>
+<text x="26" y="240" font-size="14" font-weight="700" fill="#282529" text-anchor="start">后台正在处理歌曲甲，此时有人点了播放</text>
+<rect x="26" y="255" width="270" height="81" rx="10" fill="#eef4f8" stroke="#91adc1"/><text x="40" y="279" font-size="12.5" font-weight="700" fill="#36566d" text-anchor="start">正在为甲搜词</text>
+<text x="40" y="301" font-size="11" font-weight="400" fill="#36566d" text-anchor="start">检查能否继续，</text>
+<text x="40" y="319" font-size="11" font-weight="400" fill="#36566d" text-anchor="start">再发出下一次请求。</text>
+<path d="M300 295h20m-5 -4 5 4 -5 4" stroke="#918993" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/><rect x="325" y="255" width="270" height="81" rx="10" fill="#fdeef0" stroke="#d99aa5"/><text x="339" y="279" font-size="12.5" font-weight="700" fill="#96434f" text-anchor="start">用户播放乙</text>
+<text x="339" y="301" font-size="11" font-weight="400" fill="#96434f" text-anchor="start">停止甲的后续请求，</text>
+<text x="339" y="319" font-size="11" font-weight="400" fill="#96434f" text-anchor="start">先为乙补缺少的歌词。</text>
+<path d="M599 295h20m-5 -4 5 4 -5 4" stroke="#918993" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/><rect x="624" y="255" width="270" height="81" rx="10" fill="#edf7f1" stroke="#7fad91"/><text x="638" y="279" font-size="12.5" font-weight="700" fill="#316247" text-anchor="start">重新空闲</text>
+<text x="638" y="301" font-size="11" font-weight="400" fill="#316247" text-anchor="start">接着处理甲，</text>
+<text x="638" y="319" font-size="11" font-weight="400" fill="#316247" text-anchor="start">已保存的歌词无需再找。</text>
+<rect x="26" y="348" width="270" height="81" rx="10" fill="#eef4f8" stroke="#91adc1"/><text x="40" y="372" font-size="12.5" font-weight="700" fill="#36566d" text-anchor="start">正在为甲对齐</text>
+<text x="40" y="394" font-size="11" font-weight="400" fill="#36566d" text-anchor="start">下载音频或计算逐字时间，</text>
+<text x="40" y="412" font-size="11" font-weight="400" fill="#36566d" text-anchor="start">此时还没有发布结果。</text>
+<path d="M300 388h20m-5 -4 5 4 -5 4" stroke="#918993" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/><rect x="325" y="348" width="270" height="81" rx="10" fill="#fdeef0" stroke="#d99aa5"/><text x="339" y="372" font-size="12.5" font-weight="700" fill="#96434f" text-anchor="start">用户播放乙</text>
+<text x="339" y="394" font-size="11" font-weight="400" fill="#96434f" text-anchor="start">取消甲的下载或计算，</text>
+<text x="339" y="412" font-size="11" font-weight="400" fill="#96434f" text-anchor="start">等相关进程退出后让乙先做。</text>
+<path d="M599 388h20m-5 -4 5 4 -5 4" stroke="#918993" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/><rect x="624" y="348" width="270" height="81" rx="10" fill="#edf7f1" stroke="#7fad91"/><text x="638" y="372" font-size="12.5" font-weight="700" fill="#316247" text-anchor="start">重新空闲</text>
+<text x="638" y="394" font-size="11" font-weight="400" fill="#316247" text-anchor="start">用已保存的歌词重新对齐甲，</text>
+<text x="638" y="412" font-size="11" font-weight="400" fill="#316247" text-anchor="start">不会把甲的进度显示在乙上。</text>
+<rect x="26" y="446" width="426" height="84" rx="10" fill="#edf7f1" stroke="#7fad91"/><text x="40" y="470" font-size="12.5" font-weight="700" fill="#316247" text-anchor="start">如果用户播放的正是甲</text>
+<text x="40" y="492" font-size="11" font-weight="400" fill="#316247" text-anchor="start">同曲同版沿用进行中的工作；歌词版本不同，</text>
+<text x="40" y="510" font-size="11" font-weight="400" fill="#316247" text-anchor="start">就按当前版本处理。管理员的试听草稿仍然独立。</text>
+<rect x="468" y="446" width="426" height="84" rx="10" fill="#fff8e8" stroke="#d9bd85"/><text x="482" y="470" font-size="12.5" font-weight="700" fill="#7a6234" text-anchor="start">为什么不只调整排队顺序？</text>
+<text x="482" y="492" font-size="11" font-weight="400" fill="#7a6234" text-anchor="start">下载和计算已经开始时，改队列顺序没有用。</text>
+<text x="482" y="510" font-size="11" font-weight="400" fill="#7a6234" text-anchor="start">让路也需要时间，已发出的请求可能晚到。</text>
+</g>
+</svg>

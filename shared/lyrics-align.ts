@@ -19,6 +19,8 @@ const REPORT_STATUS = "pending|resolved|dismissed";
 // 免得渲染层能借它把 token 带去任意接口
 const ROUTES: { method: "GET" | "POST"; pattern: RegExp; auth: boolean }[] = [
   { method: "POST", pattern: /^\/replacements\/(lookup|verify|search|parts)$/, auth: true },
+  { method: "POST", pattern: /^\/activity$/, auth: false },
+  { method: "POST", pattern: /^\/idle$/, auth: true },
   { method: "GET", pattern: /^\/me$/, auth: true },
   { method: "POST", pattern: /^\/align\/jobs$/, auth: true },
   { method: "GET", pattern: new RegExp(`^/align/jobs/${UUID}$`), auth: true },

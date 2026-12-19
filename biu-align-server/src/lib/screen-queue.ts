@@ -3,6 +3,7 @@ import { mkdir, rm } from "node:fs/promises";
 import path from "node:path";
 
 import type { downloadVideo, getVideoPage } from "./bilibili.js";
+import type { IdleTicket } from "./idle.js";
 import type { LyricLine } from "./lyrics.js";
 import type { RecognizedStore } from "./recognized.js";
 import type { RunScreen, ScreenLine, SubtitleLine } from "./screen-worker.js";
@@ -13,6 +14,7 @@ import { fairOrder } from "./queue.js";
 type JobState = "queued" | "running" | "done" | "failed";
 
 interface ScreenJob {
+  ticket?: IdleTicket;
   id: string;
   key: string;
   mid: string;
@@ -74,7 +76,18 @@ export class ScreenQueue {
 
   constructor(private readonly deps: ScreenQueueDeps) {}
 
+  onForeground?: () => void;
+  onDrained?: () => void;
+
+  get foregroundBusy() {
+    return Boolean(
+      (this.running && (!this.running.ticket || this.running.ticket.promoted)) ||
+      this.waiting.some(j => !j.ticket || j.ticket.promoted),
+    );
+  }
+
   async submit(input: {
+    ticket?: IdleTicket;
     mid: string;
     bvid: string;
     cid: string;
@@ -85,8 +98,17 @@ export class ScreenQueue {
     const cur = await this.deps.recognized.get(input.bvid, input.cid);
     if (cur.v !== null && cur.v >= input.v && (cur.recognized || cur.missingUntil)) return { id: null, state: "done" };
 
+    input.ticket?.check();
     const same = [...this.jobs.values()].find(j => j.key === key && isActive(j));
-    if (same) return this.view(same);
+    if (same && !same.ticket?.controller.signal.aborted) {
+      if (input.ticket) throw new AlignError("IDLE_INTERRUPTED");
+      if (!input.ticket && same.ticket) {
+        same.ticket.promoted = true;
+        same.ticket.confirmed = true;
+      }
+      return this.view(same);
+    }
+    if (!input.ticket) this.onForeground?.();
 
     const job: ScreenJob = { ...input, id: randomUUID(), key, state: "queued", createdAt: Date.now() };
     this.jobs.set(job.id, job);
@@ -120,19 +142,24 @@ export class ScreenQueue {
     const job = fairOrder(this.waiting, this.lastServed)[0];
     if (!job) return;
     this.waiting.splice(this.waiting.indexOf(job), 1);
-    this.lastServed.set(job.mid, Date.now());
+    if (!job.ticket) this.lastServed.set(job.mid, Date.now());
     this.running = job;
     job.state = "running";
     const dir = path.join(this.deps.workDir, `screen-${job.id}`);
     try {
+      job.ticket?.check();
       await mkdir(dir, { recursive: true });
+      job.ticket?.check();
       job.stage = "download";
-      const page = await this.deps.getVideoPage(job.bvid, job.cid);
+      const page = await this.deps.getVideoPage(job.bvid, job.cid, undefined, job.ticket?.controller.signal);
+      job.ticket?.check();
       // B 站 DASH 视频分段改叫 .mp4，AVFoundation 就能直接读
       const video = path.join(dir, "video.mp4");
-      await this.deps.downloadVideo(page, video);
+      await this.deps.downloadVideo(page, video, job.ticket?.controller.signal);
+      job.ticket?.check();
       job.stage = "recognize";
-      const out = await this.deps.runScreen(video, job.subtitle, dir);
+      const out = await this.deps.runScreen(video, job.subtitle, dir, job.ticket?.controller.signal);
+      job.ticket?.check();
       const base = { bvid: job.bvid, cid: job.cid, v: job.v, by: job.mid };
       if (out.from && out.lines.length >= MIN_LINES) {
         await this.deps.recognized.put({
@@ -147,17 +174,23 @@ export class ScreenQueue {
       }
       job.state = "done";
     } catch (err) {
-      job.error = err instanceof AlignError ? err : new AlignError("SCREEN_FAILED", String(err));
+      job.error = job.ticket?.controller.signal.aborted
+        ? new AlignError("IDLE_INTERRUPTED")
+        : err instanceof AlignError
+          ? err
+          : new AlignError("SCREEN_FAILED", String(err));
       job.state = "failed";
       console.error(`[screen ${job.id}] ${job.bvid}/${job.cid} ${job.error.code}: ${job.error.message}`);
     } finally {
       job.subtitle = [];
+      job.ticket?.finish();
       this.running = undefined;
       await rm(dir, { recursive: true, force: true }).catch(err =>
         console.error(`[screen ${job.id}] 清理工作目录失败`, err),
       );
       setTimeout(() => this.jobs.delete(job.id), FINISHED_JOB_TTL_MS).unref();
       void this.pump();
+      if (!this.foregroundBusy) this.onDrained?.();
     }
   }
 }

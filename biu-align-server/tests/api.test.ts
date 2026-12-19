@@ -586,3 +586,25 @@ describe("管理员重跑对照：草稿不影响在用版本，发布后关掉�
     expect(missing.json.error.code).toBe("INPUT_UNAVAILABLE");
   });
 });
+
+it("隔离 HTTP：远端播放挡住领取，令牌绑定账号，后台发布后首播复用", async () => {
+  const device = "12345678-1234-4123-8123-123456789012";
+  const claim = () => call("POST", "/idle", "115", { mid: 115, device });
+  expect((await call("POST", "/idle", undefined, { mid: 115, device })).status).toBe(401);
+  expect((await call("POST", "/activity", undefined, { device, playing: true })).status).toBe(200);
+  expect((await claim()).json.token).toBeUndefined();
+  await call("POST", "/activity", undefined, { device, playing: false });
+  const idleToken = (await claim()).json.token;
+  expect(idleToken).toBeTruthy();
+  const target = { bvid: BV, cid: "87121", lyrics: LYRICS };
+  const submit = (mid: string) => call("POST", "/align/jobs", mid, { ...target, idleToken });
+  expect((await submit("116")).status).toBe(409);
+  const queued = await submit("115");
+  expect(queued.status).toBe(202);
+  const done = await waitDone(queued.json.id, "115");
+  expect(done.json.state).toBe("done");
+  await call("POST", "/idle", "115", { device, mid: 115, token: idleToken, release: true });
+  expect((await call("GET", `/lyrics/${BV}/87121`)).json.alignment).toEqual(done.json.alignment);
+  expect((await call("POST", "/align/jobs", "116", target)).json).toMatchObject({ id: null, state: "done" });
+  expect((await submit("115")).status).toBe(409);
+});

@@ -102,6 +102,7 @@ interface AlignPublished {
 
 // 客户端自动识别出的歌词（未对齐），或五个渠道都查过确实没有的标记；v 是自动匹配算法版本
 interface AlignRecognized {
+  searching?: number;
   recognized: {
     lyrics: string;
     tLyrics: string | null;

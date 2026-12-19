@@ -30,6 +30,17 @@ export const createLocalAlignJob = async (audioUrl: string, lyrics: string) => {
 export const getAlignMe = () => call<{ mid: string; isAdmin: boolean }>({ method: "GET", path: "/me" });
 
 // manual 只对管理员生效：插到队首、跳过缓存重跑；已有没发布的草稿时直接返回草稿，force 才重跑
+export const sendPlayback = (body: {
+  device: string;
+  playing: boolean;
+  searching?: boolean;
+  bvid?: string;
+  cid?: string;
+}) => call<{ ok: true }>({ method: "POST", path: "/activity", body });
+
+export const idleRequest = (body: { device: string; mid: number; token?: string; release?: boolean }) =>
+  call<{ token?: string }>({ method: "POST", path: "/idle", body });
+
 export const createAlignJob = (body: {
   bvid: string;
   cid: string;

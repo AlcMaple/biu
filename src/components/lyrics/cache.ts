@@ -1,6 +1,14 @@
 import platform from "@/platform";
 import { StoreNameMap } from "@shared/store";
 
+let revision = 0;
+export const lyricsRevision = () => revision;
+const watchers = new Set<(key: string) => void>();
+export function onLyricsWrite(fn: (key: string) => void) {
+  watchers.add(fn);
+  return () => watchers.delete(fn);
+}
+
 let pending: Promise<unknown> = Promise.resolve();
 
 export type EmptyLyricsSelection = "instrumental" | "missing";
@@ -14,6 +22,8 @@ export function updateLyricsEntry(key: string, update: (previous?: MusicLyrics) 
     const entries = (await platform.getStore(StoreNameMap.LyricsCache)) ?? {};
     const next = update(entries[key]);
     if (next) await platform.setStore(StoreNameMap.LyricsCache, { ...entries, [key]: next });
+    if (next) revision++;
+    if (next) for (const fn of watchers) fn(key);
     return next;
   });
   pending = write.catch(() => undefined);
