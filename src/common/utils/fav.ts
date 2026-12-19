@@ -363,37 +363,54 @@ export const addOnlineItemToLocalFav = (folderId: number, item: Omit<LocalFavIte
   });
 };
 
-/** 获取本地收藏夹的所有媒体（转为 PlayItem 格式） */
+export const itemToPlayItem = (item: LocalFavItem) => {
+  if (isLocalSourceItem(item)) {
+    return {
+      type: "audio" as const,
+      source: "local" as const,
+      id: String(item.rid),
+      title: item.title,
+      cover: item.cover,
+      audioUrl: item.audioUrl,
+      duration: parseDuration(item.duration),
+    };
+  }
+  if (item.type === 2) {
+    return {
+      type: "mv" as const,
+      bvid: item.bvid!,
+      cid: item.cid,
+      // 收藏夹里显示的名字（收藏时调整的「原歌名-P1」或重命名后的名字），
+      // 播放时作为显示标题，保证播放栏与列表一致
+      title: item.title,
+      cover: item.cover,
+      ownerMid: item.ownerMid,
+      ownerName: item.ownerName,
+      playCount: item.playCount,
+      duration: parseDuration(item.duration),
+    };
+  }
+  return {
+    type: "audio" as const,
+    sid: Number(item.rid),
+    title: item.title,
+    cover: item.cover,
+    ownerMid: item.ownerMid,
+    ownerName: item.ownerName,
+    playCount: item.playCount,
+    duration: parseDuration(item.duration),
+  };
+};
+
 export const getLocalFavMedia = (folderId: number) => {
-  const items = useLocalFavItemsStore.getState().getItems(folderId);
-  return items
-    .filter(item => !item.invalid)
-    .map(item => {
-      if (item.type === 2) {
-        if (!item.bvid) return null;
-        return {
-          type: "mv" as const,
-          bvid: item.bvid,
-          title: item.title,
-          cover: item.cover,
-          ownerMid: item.ownerMid,
-          ownerName: item.ownerName,
-          playCount: item.playCount,
-          duration: parseDuration(item.duration),
-        };
-      }
-      return {
-        type: "audio" as const,
-        sid: Number(item.rid),
-        title: item.title,
-        cover: item.cover,
-        ownerMid: item.ownerMid,
-        ownerName: item.ownerName,
-        playCount: item.playCount,
-        duration: parseDuration(item.duration),
-      };
-    })
-    .filter((item): item is NonNullable<typeof item> => item !== null);
+  // 存储顺序可能与歌单页默认的收藏时间倒序不同，同时间的歌曲沿用原顺序。
+  return useLocalFavItemsStore
+    .getState()
+    .getItems(folderId)
+    .filter(item => !item.invalid && (item.type !== 2 || item.bvid))
+    .sort((a, b) => b.fav_time - a.fav_time)
+    .map(itemToPlayItem)
+    .filter(item => item.source !== "local" || item.audioUrl);
 };
 
 export const getAllFavMedia = async ({ id: favFolderId }: { id: string }) => {

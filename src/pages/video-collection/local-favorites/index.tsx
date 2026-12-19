@@ -37,12 +37,14 @@ import {
 } from "@remixicon/react";
 
 import { CollectionType } from "@/common/constants/collection";
+import { useLocalPlayAll } from "@/common/hooks/use-local-play-all";
 import { useIsMobileLayout } from "@/common/hooks/use-responsive";
 import { useRowFlash } from "@/common/hooks/use-row-flash";
 import {
   detectInvalidLocalFavItems,
   getLocalFolderLatestCover,
   isLocalSourceItem,
+  itemToPlayItem,
   toLocalFavoriteModalData,
 } from "@/common/utils/fav";
 import { resolveLocateIndex } from "@/common/utils/locate-playing";
@@ -324,57 +326,6 @@ const LocalFavorites = () => {
     [handleRestoreOrder, isShuffled, sortKey],
   );
 
-  const itemToPlayItem = useCallback((item: LocalFavItem) => {
-    if (item.source === "local") {
-      return {
-        type: "audio" as const,
-        source: "local" as const,
-        id: String(item.rid),
-        title: item.title,
-        cover: item.cover,
-        audioUrl: item.audioUrl,
-        duration: parseDuration(item.duration),
-      };
-    }
-    // 兼容旧数据：type=12 且无 ownerMid/ownerName 的项是添加 source 字段前存入的本地歌曲
-    if (item.type === 12 && !item.ownerMid && !item.ownerName) {
-      return {
-        type: "audio" as const,
-        source: "local" as const,
-        id: String(item.rid),
-        title: item.title,
-        cover: item.cover,
-        audioUrl: item.audioUrl, // 旧数据无 audioUrl，播放时会提示重新收藏
-        duration: parseDuration(item.duration),
-      };
-    }
-    if (item.type === 2) {
-      return {
-        type: "mv" as const,
-        bvid: item.bvid!,
-        cid: item.cid,
-        // 收藏夹里显示的名字（收藏时调整的「原歌名-P1」或重命名后的名字），
-        // 播放时作为显示标题，保证播放栏与列表一致
-        title: item.title,
-        cover: item.cover,
-        ownerMid: item.ownerMid,
-        ownerName: item.ownerName,
-        playCount: item.playCount,
-        duration: parseDuration(item.duration),
-      };
-    }
-    return {
-      type: "audio" as const,
-      sid: Number(item.rid),
-      title: item.title,
-      cover: item.cover,
-      ownerMid: item.ownerMid,
-      ownerName: item.ownerName,
-      playCount: item.playCount,
-      duration: parseDuration(item.duration),
-    };
-  }, []);
-
   const handleItemPress = useCallback(
     (item: LocalFavItem) => {
       if (item.invalid) {
@@ -397,7 +348,7 @@ const LocalFavorites = () => {
       }
       usePlayList.getState().play(playItem);
     },
-    [itemToPlayItem, items],
+    [items],
   );
 
   const handlePlayAll = useCallback(async () => {
@@ -410,7 +361,9 @@ const LocalFavorites = () => {
       return;
     }
     await usePlayList.getState().playList(medias);
-  }, [items, itemToPlayItem]);
+  }, [items]);
+
+  useLocalPlayAll(folderId, handlePlayAll);
 
   const handleAddToPlayList = useCallback(() => {
     const medias = items
@@ -423,7 +376,7 @@ const LocalFavorites = () => {
     }
     usePlayList.getState().addList(medias);
     addToast({ title: `已添加 ${medias.length} 首到播放列表`, color: "success" });
-  }, [items, itemToPlayItem]);
+  }, [items]);
 
   const handleClearInvalid = useCallback(async () => {
     const allItems = useLocalFavItemsStore.getState().folderItems[folderId] ?? [];
@@ -534,7 +487,7 @@ const LocalFavorites = () => {
           break;
       }
     },
-    [folderId, itemToPlayItem, onOpenConfirmModal, onRenameOpen, removeItem],
+    [folderId, onOpenConfirmModal, onRenameOpen, removeItem],
   );
 
   const handleRenameConfirm = useCallback(() => {
@@ -544,7 +497,7 @@ const LocalFavorites = () => {
     // 同步播放队列/播放栏中同一曲目的显示名，否则该曲目正在播放时播放栏仍显示旧名
     usePlayList.getState().renameTrack(itemToPlayItem(renameTarget), trimmed);
     onRenameClose();
-  }, [renameValue, renameTarget, renameItem, folderId, itemToPlayItem, onRenameClose]);
+  }, [renameValue, renameTarget, renameItem, folderId, onRenameClose]);
 
   const openLog = useCallback(() => setIsLogOpen(true), []);
   useEffect(() => {

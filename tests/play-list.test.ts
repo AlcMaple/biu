@@ -1,6 +1,8 @@
 import { describe, expect, test, beforeEach, vi } from "vitest";
 
 import { getPlayModeList, PlayMode } from "@/common/constants/audio";
+import { getLocalFavMedia } from "@/common/utils/fav";
+import { useLocalFavItemsStore } from "@/store/local-fav-items";
 import { refreshCurrentAudioSource, usePlayList } from "@/store/play-list";
 import { usePlayProgress } from "@/store/play-progress";
 
@@ -142,6 +144,24 @@ const withFakeMse = () => {
 };
 
 describe("play-list store", () => {
+  test("侧边栏循环播放从默认排序的第一首有效歌曲开始，保留分 P", async () => {
+    const items = [
+      { rid: 1, type: 2, title: "旧歌", fav_time: 1, bvid: "BVold" },
+      { rid: 2, type: 2, title: "失效", fav_time: 3, bvid: "BVgone", invalid: true },
+      { rid: 3, type: 2, title: "新歌", fav_time: 2, bvid: "BVnew", cid: "33" },
+    ] as const;
+    const spy = vi.spyOn(useLocalFavItemsStore.getState(), "getItems").mockReturnValue([...items]);
+    try {
+      usePlayList.setState({ playMode: PlayMode.Loop });
+      await usePlayList.getState().playList(getLocalFavMedia(8));
+      const { list, playId } = usePlayList.getState();
+      expect(list.map(song => song.title)).toEqual(["新歌", "旧歌"]);
+      expect(list[0]).toMatchObject({ id: playId, cid: "33" });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   test("initial state", () => {
     const s = usePlayList.getState();
     expect(s.isPlaying).toBe(false);
