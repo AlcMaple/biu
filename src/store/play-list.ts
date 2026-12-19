@@ -2334,7 +2334,7 @@ export const usePlayList = create<State & Action>()(
         renameTrack: (target, newTitle) => {
           set(state => {
             for (const item of state.list) {
-              if (isSame(item, target)) {
+              if (isSame(item, target) && (!target.cid || String(item.cid) === String(target.cid))) {
                 item.title = newTitle;
                 // 播放栏/精美播放器显示 pageTitle || title（本地歌单曲目的显示名可能
                 // 落在 pageTitle 上，如多P分集或收藏时调整的名字），存在时一并更新才会生效

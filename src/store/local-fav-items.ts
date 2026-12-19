@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
+import { reconcileLocalTitles, renameLocalSong } from "@/common/utils/local-song-title";
 import { StoreNameMap } from "@shared/store";
 
 import { clearPlaylistStore, mergePlaylistState, readPlaylistState, writePlaylistStore } from "./playlist-session";
@@ -121,10 +122,10 @@ export const useLocalFavItemsStore = create<State & Action>()(
             return { folderItems: { ...state.folderItems, [folderId]: updated } };
           }
           return {
-            folderItems: {
+            folderItems: reconcileLocalTitles({
               ...state.folderItems,
               [folderId]: [{ ...item, fav_time: Date.now() }, ...current],
-            },
+            }),
           };
         }),
       removeItem: (folderId, rid) =>
@@ -139,14 +140,10 @@ export const useLocalFavItemsStore = create<State & Action>()(
           },
         })),
       renameItem: (folderId, rid, newTitle) =>
-        set(state => ({
-          folderItems: {
-            ...state.folderItems,
-            [folderId]: (state.folderItems[folderId] ?? []).map(i =>
-              String(i.rid) === String(rid) ? { ...i, publicTitle: i.publicTitle ?? i.title, title: newTitle } : i,
-            ),
-          },
-        })),
+        set(state => {
+          const target = state.folderItems[folderId]?.find(item => String(item.rid) === String(rid));
+          return target ? { folderItems: renameLocalSong(state.folderItems, target, newTitle) } : state;
+        }),
       hasItem: (folderId, rid) => {
         const items = get().folderItems[folderId] ?? [];
         return items.some(i => String(i.rid) === String(rid));
@@ -301,7 +298,11 @@ export const useLocalFavItemsStore = create<State & Action>()(
     }),
     {
       name: "local-fav-items",
-      merge: mergePlaylistState,
+      merge: (saved, current) => {
+        const merged = mergePlaylistState(saved, current);
+        if (merged === current) return current;
+        return { ...merged, folderItems: reconcileLocalTitles(merged.folderItems) };
+      },
       storage: {
         getItem: () => readPlaylistState(StoreNameMap.LocalFavItems),
         setItem: async (_, value) => {

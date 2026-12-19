@@ -9,11 +9,12 @@ import type { ContextMenuItem } from "@/components/context-menu";
 import { useWebGuest } from "@/common/hooks/use-web-guest";
 
 export interface OperationMenuProps {
+  heading?: React.ReactNode;
   items: ContextMenuItem[];
   onAction?: (key: string) => void;
 }
 
-const OperationMenu = ({ items, onAction }: OperationMenuProps) => {
+const OperationMenu = ({ items, onAction, heading }: OperationMenuProps) => {
   const guest = useWebGuest();
   const [isOpen, setIsOpen] = useState(false);
 
@@ -32,7 +33,18 @@ const OperationMenu = ({ items, onAction }: OperationMenuProps) => {
             <RiMore2Line size={16} />
           </Button>
         </PopoverTrigger>
-        <PopoverContent className="min-w-[140px] p-0">
+        <PopoverContent
+          className={
+            heading
+              ? "max-h-[calc(100dvh-40px-var(--safe-bottom))] w-[min(320px,calc(100vw-32px))] items-stretch overflow-y-auto overscroll-contain p-0"
+              : "min-w-[140px] p-0"
+          }
+        >
+          {heading && (
+            <div className="border-divider shrink-0 border-b px-4 py-3 text-sm leading-5 [overflow-wrap:anywhere] whitespace-normal">
+              {heading}
+            </div>
+          )}
           {/* @ts-ignore 忽略 ListboxItem 的 key 类型错误 */}
           <Listbox
             aria-label="操作菜单"

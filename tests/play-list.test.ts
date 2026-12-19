@@ -162,6 +162,18 @@ describe("play-list store", () => {
     }
   });
 
+  test("本地歌单改名只更新队列中对应的分 P", () => {
+    const target = { type: "mv" as const, bvid: "BVabc", cid: "11" };
+    usePlayList.setState({
+      list: [
+        { ...target, id: "a", title: "专辑", pageTitle: "P1" },
+        { ...target, cid: "12", id: "b", title: "专辑", pageTitle: "P2" },
+      ],
+    });
+    usePlayList.getState().renameTrack(target, "主题曲");
+    expect(usePlayList.getState().list.map(item => item.pageTitle)).toEqual(["主题曲", "P2"]);
+  });
+
   test("initial state", () => {
     const s = usePlayList.getState();
     expect(s.isPlaying).toBe(false);

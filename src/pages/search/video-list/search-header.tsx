@@ -19,12 +19,12 @@ interface SearchHeaderProps {
   playAllDisabled?: boolean;
 }
 
-const sortOptions: { label: string; value: SortOrder }[] = [
-  { label: "综合排序", value: "totalrank" },
-  { label: "最多播放", value: "click" },
-  { label: "最新发布", value: "pubdate" },
-  { label: "最多弹幕", value: "dm" },
-  { label: "最多收藏", value: "stow" },
+const sortOptions: { label: string; short: string; value: SortOrder }[] = [
+  { label: "综合排序", short: "综合", value: "totalrank" },
+  { label: "最多播放", short: "播放量", value: "click" },
+  { label: "最新发布", short: "最新", value: "pubdate" },
+  { label: "最多弹幕", short: "弹幕量", value: "dm" },
+  { label: "最多收藏", short: "收藏量", value: "stow" },
 ];
 
 export default function SearchHeader({
@@ -40,19 +40,21 @@ export default function SearchHeader({
   if (isMobileLayout) {
     return (
       <div className="flex flex-col gap-2 px-4 pb-4">
-        <div className="-mx-4 overflow-x-auto px-4">
+        <div className="min-w-0">
           <Tabs
             variant="light"
             radius="md"
             classNames={{
               cursor: "rounded-medium",
+              tabList: "w-full gap-0 p-0",
+              tab: "min-w-0 flex-1 px-0 text-sm",
             }}
-            className="-ml-1"
+            className="w-full"
             selectedKey={order}
             onSelectionChange={key => onOrderChange(key as SortOrder)}
           >
             {sortOptions.map(option => (
-              <Tab key={option.value} title={option.label} />
+              <Tab key={option.value} aria-label={option.label} title={option.short} />
             ))}
           </Tabs>
         </div>
@@ -76,7 +78,7 @@ export default function SearchHeader({
   }
 
   return (
-    <div className="flex items-center justify-between px-4 pb-4">
+    <div className="flex flex-wrap items-center justify-between gap-y-2 px-4 pb-4">
       <Tabs
         variant="light"
         radius="md"

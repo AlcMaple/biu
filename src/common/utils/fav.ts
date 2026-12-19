@@ -12,6 +12,8 @@ import { getFavResourceInfos, type FavResourceInfo } from "@/service/fav-resourc
 import { type LocalFavItem, useLocalFavItemsStore } from "@/store/local-fav-items";
 import { usePlaylistSession } from "@/store/playlist-session";
 
+import { isLocalSourceItem } from "./local-song-title";
+
 /** 是否个人私密收藏夹 */
 export const isPrivateFav = (attr: number) => {
   return (attr & 1) === 1;
@@ -29,9 +31,7 @@ export const isDefaultFav = (attr?: number) => {
  */
 export const isInvalidFavResource = (attr?: number) => ((attr ?? 0) & 1) === 1;
 
-/** 本地歌曲（含兼容旧数据：source 字段存入前的本地歌曲没有 source，但也没有 UP 主信息） */
-export const isLocalSourceItem = (item: LocalFavItem) =>
-  item.source === "local" || (item.type === 12 && !item.ownerMid && !item.ownerName);
+export { isLocalSourceItem };
 
 /**
  * 将本地歌单条目转换为收藏弹窗的数据。

@@ -7,7 +7,7 @@ import clx from "classnames";
 
 import { useDoublePress } from "@/common/hooks/use-double-press";
 import { formatNumber } from "@/common/utils/number";
-import { formatDuration } from "@/common/utils/time";
+import { formatDuration, parseDuration } from "@/common/utils/time";
 import Image from "@/components/image";
 import RowPlayButton from "@/components/row-play-button";
 import { isWeb } from "@/platform";
@@ -91,6 +91,11 @@ const MusicListItem = ({
   // Web（PC 与手机）列表默认双击播放，避免滚动/误触就切歌；行首播放按钮仍可单击播放
   const handleWebDoublePress = useDoublePress(onPress);
 
+  const seconds = isMobileLayout ? parseDuration(duration) : undefined;
+  const time = seconds ? (
+    <span className="text-foreground-500 shrink-0 text-xs tabular-nums">{formatDuration(seconds)}</span>
+  ) : null;
+
   const invalidBadge = invalid && (
     <span className="border-danger/40 text-danger flex-none rounded-sm border px-1 text-[10px] leading-4">失效</span>
   );
@@ -108,12 +113,24 @@ const MusicListItem = ({
         onPress={isWeb ? handleWebDoublePress : isMobileLayout ? onPress : undefined}
         className={clx(
           "group flex w-full items-center justify-between rounded-md",
-          isCompact ? "h-9 min-h-9 min-w-0 px-0 text-sm" : "h-auto min-h-auto min-w-auto space-y-2 p-2",
+          isMobileLayout && "min-w-0",
+          isCompact
+            ? "h-9 min-h-9 min-w-0 px-0 text-sm"
+            : isMobileLayout
+              ? "h-16 px-1 py-2"
+              : "h-auto min-h-auto min-w-auto space-y-2 p-2",
         )}
       >
-        <div className={clx("grid w-full items-center gap-4", gridCols)}>
+        <div className={clx("grid w-full min-w-0 items-center", isMobileLayout ? "gap-3" : "gap-4", gridCols)}>
           {/* 1. 序号 */}
-          <div className="text-foreground-500 min-w-8 text-center text-xs tabular-nums">{index}</div>
+          <div
+            className={clx(
+              "text-foreground-500 text-center text-xs tabular-nums",
+              isMobileLayout ? "min-w-6" : "min-w-8",
+            )}
+          >
+            {index}
+          </div>
 
           {/* 2. 音乐信息 */}
           {isCompact ? (
@@ -122,6 +139,7 @@ const MusicListItem = ({
               <span className={clx("truncate", { "text-primary": isPlay, "text-foreground-400": invalid })}>
                 {title}
               </span>
+              {time}
             </div>
           ) : (
             <div className="flex min-w-0 items-center overflow-hidden">
@@ -144,11 +162,17 @@ const MusicListItem = ({
                   </div>
                 )}
               </div>
-              <div className="ml-2 flex min-w-0 flex-col items-start justify-center space-y-1">
+              <div
+                className={clx(
+                  "ml-2 flex min-w-0 flex-col items-start justify-center",
+                  "space-y-1",
+                  isMobileLayout && "flex-1",
+                )}
+              >
                 <div className="flex w-full min-w-0 items-center gap-1.5">
                   {invalidBadge}
                   <span
-                    className={clx("truncate text-left text-base", {
+                    className={clx("min-w-0 truncate text-left text-base", {
                       "text-primary": isPlay,
                       "text-foreground-400": invalid,
                     })}
@@ -156,20 +180,28 @@ const MusicListItem = ({
                     {title}
                   </span>
                 </div>
-                {Boolean(upName) && (
-                  <span
-                    className={clx("text-foreground-500 w-fit truncate text-sm", {
-                      "cursor-pointer hover:underline": Boolean(upMid),
-                    })}
-                    onClick={e => {
-                      e.stopPropagation();
-                      if (!upMid) return;
-                      navigate(`/user/${upMid}`);
-                    }}
-                  >
-                    {upName || "未知"}
-                  </span>
-                )}
+                <div className={isMobileLayout ? "flex w-full min-w-0 items-center gap-1.5 text-sm" : "contents"}>
+                  {Boolean(upName) && (
+                    <span
+                      className={clx("text-foreground-500 w-fit min-w-0 truncate", "text-sm", {
+                        "cursor-pointer hover:underline": Boolean(upMid),
+                      })}
+                      onClick={e => {
+                        e.stopPropagation();
+                        if (!upMid) return;
+                        navigate(`/user/${upMid}`);
+                      }}
+                    >
+                      {upName || "未知"}
+                    </span>
+                  )}
+                  {time && upName && (
+                    <span aria-hidden="true" className="text-foreground-400">
+                      ·
+                    </span>
+                  )}
+                  {time}
+                </div>
               </div>
             </div>
           )}
@@ -221,7 +253,9 @@ const MusicListItem = ({
             {(isMobileLayout || isWeb) && !invalid && typeof onPress === "function" && (
               <RowPlayButton isCurrent={isPlay} onPlay={onPress} />
             )}
-            {Boolean(menus.length) && <OperationMenu items={menus} onAction={onMenuAction} />}
+            {Boolean(menus.length) && (
+              <OperationMenu heading={isMobileLayout ? title : undefined} items={menus} onAction={onMenuAction} />
+            )}
           </div>
         </div>
       </Button>
