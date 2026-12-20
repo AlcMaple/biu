@@ -1,11 +1,11 @@
-import React, { useEffect, useMemo } from "react";
+import React, { useMemo } from "react";
 
 import { RiApps2AddFill, RiApps2AddLine } from "@remixicon/react";
 
 import { getDefaultMenuList } from "@/common/constants/menus";
 import MenuGroup from "@/components/menu/menu-group";
 import { isWeb } from "@/platform";
-import { refreshAlignReviewOnFocus, useAlignReview } from "@/store/align-review";
+import { useAlignReview } from "@/store/align-review";
 import { useSettings } from "@/store/settings";
 import { useUser } from "@/store/user";
 
@@ -21,30 +21,16 @@ const DefaultMenus = ({ isCollapsed, onOpenAddFavorite }: Props) => {
   const pendingReviews = useAlignReview(state => state.pendingCount);
   const pendingFeedback = useAlignReview(state => state.feedbackCount);
 
-  // 审核员身份由对齐服务按登录账号判定，换号 / 退出都要重新查
-  useEffect(() => {
-    if (user?.isLogin) void useAlignReview.getState().refresh();
-    else useAlignReview.getState().reset();
-  }, [user?.isLogin, user?.mid]);
-
-  // 别人新提交的歌词要在审核员切回窗口时就能看到数量变化，不必重启或先点进审核页
-  useEffect(() => {
-    if (!user?.isLogin) return;
-    const onVisible = () => document.visibilityState === "visible" && refreshAlignReviewOnFocus();
-    window.addEventListener("focus", refreshAlignReviewOnFocus);
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      window.removeEventListener("focus", refreshAlignReviewOnFocus);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
-  }, [user?.isLogin]);
-
   const items = useMemo(() => {
     const filtered = getDefaultMenuList(isWeb)
       .filter(item => (item.needLogin ? user?.isLogin : true))
       .filter(item => (item.needReviewer ? isReviewer : true))
       .filter(item => item.href && !hiddenMenuKeys.includes(item.href))
-      .map(item => (item.needReviewer ? { ...item, badge: item.href === "/feedback-review" ? pendingFeedback : pendingReviews } : item));
+      .map(item =>
+        item.needReviewer
+          ? { ...item, badge: item.href === "/feedback-review" ? pendingFeedback : pendingReviews }
+          : item,
+      );
 
     // 展开态的「新建收藏夹」在收藏夹分组的标题栏里，而该分组未登录时整个不渲染；
     // 折叠轨把这个入口提到菜单里，同样要跟着登录态走，否则未登录也会多出一个按钮。

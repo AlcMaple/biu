@@ -3,6 +3,10 @@ import { createPortal } from "react-dom";
 
 import {
   Button,
+  Drawer,
+  DrawerBody,
+  DrawerContent,
+  DrawerHeader,
   Popover,
   PopoverContent,
   PopoverTrigger,
@@ -11,7 +15,7 @@ import {
   addToast,
   useDisclosure,
 } from "@heroui/react";
-import { RiEqualizerLine } from "@remixicon/react";
+import { RiEqualizerLine, RiArrowRightSLine } from "@remixicon/react";
 import clsx from "classnames";
 import { debounce } from "es-toolkit";
 import { motion, useReducedMotion } from "framer-motion";
@@ -69,6 +73,7 @@ const Lyrics = ({
   color,
   centered,
   showControls,
+  mobileSettingsSlot,
   currentLineOnly = false,
   controlsPortalContainer,
   onControlsOpenChange,
@@ -76,6 +81,7 @@ const Lyrics = ({
   color?: string;
   centered?: boolean;
   showControls?: boolean;
+  mobileSettingsSlot?: HTMLElement | null;
   currentLineOnly?: boolean;
   controlsPortalContainer?: HTMLElement;
   // 字号 / 偏移 / 对齐的浮层渲染在播放器外层，鼠标移上去会被播放器当成离开而 3 秒后收起控件；打开时通知播放器别收
@@ -366,6 +372,109 @@ const Lyrics = ({
               ? "歌词加载中..."
               : "暂无歌词";
 
+  const mobileSettings = mobileSettingsSlot !== undefined;
+  const actionClass = mobileSettings
+    ? "min-h-12 shrink-0 justify-between rounded-xl px-3 text-left"
+    : "h-auto flex-col items-start gap-0.5 px-3 py-2 text-left";
+  const settingsContent = showControls && (
+    <div className="flex w-full flex-col">
+      {aligningNote && (
+        <div className="bg-foreground/5 m-1 flex items-center gap-2 rounded-lg px-2.5 py-2 text-sm">
+          <Spinner size="sm" variant="simple" />
+          {aligningNote}
+        </div>
+      )}
+      <FontSizeControl
+        value={fontSize}
+        valueLabel={currentLineOnly ? `${Math.round((fontSize / DEFAULT_FONT_SIZE) * 100)}%` : undefined}
+        onChange={handleFontSizeChange}
+      />
+      {!emptySelection && <OffsetControl value={offset} onChange={handleOffsetChange} />}
+      {translatedLyrics.length > 0 && (
+        <div className="flex items-center justify-between px-3 py-2 text-sm">
+          <span id={`${controlsLabels}-translation`}>显示译文</span>
+          <Switch
+            size="sm"
+            aria-labelledby={`${controlsLabels}-translation`}
+            isSelected={showTranslation}
+            onValueChange={v => useFullScreenPlayerSettings.getState().update({ showTranslation: v })}
+          />
+        </div>
+      )}
+      {romanizedLyrics.length > 0 && (
+        <div className="flex items-center justify-between px-3 py-2 text-sm">
+          <span id={`${controlsLabels}-romanization`}>显示罗马音</span>
+          <Switch
+            size="sm"
+            aria-labelledby={`${controlsLabels}-romanization`}
+            isSelected={showRomanization}
+            onValueChange={v => useFullScreenPlayerSettings.getState().update({ showRomanization: v })}
+          />
+        </div>
+      )}
+      {(canSearch || canUploadLocal || alignMenu.length > 0) && <div className="bg-divider my-1 h-px" />}
+      {canUploadLocal && (
+        <Button
+          variant="light"
+          className="justify-start px-3 text-left text-sm"
+          isDisabled={localPhase?.kind === "working"}
+          onPress={() => {
+            setSettingsOpen(false);
+            onControlsOpenChange?.(false);
+            const alignment = useLocalLyricsAlign.getState();
+            if (localPhase?.kind === "failed" && localPhase.jobId) alignment.resume();
+            else void alignment.start();
+          }}
+        >
+          {localPhase?.kind === "working"
+            ? "正在对齐本地歌曲"
+            : localPhase?.kind === "failed" && localPhase.jobId
+              ? "继续查询对齐进度"
+              : "上传音频并对齐"}
+        </Button>
+      )}
+      {canSearch && (
+        <Button
+          variant="light"
+          className={actionClass}
+          onPress={() => {
+            setSettingsOpen(false);
+            onControlsOpenChange?.(false);
+            onOpenSearch();
+          }}
+        >
+          <span className="text-sm">换一份歌词</span>
+          {mobileSettings ? (
+            <RiArrowRightSLine aria-hidden size={18} className="text-foreground-400" />
+          ) : (
+            <span className="text-foreground-500 text-xs font-normal whitespace-normal">
+              从网易云、LrcLib、QQ、酷狗、AMLL 搜索并使用
+            </span>
+          )}
+        </Button>
+      )}
+      {alignMenu.map(item => (
+        <Button
+          key={item.key}
+          variant="light"
+          className={actionClass}
+          onPress={() => {
+            setSettingsOpen(false);
+            onControlsOpenChange?.(false);
+            void handleAlignAction(item.key);
+          }}
+        >
+          <span className="text-sm">{item.label}</span>
+          {mobileSettings ? (
+            <RiArrowRightSLine aria-hidden size={18} className="text-foreground-400" />
+          ) : (
+            <span className="text-foreground-500 text-xs font-normal whitespace-normal">{item.description}</span>
+          )}
+        </Button>
+      ))}
+    </div>
+  );
+
   return (
     <>
       {credits.length > 0 && <p className="fancy-player-credit">{credits.join("　")}</p>}
@@ -418,7 +527,40 @@ const Lyrics = ({
           </div>
         )}
 
-        {showControls && (
+        {showControls &&
+          mobileSettingsSlot &&
+          createPortal(
+            <Button
+              isIconOnly
+              variant="light"
+              radius="full"
+              aria-label="歌词设置"
+              aria-haspopup="dialog"
+              aria-expanded={settingsOpen}
+              className="text-foreground h-11 w-11"
+              onPress={() => setSettingsOpen(true)}
+            >
+              <RiEqualizerLine size={21} />
+            </Button>,
+            mobileSettingsSlot,
+          )}
+        {showControls && mobileSettings && (
+          <Drawer
+            placement="bottom"
+            size="xl"
+            isOpen={settingsOpen}
+            onOpenChange={setSettingsOpen}
+            scrollBehavior="inside"
+          >
+            <DrawerContent className="bg-content1 text-foreground h-auto max-h-[88dvh] rounded-t-3xl rounded-b-none">
+              <DrawerHeader className="border-divider shrink-0 border-b px-6 py-4 text-base">歌词设置</DrawerHeader>
+              <DrawerBody className="min-h-0 overflow-y-auto overscroll-contain px-3 pt-2 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+                {settingsContent}
+              </DrawerBody>
+            </DrawerContent>
+          </Drawer>
+        )}
+        {showControls && !mobileSettings && (
           <div
             className={clsx(
               "absolute flex items-center gap-2 transition-opacity duration-200",
@@ -456,97 +598,13 @@ const Lyrics = ({
                     歌词设置
                   </Button>
                 </PopoverTrigger>
-                <PopoverContent className={clsx("w-72 p-1", currentLineOnly && "fancy-player-popup")}>
-                  <div className="flex w-full flex-col">
-                    {aligningNote && (
-                      <div className="bg-foreground/5 m-1 flex items-center gap-2 rounded-lg px-2.5 py-2 text-sm">
-                        <Spinner size="sm" variant="simple" />
-                        {aligningNote}
-                      </div>
-                    )}
-                    <FontSizeControl
-                      value={fontSize}
-                      valueLabel={currentLineOnly ? `${Math.round((fontSize / DEFAULT_FONT_SIZE) * 100)}%` : undefined}
-                      onChange={handleFontSizeChange}
-                    />
-                    {!emptySelection && <OffsetControl value={offset} onChange={handleOffsetChange} />}
-                    {translatedLyrics.length > 0 && (
-                      <div className="flex items-center justify-between px-3 py-2 text-sm">
-                        <span id={`${controlsLabels}-translation`}>显示译文</span>
-                        <Switch
-                          size="sm"
-                          aria-labelledby={`${controlsLabels}-translation`}
-                          isSelected={showTranslation}
-                          onValueChange={v => useFullScreenPlayerSettings.getState().update({ showTranslation: v })}
-                        />
-                      </div>
-                    )}
-                    {romanizedLyrics.length > 0 && (
-                      <div className="flex items-center justify-between px-3 py-2 text-sm">
-                        <span id={`${controlsLabels}-romanization`}>显示罗马音</span>
-                        <Switch
-                          size="sm"
-                          aria-labelledby={`${controlsLabels}-romanization`}
-                          isSelected={showRomanization}
-                          onValueChange={v => useFullScreenPlayerSettings.getState().update({ showRomanization: v })}
-                        />
-                      </div>
-                    )}
-                    {(canSearch || canUploadLocal || alignMenu.length > 0) && <div className="bg-divider my-1 h-px" />}
-                    {canUploadLocal && (
-                      <Button
-                        variant="light"
-                        className="justify-start px-3 text-left text-sm"
-                        isDisabled={localPhase?.kind === "working"}
-                        onPress={() => {
-                          setSettingsOpen(false);
-                          onControlsOpenChange?.(false);
-                          const alignment = useLocalLyricsAlign.getState();
-                          if (localPhase?.kind === "failed" && localPhase.jobId) alignment.resume();
-                          else void alignment.start();
-                        }}
-                      >
-                        {localPhase?.kind === "working"
-                          ? "正在对齐本地歌曲"
-                          : localPhase?.kind === "failed" && localPhase.jobId
-                            ? "继续查询对齐进度"
-                            : "上传音频并对齐"}
-                      </Button>
-                    )}
-                    {canSearch && (
-                      <Button
-                        variant="light"
-                        className="h-auto flex-col items-start gap-0.5 px-3 py-2 text-left"
-                        onPress={() => {
-                          setSettingsOpen(false);
-                          onControlsOpenChange?.(false);
-                          onOpenSearch();
-                        }}
-                      >
-                        <span className="text-sm">换一份歌词</span>
-                        <span className="text-foreground-500 text-xs font-normal whitespace-normal">
-                          从网易云、LrcLib、QQ、酷狗、AMLL 搜索并使用
-                        </span>
-                      </Button>
-                    )}
-                    {alignMenu.map(item => (
-                      <Button
-                        key={item.key}
-                        variant="light"
-                        className="h-auto flex-col items-start gap-0.5 px-3 py-2 text-left"
-                        onPress={() => {
-                          setSettingsOpen(false);
-                          onControlsOpenChange?.(false);
-                          void handleAlignAction(item.key);
-                        }}
-                      >
-                        <span className="text-sm">{item.label}</span>
-                        <span className="text-foreground-500 text-xs font-normal whitespace-normal">
-                          {item.description}
-                        </span>
-                      </Button>
-                    ))}
-                  </div>
+                <PopoverContent
+                  className={clsx(
+                    "max-h-[70dvh] w-72 max-w-[calc(100vw-2rem)] overflow-y-auto p-1",
+                    currentLineOnly && "fancy-player-popup",
+                  )}
+                >
+                  {settingsContent}
                 </PopoverContent>
               </Popover>
             </div>

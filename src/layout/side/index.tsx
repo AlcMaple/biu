@@ -7,9 +7,11 @@ import clx from "classnames";
 import { useIsMobileLayout, useIsTabletLayout } from "@/common/hooks/use-responsive";
 import FavoritesEditModal from "@/components/favorites-edit-modal";
 import ScrollContainer from "@/components/scroll-container";
-import { playlistWriteIssue } from "@/store/playlist-write";
 import { isWeb } from "@/platform";
+import { refreshAlignReviewOnFocus, useAlignReview } from "@/store/align-review";
+import { playlistWriteIssue } from "@/store/playlist-write";
 import { useSettings } from "@/store/settings";
+import { useUser } from "@/store/user";
 
 import Collection from "./collection";
 import DefaultMenus from "./default-menu";
@@ -25,6 +27,26 @@ interface SideNavProps {
 }
 
 const SideNav = ({ isDrawerOpen, onDrawerOpenChange }: SideNavProps) => {
+  // 手机抽屉关闭时菜单未挂载，播放器仍需要审核权限。
+  const user = useUser(state => state.user);
+  // 审核员身份由对齐服务按登录账号判定，换号 / 退出都要重新查
+  useEffect(() => {
+    useAlignReview.getState().reset();
+    if (user?.isLogin) void useAlignReview.getState().refresh();
+  }, [user?.isLogin, user?.mid]);
+
+  // 别人新提交的歌词要在审核员切回窗口时就能看到数量变化，不必重启或先点进审核页
+  useEffect(() => {
+    if (!user?.isLogin) return;
+    const onVisible = () => document.visibilityState === "visible" && refreshAlignReviewOnFocus();
+    window.addEventListener("focus", refreshAlignReviewOnFocus);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("focus", refreshAlignReviewOnFocus);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [user?.isLogin]);
+
   const sideMenuCollapsed = useSettings(state => state.sideMenuCollapsed);
   const sideMenuWidth = useSettings(state => state.sideMenuWidth);
   const updateSettings = useSettings(state => state.update);

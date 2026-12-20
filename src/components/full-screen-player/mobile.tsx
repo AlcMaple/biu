@@ -27,6 +27,7 @@ import FullScreenPlayerSettingsPanel from "./settings-panel";
 import { useLoadableCover } from "./use-loadable-cover";
 
 const MobileFullScreenPlayer = () => {
+  const [lyricsSlot, setLyricsSlot] = useState<HTMLElement | null>(null);
   const [chipSlot, setChipSlot] = useState<HTMLElement | null>(null);
   const isOpen = useModalStore(s => s.isFullScreenPlayerOpen);
   const close = useModalStore(s => s.closeFullScreenPlayer);
@@ -159,6 +160,7 @@ const MobileFullScreenPlayer = () => {
                     {playItem.pageTitle || playItem.title}
                   </h2>
                   <div ref={setChipSlot} className="flex flex-none items-center" />
+                  {showLyrics && <div ref={setLyricsSlot} className="flex flex-none" />}
                   <Popover placement="bottom-end">
                     <PopoverTrigger>
                       <IconButton title="设置">
@@ -190,7 +192,7 @@ const MobileFullScreenPlayer = () => {
                   )}
                   {showLyrics && (
                     <div className="min-h-0 w-full flex-1 overflow-hidden">
-                      <Lyrics color={lyricsColor} centered showControls={false} />
+                      <Lyrics color={lyricsColor} centered showControls mobileSettingsSlot={lyricsSlot} />
                     </div>
                   )}
                   {!showLyrics && !showCover && <Empty />}
