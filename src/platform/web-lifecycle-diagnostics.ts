@@ -2,14 +2,7 @@ import { audio } from "@/store/play-list";
 
 import { reportWebLog } from "./web-log-transport";
 
-/**
- * 网页端「后台被杀 / 被冻结」诊断（仅记录，不改变任何播放行为）。
- *
- * 进程被系统杀掉时页面没有任何机会发日志，所以换个思路：把生命周期轨迹落在 localStorage，
- * 下次冷启动时发现「上次没走完正常退出流程」，再把轨迹补报给服务端日志。
- * - 上次最后一个事件是 hidden 且当时在播放 => 后台播放中进程消失（被杀 / 被用户划掉，需结合 hiddenForMs 判断）
- * - 后台里音频被暂停（不是用户点的）=> 实时上报一条
- */
+// 进程被系统杀掉时无法发日志，所以下次冷启动才补报最后仍在后台播放的会话轨迹。
 
 const STORAGE_KEY = "biu:lifecycle";
 const HEARTBEAT_MS = 15_000;
@@ -45,7 +38,7 @@ const persist = () => {
 
 const record = (event: string) => {
   const now = Date.now();
-  const playing = !audio.paused;
+  const playing = !audio.paused && !audio.ended;
   if (event === "hidden") snapshot.hiddenAt = now;
   if (event === "visible") snapshot.hiddenAt = undefined;
   snapshot = {
@@ -61,13 +54,11 @@ const record = (event: string) => {
 };
 
 const reportPreviousSession = (previous: Snapshot | undefined) => {
-  if (!previous || previous.lastEvent === "pagehide") return;
-  // 只关心「后台里正在播放 / 刚被冻结」的消失：前台关页签属于正常使用
-  if (previous.lastEvent !== "hidden" && previous.lastEvent !== "freeze" && !previous.hiddenAt) return;
+  if (!previous?.playing || previous.hiddenAt === undefined || previous.lastEvent === "pagehide") return;
   reportWebLog("warn", [
     "上次会话在后台中断（疑似被系统杀掉或冻结）",
     {
-      hiddenForMs: previous.hiddenAt ? previous.lastAt - previous.hiddenAt : undefined,
+      hiddenForMs: previous.lastAt - previous.hiddenAt,
       lastEvent: previous.lastEvent,
       sinceLastEventMs: Date.now() - previous.lastAt,
       trail: previous.trail.join(" | "),
@@ -94,12 +85,13 @@ export function installWebLifecycleDiagnostics() {
     audio.addEventListener(type, () => record(`audio:${type}`));
   }
   audio.addEventListener("pause", () => {
+    const { playing: wasPlaying, hiddenAt } = snapshot;
     record("audio:pause");
-    // 页面在后台时音频被暂停：可能是用户点了通知栏，也可能是系统强制暂停，一并上报由人判断
-    if (document.hidden && snapshot.hiddenAt) {
+    // 自然播完时浏览器会先发 pause，再发 ended；播放头已到结尾时无需报暂停。
+    if (document.hidden && hiddenAt !== undefined && wasPlaying && audio.paused && !audio.ended) {
       reportWebLog("info", [
         "后台中音频被暂停",
-        { hiddenForMs: Date.now() - snapshot.hiddenAt, trail: snapshot.trail.join(" | ") },
+        { hiddenForMs: Date.now() - hiddenAt, trail: snapshot.trail.join(" | ") },
       ]);
     }
   });
@@ -107,7 +99,7 @@ export function installWebLifecycleDiagnostics() {
   // 心跳：给「进程消失」估一个时间下界。后台里定时器会被降频，只在可见或播放时写
   setInterval(() => {
     if (document.hidden && audio.paused) return;
-    snapshot = { ...snapshot, lastAt: Date.now(), playing: !audio.paused };
+    snapshot = { ...snapshot, lastAt: Date.now(), playing: !audio.paused && !audio.ended };
     persist();
   }, HEARTBEAT_MS);
 }

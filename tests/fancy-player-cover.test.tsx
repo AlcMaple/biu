@@ -44,10 +44,13 @@ vi.mock("@/store/modal", () => ({
 }));
 vi.mock("@/store/local-fav-items", () => ({ useLocalFavItemsStore: {} }));
 vi.mock("@/components/fancy-full-screen-player/cinematic-stage", () => ({ default: () => null }));
+vi.mock("@/components/fancy-full-screen-player/artwork-palette", async importOriginal => {
+  const palette = await importOriginal<typeof import("@/components/fancy-full-screen-player/artwork-palette")>();
+  return { ...palette, readArtworkPalette: async () => palette.defaultArtworkPalette };
+});
 vi.mock("@/components/full-screen-player/settings-panel", () => ({ default: () => null }));
 vi.mock("@/components/lyrics", () => ({ default: () => null }));
 vi.mock("@/components/music-play-control", () => ({ default: () => null }));
-vi.mock("@/components/music-play-progress", () => ({ default: () => null }));
 vi.mock("@/components/window-action", () => ({ default: () => null }));
 
 import FancyFullScreenPlayer from "@/components/fancy-full-screen-player";
@@ -79,7 +82,7 @@ beforeEach(() => {
   });
   vi.spyOn(Math, "random").mockReturnValue(0);
   usePlayList.setState({ playId: "one" });
-  useFancyPlayerImages.setState({ images: [first, chosen], thumbs: { [chosen]: thumbnail } });
+  useFancyPlayerImages.setState({ images: [first, chosen], thumbs: { [chosen]: thumbnail }, coverCrops: {} });
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -110,11 +113,7 @@ function expectArtwork(src: string) {
     image => image.parentElement?.style.opacity === "1",
   );
   expect(cover).toHaveAttribute("src", src);
-  const ratio = String(src === firstUrl ? 640 / 360 : 360 / 640);
-  expect(cover?.parentElement?.style.getPropertyValue("--cover-ratio")).toBe(ratio);
-  expect(coverButton().closest<HTMLElement>(".fancy-player-artwork")?.style.getPropertyValue("--cover-ratio")).toBe(
-    ratio,
-  );
+  expect(cover?.style.objectPosition).toBe(src === firstUrl ? "center" : "50% 40%");
   expect(background?.style.backgroundImage).toContain(src);
 }
 
@@ -136,7 +135,7 @@ it("selects an imported image from the cover and switches both layers after the 
   await finishImage();
   expectArtwork(chosenUrl);
   const previousCover = Array.from(coverButton().querySelectorAll("img")).find(image => image.src === firstUrl);
-  expect(previousCover?.parentElement?.style.getPropertyValue("--cover-ratio")).toBe(String(640 / 360));
+  expect(previousCover?.style.objectPosition).toBe("center");
   await openPicker();
   expect(option("海边 #1.png")).toHaveAttribute("aria-pressed", "true");
   await act(async () =>
@@ -169,6 +168,54 @@ it("keeps the current cover when an image is missing or a new song supersedes th
   expectArtwork(chosenUrl);
 });
 
+it("saves the crop from the album preview for that cover without changing the background framing", async () => {
+  await renderPlayer();
+  await finishImage();
+  const openCrop = async () => {
+    await openPicker();
+    await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="裁切 初始.png"]')!.click());
+    const image = document.querySelector<HTMLImageElement>(".fancy-player-crop-source")!;
+    vi.spyOn(image, "naturalWidth", "get").mockReturnValue(640);
+    vi.spyOn(image, "naturalHeight", "get").mockReturnValue(360);
+    await finishImage(image);
+  };
+  const preview = () => document.querySelector<HTMLImageElement>(".fancy-player-crop-preview img")!;
+  const moveRight = () =>
+    act(async () => {
+      document
+        .querySelector(".fancy-player-crop-board")!
+        .dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    });
+
+  await openCrop();
+  await moveRight();
+  await act(async () => {
+    const zoom = document.querySelector<HTMLInputElement>(".fancy-player-crop-zoom")!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(zoom, "1.5");
+    zoom.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const position = preview().style.objectPosition;
+  expect(position).not.toBe("center");
+  expect(preview().style.transform).toBe("scale(1.5)");
+  expect(useFancyPlayerImages.getState().coverCrops[first]).toBeUndefined();
+  await choose("使用封面");
+  const applied = useFancyPlayerImages.getState().coverCrops[first];
+  expect(applied.zoom).toBe(1.5);
+  expect(requests).toHaveLength(1);
+  expect(coverButton().querySelector("img")?.style.objectPosition).toBe(position);
+  const background = document.querySelector<HTMLElement>(".fancy-player-background")!;
+  expect(background.style.backgroundImage).toContain(firstUrl);
+  expect(background.style.transform).toBe("");
+
+  await openCrop();
+  expect(preview().style.objectPosition).toBe(position);
+  await moveRight();
+  expect(preview().style.objectPosition).not.toBe(position);
+  await choose("返回图片册");
+  expect(useFancyPlayerImages.getState().coverCrops[first]).toEqual(applied);
+  expect(option("初始.png")).toHaveAttribute("aria-pressed", "true");
+});
+
 it("imports images from the empty picker into the same album", async () => {
   useFancyPlayerImages.setState({ images: [], thumbs: {} });
   mocks.selectImages.mockResolvedValueOnce([chosen]);
@@ -194,4 +241,47 @@ it("keeps preparing the next cover while the player is closed", async () => {
   await renderPlayer();
   expectArtwork(chosenUrl);
   expect(requests).toHaveLength(2);
+});
+
+it("uses a neutral frame when the album is empty even if the track has a cover", async () => {
+  useFancyPlayerImages.setState({ images: [] });
+  const initialList = usePlayList.getState().list;
+  usePlayList.setState({ list: initialList.map(item => ({ ...item, cover: first })) });
+  try {
+    await renderPlayer();
+    expect(requests).toHaveLength(0);
+    expect(coverButton().querySelector(".fancy-player-cover-placeholder")).not.toBeNull();
+    expect(document.querySelector(".fancy-player-background")).toBeNull();
+  } finally {
+    await act(async () => usePlayList.setState({ list: initialList }));
+  }
+});
+
+it("tries the next album image after a missing original", async () => {
+  const initialList = usePlayList.getState().list;
+  usePlayList.setState({ list: initialList.map(item => ({ ...item, cover: "https://example.invalid/cover.png" })) });
+  try {
+    await renderPlayer();
+    await finishImage(requests.at(-1), "error");
+    expect(requests.map(image => image.src)).toEqual([firstUrl, chosenUrl]);
+    await finishImage();
+    expectArtwork(chosenUrl);
+  } finally {
+    await act(async () => usePlayList.setState({ list: initialList }));
+  }
+});
+
+it("shows the selected track duration while the audio element is switching tracks", async () => {
+  const initial = usePlayList.getState();
+  usePlayList.setState({
+    duration: 225,
+    list: initial.list.map(item => (item.id === "two" ? { ...item, duration: 8 } : item)),
+    playId: "two",
+  });
+  try {
+    await renderPlayer();
+    expect(document.querySelector(".fancy-player-time-total")).toHaveTextContent("00:08");
+  } finally {
+    await act(async () => usePlayList.setState({ list: initial.list, duration: initial.duration }));
+  }
 });

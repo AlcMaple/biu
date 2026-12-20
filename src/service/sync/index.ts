@@ -1,4 +1,5 @@
 import { isOfflineDemo } from "@/common/offline-demo";
+import { reconcileLocalTitles } from "@/common/utils/local-song-title";
 import { log } from "@/platform";
 import { useFavoritesStore } from "@/store/favorite";
 import { useLocalFavItemsStore } from "@/store/local-fav-items";
@@ -62,7 +63,7 @@ const favItemsController = new StoreSyncController({
   waitReady: () => waitHydrated(useLocalFavItemsStore),
   encodeNow: () => encodeFavItems(useLocalFavItemsStore.getState().folderItems),
   applyRemote: flat => {
-    useLocalFavItemsStore.setState({ folderItems: decodeFavItems(flat) });
+    useLocalFavItemsStore.setState({ folderItems: reconcileLocalTitles(decodeFavItems(flat)) });
   },
 });
 

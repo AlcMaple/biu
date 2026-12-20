@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="465" viewBox="0 0 920 465" role="img" aria-labelledby="title desc">
+  <title id="title">本机歌曲如何进入沙箱（1/2）</title>
+  <desc id="desc">展示三首本机歌曲在沙箱中显示、播放和拖动的过程，以及文件变化时的处理。</desc>
+  <defs><marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0 L7 3.5 L0 7 Z" fill="#91adc1"/></marker></defs>
+  <g font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif">
+    <rect x="1" y="1" width="918" height="463" rx="14" fill="#fbfafb" stroke="#e2dcdf"/>
+    <text x="27" y="35" font-size="19" font-weight="700" fill="#282529">本机歌曲如何进入沙箱（1/2）</text>
+    <text x="27" y="59" font-size="12.5" fill="#756f73">选好三首后，沙箱显示对应歌名和时长，并播放本机音频。</text>
+    <text x="27" y="88" font-size="14" font-weight="700" fill="#282529">用户看到的</text>
+    <rect x="25" y="102" width="274" height="88" rx="9" fill="#edf7f1" stroke="#7fad91"/>
+    <text x="39" y="126" font-size="12.5" font-weight="700" fill="#316247">启动已配置的沙箱</text>
+    <text x="39" y="149" font-size="11" fill="#316247">预先选好三首本机歌曲</text>
+    <text x="39" y="169" font-size="11" fill="#316247">使用独立数据继续调试</text>
+    <rect x="323" y="102" width="274" height="88" rx="9" fill="#edf7f1" stroke="#7fad91"/>
+    <text x="337" y="126" font-size="12.5" font-weight="700" fill="#316247">看到所选歌曲</text>
+    <text x="337" y="149" font-size="11" fill="#316247">列表显示对应名称和时长</text>
+    <text x="337" y="169" font-size="11" fill="#316247">歌曲从本机读取</text>
+    <rect x="621" y="102" width="274" height="88" rx="9" fill="#edf7f1" stroke="#7fad91"/>
+    <text x="635" y="126" font-size="12.5" font-weight="700" fill="#316247">播放或拖动进度</text>
+    <text x="635" y="149" font-size="11" fill="#316247">用户可自行调整音量</text>
+    <text x="635" y="169" font-size="11" fill="#316247">自动测试保持静音</text>
+    <path d="M303 146 H317" fill="none" stroke="#91adc1" stroke-width="1.5" marker-end="url(#arrow)"/>
+    <path d="M601 146 H615" fill="none" stroke="#91adc1" stroke-width="1.5" marker-end="url(#arrow)"/>
+    <text x="27" y="222" font-size="14" font-weight="700" fill="#282529">背后在做的</text>
+    <rect x="25" y="237" width="274" height="73" rx="9" fill="#eef4f8" stroke="#91adc1"/>
+    <text x="39" y="261" font-size="12.5" font-weight="700" fill="#36566d">记录选定的三首</text>
+    <text x="39" y="284" font-size="11" fill="#36566d">个人清单与音频留在本机</text>
+    <rect x="323" y="237" width="274" height="73" rx="9" fill="#eef4f8" stroke="#91adc1"/>
+    <text x="337" y="261" font-size="12.5" font-weight="700" fill="#36566d">匹配歌曲信息</text>
+    <text x="337" y="284" font-size="11" fill="#36566d">名称、时长与音频一一对应</text>
+    <rect x="621" y="237" width="274" height="73" rx="9" fill="#eef4f8" stroke="#91adc1"/>
+    <text x="635" y="261" font-size="12.5" font-weight="700" fill="#36566d">按需读取片段</text>
+    <text x="635" y="284" font-size="11" fill="#36566d">拖动后继续读取目标位置</text>
+    <path d="M303 273 H317" fill="none" stroke="#91adc1" stroke-width="1.5" marker-end="url(#arrow)"/>
+    <path d="M601 273 H615" fill="none" stroke="#91adc1" stroke-width="1.5" marker-end="url(#arrow)"/>
+    <text x="27" y="343" font-size="14" font-weight="700" fill="#282529">文件有变化时</text>
+    <rect x="25" y="357" width="423" height="78" rx="9" fill="#fdeef0" stroke="#d99aa5"/>
+    <text x="39" y="381" font-size="12.5" font-weight="700" fill="#96434f">文件找不到或已被替换</text>
+    <text x="39" y="404" font-size="11" fill="#96434f">当前歌曲不能正常读取，不会悄悄改放测试音。</text>
+    <rect x="472" y="357" width="423" height="78" rx="9" fill="#f4f2f5" stroke="#c3bcc6"/>
+    <text x="486" y="381" font-size="12.5" font-weight="700" fill="#4a4450">没有配置本机歌曲</text>
+    <text x="486" y="404" font-size="11" fill="#4a4450">普通沙箱沿用原有的合成测试音频。</text>
+  </g>
+</svg>

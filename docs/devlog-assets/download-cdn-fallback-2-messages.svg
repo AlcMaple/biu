@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:lang="zh-CN" width="1000" height="494" viewBox="0 0 1000 494" role="img" aria-labelledby="title desc">
+  <title id="title">下载失败提示与重新取址（2/2）</title>
+  <desc id="desc">下载记录按失败原因显示提示。线路全部失败后可点重试并重新向 B 站取地址。限流或服务异常会结束本轮自动切换。</desc>
+  <style>
+    text { font-family: -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif; }
+    .heading { font-size: 19px; font-weight: 700; fill: #282529; }
+    .sub { font-size: 12.5px; fill: #756f73; }
+    .section { font-size: 14px; font-weight: 700; fill: #282529; }
+    .label { font-size: 12.5px; font-weight: 700; }
+    .body { font-size: 11px; }
+    .neutral { fill: #4a4450; }
+    .blue { fill: #36566d; }
+    .green { fill: #316247; }
+    .red { fill: #96434f; }
+    .yellow { fill: #7a6234; }
+  </style>
+  <rect x="1" y="1" width="998" height="492" rx="14" fill="#fbfafb" stroke="#e2dcdf"/>
+  <text x="24" y="36" class="heading">下载失败提示与重新取址（2/2）</text>
+  <text x="24" y="59" class="sub">失败原因留在下载记录里。点「重试」会重新向 B 站取址，返回的 CDN 节点仍可能相同。</text>
+  <path d="M24 77H976" stroke="#e2dcdf"/>
+
+  <text x="24" y="102" class="section">下载记录的状态文案</text>
+  <g data-fit="24 117 952 37">
+    <rect x="24" y="117" width="952" height="37" rx="9" fill="#f4f2f5" stroke="#c3bcc6"/>
+    <text x="38" y="140" class="label neutral">界面文案（示例）</text>
+    <text x="388" y="140" class="label neutral">显示位置</text>
+    <text x="528" y="140" class="label neutral">出现条件</text>
+    <text x="796" y="140" class="label neutral">用户可以做什么</text>
+  </g>
+  <g data-fit="24 161 952 44">
+    <rect x="24" y="161" width="952" height="44" rx="9" fill="#edf7f1" stroke="#7fad91"/>
+    <text x="38" y="188" class="label green">下载完成</text>
+    <text x="388" y="188" class="body green">任务状态栏</text>
+    <text x="528" y="188" class="body green">合并、转换并保存成功。</text>
+    <text x="796" y="188" class="body green">打开成品。</text>
+  </g>
+  <g data-fit="24 212 952 44">
+    <rect x="24" y="212" width="952" height="44" rx="9" fill="#fdeef0" stroke="#d99aa5"/>
+    <text x="38" y="239" class="label red">音频线路均不可用（HTTP 404），请重试</text>
+    <text x="388" y="239" class="body red">下载进度条下方</text>
+    <text x="528" y="239" class="body red">本轮所有候选线路尝试失败。</text>
+    <text x="796" y="239" class="body red">点右侧「重试」。</text>
+  </g>
+  <g data-fit="24 263 952 44">
+    <rect x="24" y="263" width="952" height="44" rx="9" fill="#fff8e8" stroke="#d9bd85"/>
+    <text x="38" y="290" class="label yellow">下载请求受到限制，请稍后重试（HTTP 429）</text>
+    <text x="388" y="290" class="body yellow">下载进度条下方</text>
+    <text x="528" y="283" class="body yellow">遇到 HTTP 412 或 429。</text>
+    <text x="528" y="298" class="body yellow">停止换源，避免继续触发限流。</text>
+    <text x="796" y="290" class="body yellow">稍后点「重试」。</text>
+  </g>
+  <g data-fit="24 314 952 44">
+    <rect x="24" y="314" width="952" height="44" rx="9" fill="#fff8e8" stroke="#d9bd85"/>
+    <text x="38" y="341" class="label yellow">下载服务暂时不可用，请稍后重试（HTTP 503）</text>
+    <text x="388" y="341" class="body yellow">下载进度条下方</text>
+    <text x="528" y="341" class="body yellow">遇到 HTTP 5xx，本轮停止。</text>
+    <text x="796" y="341" class="body yellow">稍后点「重试」。</text>
+  </g>
+  <path d="M373 123v25m140-25v25m268-25v25M373 167v32m140-32v32m268-32v32M373 218v32m140-32v32m268-32v32M373 269v32m140-32v32m268-32v32M373 320v32m140-32v32m268-32v32" fill="none" stroke="#e2dcdf"/>
+
+  <text x="24" y="389" class="section">点「重试」后会发生什么</text>
+  <g data-fit="24 403 466 67">
+    <rect x="24" y="403" width="466" height="67" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+    <text x="38" y="428" class="label blue">重新获取带签名的下载地址</text>
+    <text x="38" y="451" class="body blue">按 B 站这次返回的候选线路展开新一轮尝试。</text>
+  </g>
+  <g data-fit="510 403 466 67">
+    <rect x="510" y="403" width="466" height="67" rx="10" fill="#fff8e8" stroke="#d9bd85"/>
+    <text x="524" y="428" class="label yellow">签名更新后，节点可能还是原来那批</text>
+    <text x="524" y="451" class="body yellow">只要有一条可用就能下载。全部不可用时，等线路恢复再试。</text>
+  </g>
+</svg>

@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:lang="zh-CN" width="1000" height="408" viewBox="0 0 1000 408" role="img" aria-labelledby="title desc">
+  <title id="title">网页记住播过的线路（1/3）</title>
+  <desc id="desc">网页在播放进度实际前进后记住线路，下次播放同一音轨时从本次有效地址里优先选它。记忆按账号和网页设备类型保存。</desc>
+  <style>
+    text { font-family: -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif; }
+    .heading { font-size: 19px; font-weight: 700; fill: #282529; }
+    .sub { font-size: 12.5px; fill: #756f73; }
+    .section { font-size: 14px; font-weight: 700; fill: #282529; }
+    .label { font-size: 12.5px; font-weight: 700; }
+    .body { font-size: 11px; }
+    .neutral { fill: #4a4450; }
+    .blue { fill: #36566d; }
+    .green { fill: #316247; }
+    .yellow { fill: #7a6234; }
+  </style>
+  <rect x="1" y="1" width="998" height="406" rx="14" fill="#fbfafb" stroke="#e2dcdf"/>
+  <text x="24" y="36" class="heading">网页记住播过的线路（1/3）</text>
+  <text x="24" y="59" class="sub">下次播放同一音轨时，网页优先从本次的有效地址里选中上次播过的线路。</text>
+  <path d="M24 77H976" stroke="#e2dcdf"/>
+
+  <text x="24" y="103" class="section">从这次开播到下次点播</text>
+  <text x="24" y="150" class="label neutral">用户看到的</text>
+  <rect x="132" y="117" width="264" height="60" rx="10" fill="#f4f2f5" stroke="#c3bcc6"/>
+  <text x="146" y="141" class="label neutral">第一次点播</text>
+  <text x="146" y="160" class="body neutral">播放器用已有候选发起播放。</text>
+  <rect x="422" y="117" width="264" height="60" rx="10" fill="#edf7f1" stroke="#7fad91"/>
+  <text x="436" y="141" class="label green">音乐开始播放</text>
+  <text x="436" y="160" class="body green">进度条正常向前走。</text>
+  <rect x="712" y="117" width="264" height="60" rx="10" fill="#edf7f1" stroke="#7fad91"/>
+  <text x="726" y="141" class="label green">再次播放同一音轨</text>
+  <text x="726" y="160" class="body green">有上次那条线路时优先用它。</text>
+  <path d="M403 147h12m-4-4 4 4-4 4M693 147h12m-4-4 4 4-4 4" fill="none" stroke="#8f8792" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <text x="24" y="242" class="label blue">背后在做的</text>
+  <rect x="132" y="193" width="264" height="92" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+  <text x="146" y="217" class="label blue">线路标识跟着本次地址返回</text>
+  <text x="146" y="237" class="body blue">同一媒体主机换了临时地址，</text>
+  <text x="146" y="255" class="body blue">线路标识仍相同。</text>
+  <rect x="422" y="193" width="264" height="92" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+  <text x="436" y="217" class="label blue">进度前进后才写入本机</text>
+  <text x="436" y="237" class="body blue">保存线路标识和记录时间。</text>
+  <text x="436" y="255" class="body blue">歌尾仅检查可读时，继续等实际开播。</text>
+  <rect x="712" y="193" width="264" height="92" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+  <text x="726" y="217" class="label blue">从新候选里匹配旧线路</text>
+  <text x="726" y="237" class="body blue">只选本次有效的临时地址。</text>
+  <text x="726" y="255" class="body blue">找不到对应线路时沿用默认顺序。</text>
+  <path d="M403 240h12m-4-4 4 4-4 4M693 240h12m-4-4 4 4-4 4" fill="none" stroke="#8f8792" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <text x="24" y="312" class="section">谁会用到这条记录</text>
+  <rect x="24" y="326" width="463" height="58" rx="10" fill="#f4f2f5" stroke="#c3bcc6"/>
+  <text x="38" y="349" class="label neutral">按账号和网页设备类型保存</text>
+  <text x="38" y="368" class="body neutral">手机网页和电脑网页各记各的。游客按默认顺序选源。</text>
+  <rect x="513" y="326" width="463" height="58" rx="10" fill="#fff8e8" stroke="#d9bd85"/>
+  <text x="527" y="349" class="label yellow">换账号后重新选源</text>
+  <text x="527" y="368" class="body yellow">清掉队列里旧账号的临时地址，作废旧会话的读取结果。</text>
+</svg>

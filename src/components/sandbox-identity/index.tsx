@@ -1,4 +1,5 @@
 import { useEffect, useState, type Key } from "react";
+import { useLocation, useNavigate } from "react-router";
 
 import {
   addToast,
@@ -9,19 +10,23 @@ import {
   DropdownSection,
   DropdownTrigger,
 } from "@heroui/react";
-import { RiFlaskLine } from "@remixicon/react";
+import { RiFlaskLine, RiFolderMusicLine, RiMusic2Line, RiRestartLine } from "@remixicon/react";
 
 import { raiseSandboxVeil } from "@/common/sandbox-veil";
 import { clearSandboxBrowserData } from "@/platform/web";
 import { createWebQrCode, logoutWebAuthSession, pollWebQrCode } from "@/service/web-auth";
+import { invalidateSandboxPrefetch } from "@/store/play-list";
 import { useUser } from "@/store/user";
 import {
   SANDBOX_CONTROL_ROOT,
   SANDBOX_IDENTITIES,
   type SandboxFault,
   type SandboxIdentityId,
+  type SandboxMusicStatus,
   type SandboxUpstreamState,
 } from "@shared/sandbox";
+
+import { reviewFolderId } from "../../../biu-align-server/src/lib/review-catalog";
 
 const CLEAR_KEY = "clear";
 const RESET_FAULTS_KEY = "faults:none";
@@ -35,7 +40,7 @@ const FAULT_PRESETS: { key: string; label: string; fault: SandboxFault }[] = [
   { key: "fault:nav-timeout", label: "用户信息超时", fault: { match: "/x/web-interface/nav", kind: "timeout" } },
 ];
 
-async function control<T>(name: "approve" | "state", body?: unknown): Promise<T> {
+async function control<T>(name: "approve" | "state" | "music", body?: unknown): Promise<T> {
   const response = await fetch(`${SANDBOX_CONTROL_ROOT}/${name}`, {
     method: body === undefined ? "GET" : "POST",
     headers: { "Content-Type": "application/json" },
@@ -60,8 +65,12 @@ async function loginAs(id: SandboxIdentityId) {
 
 // 只在 `pnpm sandbox` 里出现。换身份后刷新页面，和真实「换账号」一样所有数据按新会话重新取
 const SandboxIdentitySwitcher = () => {
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
   const mid = useUser(s => s.user?.mid);
   const current = SANDBOX_IDENTITIES.find(i => (i.mid ? Number(i.mid) === mid : !mid)) ?? SANDBOX_IDENTITIES[0];
+  const [music, setMusic] = useState<SandboxMusicStatus>();
+  const [importing, setImporting] = useState(false);
   const [upstream, setUpstream] = useState<SandboxUpstreamState>();
 
   useEffect(() => {
@@ -70,6 +79,12 @@ const SandboxIdentitySwitcher = () => {
     );
   }, []);
 
+  const refreshMusic = () => {
+    control<SandboxMusicStatus>("music").then(setMusic, error =>
+      addToast({ title: "读取沙盒音乐库失败", description: String(error), color: "danger" }),
+    );
+  };
+
   const updateUpstream = async (next: Partial<SandboxUpstreamState>) => {
     setUpstream(await control<SandboxUpstreamState>("state", next));
   };
@@ -77,6 +92,35 @@ const SandboxIdentitySwitcher = () => {
   const onAction = async (key: Key) => {
     const name = String(key);
     try {
+      if (name === "pick-music" || name === "pick-folder" || name === "builtin") {
+        if (importing) return;
+        setImporting(true);
+        try {
+          const status = await control<SandboxMusicStatus>("music", { action: name });
+          setMusic(status);
+          if (status.cancelled) return;
+          invalidateSandboxPrefetch();
+          addToast({
+            title: name === "builtin" ? "已恢复内置音乐" : `已保存 ${status.count} 首自选音乐`,
+            color: "success",
+          });
+        } finally {
+          setImporting(false);
+        }
+        return;
+      }
+      if (name === "review") {
+        const path = "/local-collection/" + reviewFolderId;
+        if (mid) {
+          navigate(path);
+          return;
+        }
+        await loginAs("userA");
+        raiseSandboxVeil();
+        window.location.replace("#" + path);
+        window.location.reload();
+        return;
+      }
       if (name === RESET_FAULTS_KEY) return await updateUpstream({ faults: [], pcdn: false, zeroPlay: false });
       if (name === "toggle:pcdn") return await updateUpstream({ pcdn: !upstream?.pcdn });
       if (name === "toggle:zeroPlay") return await updateUpstream({ zeroPlay: !upstream?.zeroPlay });
@@ -110,44 +154,77 @@ const SandboxIdentitySwitcher = () => {
   }
   const faultCount = (upstream?.faults.length ?? 0) + (upstream?.pcdn ? 1 : 0) + (upstream?.zeroPlay ? 1 : 0);
 
+  const musicLabel = importing
+    ? "正在选择或导入…"
+    : !music
+      ? "读取中…"
+      : music.source === "synthetic"
+        ? "合成测试音"
+        : `${music.source === "builtin" ? "内置音乐" : "自选音乐"} · ${music.count} 首`;
+
   return (
-    <div className="fixed top-3 left-1/2 z-50 -translate-x-1/2">
-      <Dropdown placement="bottom">
-        <DropdownTrigger>
-          <Button size="sm" variant="flat" color="warning" startContent={<RiFlaskLine size={16} />}>
-            沙盒 · {current.label}
-            {faultCount > 0 ? ` · ${faultCount} 个故障` : ""}
+    <div className="flex flex-none justify-center pb-2">
+      <div className="flex flex-wrap justify-center gap-1">
+        {(!mid || pathname !== "/local-collection/" + reviewFolderId) && (
+          <Button size="sm" variant="flat" onPress={() => void onAction("review")}>
+            失效歌曲演示
           </Button>
-        </DropdownTrigger>
-        <DropdownMenu
-          aria-label="沙盒菜单"
-          selectionMode="multiple"
-          selectedKeys={activeKeys}
-          closeOnSelect
-          onAction={key => void onAction(key)}
+        )}
+        <Dropdown
+          placement="bottom"
+          onOpenChange={open => {
+            if (open) refreshMusic();
+          }}
         >
-          <DropdownSection title="切换身份（走真实扫码登录）" showDivider>
-            {SANDBOX_IDENTITIES.map(identity => (
-              <DropdownItem key={identity.id} description={identity.mid ? `mid ${identity.mid}` : undefined}>
-                {identity.label}
+          <DropdownTrigger>
+            <Button size="sm" variant="flat" color="warning" startContent={<RiFlaskLine size={16} />}>
+              沙盒 · {current.label}
+              {importing && " · 导入中…"}
+              {faultCount > 0 ? ` · ${faultCount} 个故障` : ""}
+            </Button>
+          </DropdownTrigger>
+          <DropdownMenu
+            className="max-h-[70dvh] overflow-y-auto"
+            aria-label="沙盒菜单"
+            selectionMode="multiple"
+            selectedKeys={activeKeys}
+            closeOnSelect
+            onAction={key => void onAction(key)}
+          >
+            <DropdownSection title={`沙盒音乐库 · ${musicLabel}`} showDivider>
+              <DropdownItem key="pick-music" isDisabled={importing} startContent={<RiMusic2Line size={16} />}>
+                选择歌曲
               </DropdownItem>
-            ))}
-          </DropdownSection>
-          <DropdownSection title="假 B 站故障（所有窗口生效）" showDivider>
-            {[
-              ...FAULT_PRESETS.map(preset => <DropdownItem key={preset.key}>{preset.label}</DropdownItem>),
-              <DropdownItem key="toggle:pcdn">播放主地址给 PCDN</DropdownItem>,
-              <DropdownItem key="toggle:zeroPlay">收藏夹播放量返回 0</DropdownItem>,
-              <DropdownItem key={RESET_FAULTS_KEY}>清除所有故障</DropdownItem>,
-            ]}
-          </DropdownSection>
-          <DropdownSection>
-            <DropdownItem key={CLEAR_KEY} description="设置、歌单、播放列表；服务端数据用 pnpm sandbox --reset">
-              清空本页数据
-            </DropdownItem>
-          </DropdownSection>
-        </DropdownMenu>
-      </Dropdown>
+              <DropdownItem key="pick-folder" isDisabled={importing} startContent={<RiFolderMusicLine size={16} />}>
+                选择文件夹
+              </DropdownItem>
+              <DropdownItem key="builtin" isDisabled={importing} startContent={<RiRestartLine size={16} />}>
+                恢复内置音乐
+              </DropdownItem>
+            </DropdownSection>
+            <DropdownSection title="切换身份（走真实扫码登录）" showDivider>
+              {SANDBOX_IDENTITIES.map(identity => (
+                <DropdownItem key={identity.id} description={identity.mid ? `mid ${identity.mid}` : undefined}>
+                  {identity.label}
+                </DropdownItem>
+              ))}
+            </DropdownSection>
+            <DropdownSection title="假 B 站故障（所有窗口生效）" showDivider>
+              {[
+                ...FAULT_PRESETS.map(preset => <DropdownItem key={preset.key}>{preset.label}</DropdownItem>),
+                <DropdownItem key="toggle:pcdn">播放主地址给 PCDN</DropdownItem>,
+                <DropdownItem key="toggle:zeroPlay">收藏夹播放量返回 0</DropdownItem>,
+                <DropdownItem key={RESET_FAULTS_KEY}>清除所有故障</DropdownItem>,
+              ]}
+            </DropdownSection>
+            <DropdownSection>
+              <DropdownItem key={CLEAR_KEY} description="设置、歌单、播放列表；服务端数据用 pnpm sandbox --reset">
+                清空本页数据
+              </DropdownItem>
+            </DropdownSection>
+          </DropdownMenu>
+        </Dropdown>
+      </div>
     </div>
   );
 };

@@ -30,6 +30,17 @@ export const createLocalAlignJob = async (audioUrl: string, lyrics: string) => {
 export const getAlignMe = () => call<{ mid: string; isAdmin: boolean }>({ method: "GET", path: "/me" });
 
 // manual 只对管理员生效：插到队首、跳过缓存重跑；已有没发布的草稿时直接返回草稿，force 才重跑
+export const sendPlayback = (body: {
+  device: string;
+  playing: boolean;
+  searching?: boolean;
+  bvid?: string;
+  cid?: string;
+}) => call<{ ok: true }>({ method: "POST", path: "/activity", body });
+
+export const idleRequest = (body: { device: string; mid: number; token?: string; release?: boolean }) =>
+  call<{ token?: string }>({ method: "POST", path: "/idle", body });
+
 export const createAlignJob = (body: {
   bvid: string;
   cid: string;
@@ -132,3 +143,30 @@ export const getFeedbackList = (status: "pending" | "done" = "pending") =>
 
 export const markFeedbackDone = (id: string, reply?: string) =>
   call<FeedbackItem>({ method: "POST", path: `/admin/feedback/${id}/done`, body: { reply } });
+
+export const lookupReplacements = (groups: string[][]) =>
+  call<ReplacementCandidate[][]>({ method: "POST", path: "/replacements/lookup", body: { groups } });
+export const getReplacementParts = ({
+  bvid,
+  aid,
+  cid,
+  lyricsHash,
+  approvedAt,
+}: Pick<ReplacementCandidate, "bvid" | "aid" | "cid" | "lyricsHash" | "approvedAt">) =>
+  call<ReplacementCandidate[]>({
+    method: "POST",
+    path: "/replacements/parts",
+    body: { bvid, aid, ...(lyricsHash ? { cid, lyricsHash, approvedAt } : {}) },
+  });
+export const verifyReplacement = ({ bvid, cid, aid, lyricsHash, approvedAt }: ReplacementCandidate) =>
+  call<ReplacementCandidate>({
+    method: "POST",
+    path: "/replacements/verify",
+    body: { bvid, aid, ...(lyricsHash ? { cid, lyricsHash, approvedAt } : { manualCid: cid }) },
+  });
+export const searchVideoPage = (keyword: string, page: number) =>
+  call<{ list: { bvid: string; aid: number; title: string; duration: string; author: string }[]; numPages: number }>({
+    method: "POST",
+    path: "/replacements/search",
+    body: { keyword, page },
+  });

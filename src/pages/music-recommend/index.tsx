@@ -4,12 +4,13 @@ import { addToast, Spinner, Tab, Tabs } from "@heroui/react";
 import { RiPlayFill } from "@remixicon/react";
 
 import { useIsMobileLayout } from "@/common/hooks/use-responsive";
+import { useWebGuest } from "@/common/hooks/use-web-guest";
 import { shareSong } from "@/common/utils/share";
 import AsyncButton from "@/components/async-button";
 import ScrollContainer, { type ScrollRefObject } from "@/components/scroll-container";
 import platform, { isWeb } from "@/platform";
 import { getMusicComprehensiveWebRank, type Data as MusicItem } from "@/service/music-comprehensive-web-rank";
-import { getRegionFeedRcmd, type Archive } from "@/service/web-interface-region-feed-rcmd";
+import { getPublicRegionRank, getRegionFeedRcmd, type Archive } from "@/service/web-interface-region-feed-rcmd";
 import { useModalStore } from "@/store/modal";
 import { usePlayList } from "@/store/play-list";
 import { useSettings } from "@/store/settings";
@@ -49,6 +50,9 @@ const getRecommendErrorMessage = (error: unknown) => {
   };
   const status = requestError?.response?.status;
 
+  if (status === 412 || (status && status >= 500)) {
+    return requestError instanceof Error ? requestError.message : `推荐服务异常（${status}），请稍后手动重试。`;
+  }
   if (status === 429) {
     return "请求过于频繁，请稍后再手动重试，避免继续触发限流。";
   }
@@ -96,6 +100,11 @@ const normalizeRegionItem = (item: Archive, fallbackId: string | number): Recomm
 };
 
 const MusicRecommend = () => {
+  const guest = useWebGuest();
+  return <RecommendContent key={String(guest)} guest={guest} />;
+};
+
+const RecommendContent = ({ guest }: { guest: boolean }) => {
   const scrollerRef = useRef<ScrollRefObject>(null);
   const isMobileLayout = useIsMobileLayout();
 
@@ -135,6 +144,21 @@ const MusicRecommend = () => {
         return;
       }
 
+      if (guest) {
+        const res = await getPublicRegionRank(activeTab);
+        const items = res?.data?.list;
+        if (res?.code !== 0 || !Array.isArray(items) || !items.length) {
+          throw new RecommendApiError(res?.code ? res.message || String(res.code) : "公开榜单暂无数据");
+        }
+        setList(
+          items.map((item, index) =>
+            normalizeRegionItem({ ...item, cover: item.pic.replace(/^http:/, "https:"), author: item.owner }, index),
+          ),
+        );
+        setHasMore(false);
+        return;
+      }
+
       const res = await getRegionFeedRcmd({
         display_id: pn,
         request_cnt: REGION_PAGE_SIZE,
@@ -152,7 +176,7 @@ const MusicRecommend = () => {
         throw new RecommendApiError(res.message || `错误码 ${res.code}`);
       }
     },
-    [activeTab],
+    [activeTab, guest],
   );
 
   const loadMore = useCallback(

@@ -17,6 +17,15 @@ interface Props {
 const TimedLyricText = memo(({ line, nextTime, state, subscribe, baseClassName }: Props) => {
   const active = state === "active";
   const timing = useMemo(() => karaokeTiming(line, nextTime), [line, nextTime]);
+  const wordGroups = useMemo(() => {
+    const groups: number[][] = [];
+    timing.words.forEach((word, index) => {
+      const previous = groups.at(-1);
+      if (previous && word.continuesWord) previous.push(index);
+      else groups.push([index]);
+    });
+    return groups;
+  }, [timing.words]);
   const fills = useRef<(HTMLSpanElement | null)[]>([]);
 
   useLayoutEffect(() => {
@@ -36,22 +45,35 @@ const TimedLyricText = memo(({ line, nextTime, state, subscribe, baseClassName }
   return (
     <>
       <span aria-hidden="true">
-        {timing.words.map((word, i) => (
-          <span key={i} className="relative inline-block max-w-full">
-            <span className={clsx(baseClassName, state !== "past" && "opacity-75")}>{word.text}</span>
-            {active && (
-              <span
-                ref={node => {
-                  fills.current[i] = node;
-                }}
-                className="karaoke-fill pointer-events-none absolute inset-0 select-none"
-                style={{ clipPath: "inset(0 100% 0 0)" }}
-              >
-                {word.text}
+        {wordGroups.map(group => {
+          const parts = group.map(i => {
+            const { text } = timing.words[i];
+            return (
+              <span key={i} className="relative inline-block max-w-full">
+                <span className={clsx(baseClassName, state !== "past" && "opacity-75")}>{text}</span>
+                {active && (
+                  <span
+                    ref={node => {
+                      fills.current[i] = node;
+                    }}
+                    className="karaoke-fill pointer-events-none absolute inset-0 select-none"
+                    style={{ clipPath: "inset(0 100% 0 0)" }}
+                  >
+                    {text}
+                  </span>
+                )}
               </span>
-            )}
-          </span>
-        ))}
+            );
+          });
+          // 分段只影响点亮时机，同一个英文单词不能在音节之间换行。
+          return parts.length === 1 ? (
+            parts[0]
+          ) : (
+            <span key={group[0]} className="inline-block whitespace-pre">
+              {parts}
+            </span>
+          );
+        })}
       </span>
       <span className="sr-only select-none">{line.text}</span>
     </>

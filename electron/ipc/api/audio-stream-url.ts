@@ -6,7 +6,7 @@ import { getCookieString } from "../../network/cookie";
 import { UserAgent } from "../../network/user-agent";
 import { userStore } from "../../store";
 
-export const getAudioWebStreamUrl = async (songid: string | number) => {
+export const getAudioWebStreamUrl = async (songid: string | number, signal?: AbortSignal) => {
   const cookie = await getCookieString();
   const mid = userStore.get("mid") || "";
   const vipStatus = userStore.get("vipStatus") || 2;
@@ -26,6 +26,10 @@ export const getAudioWebStreamUrl = async (songid: string | number) => {
       "User-Agent": UserAgent,
     },
     responseType: "json",
+    signal,
+    followRedirect: false,
+    retry: { limit: 0 },
+    timeout: { request: 15_000 },
   });
 
   return response.body as AudioStreamUrlResponse;

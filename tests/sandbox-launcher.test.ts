@@ -146,6 +146,23 @@ describe("沙箱启动参数", () => {
       dataRoot: resolve("/fixture/repo", "my fixture data"),
     });
   });
+  it("支持多个自选来源，同时拒绝混用模式和重置", () => {
+    expect(parse(["--music", "a.m4a", "--music", "歌曲 目录"])).toMatchObject({
+      musicPaths: [resolve("/fixture/repo", "a.m4a"), resolve("/fixture/repo", "歌曲 目录")],
+    });
+    for (const flag of ["--pick-music", "--pick-folder", "--builtin", "--synthetic"]) {
+      expect(parse([flag])).toMatchObject({ musicMode: flag.slice(2) });
+      expect(() => parse([flag, "--music", "a.m4a"])).toThrow();
+    }
+    expect(() => parse(["--music", "a.m4a", "--reset"])).toThrow();
+  });
+
+  it("本机歌曲清单使用独立路径，不允许与 reset 同用", () => {
+    expect(parse(["--music-manifest", "private songs.json"])).toMatchObject({
+      musicManifest: resolve("/fixture/repo", "private songs.json"),
+    });
+    expect(() => parse(["--reset", "--music-manifest", "private songs.json"])).toThrow();
+  });
   it.each(["0", "65536", "-1", "47001x", "1.5"])("拒绝不完整整数端口%s", value => {
     expect(() => parse(["--port", value])).toThrow();
   });

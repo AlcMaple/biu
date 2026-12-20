@@ -44,6 +44,16 @@ const RESPONSE_HEADER_ALLOWLIST = new Set([
 
 export type ProxyKind = "api" | "media";
 
+export class RejectedMediaRedirect extends Error {
+  constructor(
+    readonly reason: "invalid-location" | "destination" | "redirect-limit",
+    readonly sourceHost: string,
+    readonly destination?: { host: string; protocol: string; port: string },
+  ) {
+    super("Media source could not be reached through an allowed redirect");
+  }
+}
+
 export interface ProxyLogger {
   error: (...args: unknown[]) => void;
   warn: (...args: unknown[]) => void;
@@ -52,6 +62,7 @@ export interface ProxyLogger {
 export interface ProxyWebSession {
   cookieHeaderFor: (target: string | URL) => string;
   sessionId: string;
+  user?: { id: string };
   updateFromSetCookie: (setCookies: string[], responseUrl: string | URL) => Promise<void> | void;
 }
 
@@ -223,7 +234,7 @@ export async function relayUpstreamStream(
 ) {
   downstream.statusCode = upstream.statusCode ?? 502;
   copyUpstreamResponseHeaders(downstream, upstream.headers);
-  if (input.kind === "api") downstream.setHeader("Cache-Control", "no-store");
+  downstream.setHeader("Cache-Control", "no-store");
   if (input.kind === "media") {
     // B 站 CDN 把音频 m4s 标成 application/octet-stream。桌面 <audio> 能容忍，但 iOS/移动端
     // 在我们同时下发 nosniff 的情况下会拒绝解码（readyState 卡 0、一直 loading、buffered 0）。
@@ -257,7 +268,7 @@ export function requestAndRelayStream(
   downstream: ServerResponse,
   options: {
     redirectsLeft?: number;
-    validateRedirect?: (target: URL) => boolean;
+    validateRedirect?: (target: URL, source: URL) => boolean;
   } = {},
 ): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -268,10 +279,22 @@ export function requestAndRelayStream(
 
         if (location && [301, 302, 303, 307, 308].includes(status) && options.validateRedirect) {
           upstream.resume();
-          if ((options.redirectsLeft ?? 0) <= 0) throw new ProxyRequestError("too many upstream redirects", 502);
+          if ((options.redirectsLeft ?? 0) <= 0)
+            throw new RejectedMediaRedirect("redirect-limit", input.target.hostname);
 
-          const redirected = new URL(location, input.target);
-          if (!options.validateRedirect(redirected)) throw new ProxyRequestError("redirect target is not allowed", 502);
+          let redirected: URL;
+          try {
+            redirected = new URL(location, input.target);
+          } catch {
+            throw new RejectedMediaRedirect("invalid-location", input.target.hostname);
+          }
+          if (!options.validateRedirect(redirected, input.target)) {
+            throw new RejectedMediaRedirect("destination", input.target.hostname, {
+              host: redirected.hostname.slice(0, 253),
+              protocol: redirected.protocol.slice(0, 16),
+              port: redirected.port,
+            });
+          }
           await requestAndRelayStream({ ...input, target: redirected }, downstream, {
             ...options,
             redirectsLeft: (options.redirectsLeft ?? 0) - 1,

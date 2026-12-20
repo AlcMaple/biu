@@ -6,8 +6,14 @@ import { once } from "node:events";
 import http, { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { BILIBILI_MEDIA_PROXY_PREFIX, BILIBILI_UPSTREAMS } from "@shared/bilibili-web-proxy";
+import {
+  BILIBILI_MEDIA_PROXY_PREFIX,
+  BILIBILI_MEDIA_SOURCE_REJECTED_HEADER,
+  BILIBILI_MEDIA_TOKEN_MISS_HEADER,
+  BILIBILI_UPSTREAMS,
+} from "@shared/bilibili-web-proxy";
 
+import { isPairedDashRedirect } from "../web-server/media-proxy";
 import { createBilibiliProxyHandler } from "../web-server/proxy";
 
 interface RecordedRequest {
@@ -19,7 +25,12 @@ interface RecordedRequest {
 const FILE_BYTES = Buffer.from("0123456789");
 const RANGE_TARGET = "https://upos-sz-mirror08h.bilivideo.com/upgcxcode/range.m4s";
 const REGIONAL_TARGET = "https://cn-gdjm-cm-01-01.bilivideo.com/upgcxcode/range.m4s";
+const DASH_PATH = "/upgcxcode/10/46/1596394610/1596394610-1-30280.m4s?sign=test";
+const DASH_SOURCE = "https://upos-sz-mirrorhw.bilivideo.com";
+const DASH_EDGE = "https://zz12.yirujs.com";
 const REDIRECT_TARGET = "https://upos-sz-mirror08h.bilivideo.com/upgcxcode/redirect.m4s";
+const ALLOWED_REDIRECT_TARGET = "https://upos-sz-mirror08h.bilivideo.com/upgcxcode/allowed-redirect.m4s";
+const UPSTREAM_ERROR_TARGET = "https://upos-sz-mirror08h.bilivideo.com/upgcxcode/upstream-error.m4s";
 const SLOW_TARGET = "https://upos-sz-mirror08h.bilivideo.com/upgcxcode/slow.m4s";
 const PCDN_TARGET = "https://xy123.mcdn.bilivideo.cn:8082/upgcxcode/pcdn.m4s";
 
@@ -48,6 +59,7 @@ describe("Web Bilibili BFF integration", () => {
   const updateFromSetCookie = vi.fn();
   let upstreamCancelled: (() => void) | undefined;
   let authenticated = true;
+  let authSessionId = "auth-session";
   let mockOrigin = "";
   let proxyOrigin = "";
   let mockServer: Server;
@@ -60,14 +72,16 @@ describe("Web Bilibili BFF integration", () => {
       const url = new URL(request.url ?? "/", "http://mock.local");
 
       if (url.pathname === "/x/player/playurl") {
-        const target =
-          url.searchParams.get("case") === "redirect"
-            ? REDIRECT_TARGET
-            : url.searchParams.get("case") === "slow"
-              ? SLOW_TARGET
-              : url.searchParams.get("case") === "regional"
-                ? REGIONAL_TARGET
-                : RANGE_TARGET;
+        const cases = new Map([
+          ["dash-chain", DASH_SOURCE + DASH_PATH + "&chain=1"],
+          ["dash-edge", DASH_SOURCE + DASH_PATH],
+          ["redirect", REDIRECT_TARGET],
+          ["allowed-redirect", ALLOWED_REDIRECT_TARGET],
+          ["slow", SLOW_TARGET],
+          ["regional", REGIONAL_TARGET],
+          ["upstream-error", UPSTREAM_ERROR_TARGET],
+        ]);
+        const target = cases.get(url.searchParams.get("case") ?? "") ?? RANGE_TARGET;
         response.setHeader("Content-Type", "application/json");
         response.setHeader("Set-Cookie", ["SESSDATA=rotated-secret; HttpOnly", "bili_jct=rotated-csrf; HttpOnly"]);
         response.end(
@@ -99,9 +113,33 @@ describe("Web Bilibili BFF integration", () => {
         return;
       }
 
+      if (url.pathname + url.search === DASH_PATH + "&chain=1") {
+        response.writeHead(302, { Location: DASH_EDGE + DASH_PATH + "&chain=1" });
+        response.end();
+        return;
+      }
+
+      if (url.pathname + url.search === DASH_PATH) {
+        response.writeHead(302, { Location: DASH_EDGE + DASH_PATH });
+        response.end();
+        return;
+      }
+
       if (url.pathname === "/upgcxcode/redirect.m4s") {
         response.statusCode = 302;
         response.setHeader("Location", "https://evil.example/private/file.m4s");
+        response.end();
+        return;
+      }
+
+      if (url.pathname === "/upgcxcode/allowed-redirect.m4s") {
+        response.writeHead(302, { Location: REGIONAL_TARGET });
+        response.end();
+        return;
+      }
+
+      if (url.pathname === "/upgcxcode/upstream-error.m4s") {
+        response.writeHead(503, { [BILIBILI_MEDIA_SOURCE_REJECTED_HEADER]: "1" });
         response.end();
         return;
       }
@@ -130,6 +168,7 @@ describe("Web Bilibili BFF integration", () => {
         response.statusCode = 206;
         response.setHeader("Accept-Ranges", "bytes");
         response.setHeader("Content-Length", ranged.length);
+        response.setHeader("Cache-Control", "public, max-age=600");
         response.setHeader("Content-Range", `bytes ${start}-${end}/${FILE_BYTES.length}`);
         // B 站 CDN 实际把音频 m4s 标成 octet-stream；代理应将其改写为 audio/mp4 供 iOS 播放
         response.setHeader("Content-Type", "application/octet-stream");
@@ -148,6 +187,11 @@ describe("Web Bilibili BFF integration", () => {
         mappedTargets.push({ kind, target: target.toString() });
         const mapped = new URL(mockOrigin);
         mapped.pathname = target.pathname;
+        if (target.origin === DASH_EDGE) {
+          mapped.pathname = target.searchParams.has("chain")
+            ? "/upgcxcode/allowed-redirect.m4s"
+            : "/upgcxcode/range.m4s";
+        }
         mapped.search = target.search;
         return mapped;
       },
@@ -155,7 +199,7 @@ describe("Web Bilibili BFF integration", () => {
         authenticated
           ? {
               cookieHeaderFor: () => "SESSDATA=server-only-session; bili_jct=server-csrf",
-              sessionId: "auth-session",
+              sessionId: authSessionId,
               updateFromSetCookie,
             }
           : undefined,
@@ -320,11 +364,50 @@ describe("Web Bilibili BFF integration", () => {
       expect(response.status).toBe(206);
       expect(response.headers.get("accept-ranges")).toBe("bytes");
       expect(response.headers.get("content-range")).toBe("bytes 4-7/10");
+      expect(response.headers.get("cache-control")).toBe("no-store");
       // 关键：iOS 的 <audio> 靠这个正确的音频类型才肯解码（上游是 octet-stream）
       expect(response.headers.get("content-type")).toBe("audio/mp4");
       expect(Buffer.from(await response.arrayBuffer()).toString()).toBe("4567");
     },
   );
+
+  it("keeps authenticated media scoped to the issuing login and supports guest streams", async () => {
+    const { mediaCookie, stream } = await issueMediaToken();
+    const read = (url: string, cookie: string) =>
+      fetch(`${proxyOrigin}${url}`, { headers: { Cookie: cookie, Range: "bytes=0-0" } });
+    const initial = await read(stream.backupUrl[0], mediaCookie);
+    expect(initial.status).toBe(206);
+    await initial.arrayBuffer();
+
+    const beforeLogout = mappedTargets.length;
+    try {
+      authenticated = false;
+      const signedOut = await read(stream.backupUrl[0], mediaCookie);
+      expect(signedOut.status).toBe(404);
+      expect(signedOut.headers.get(BILIBILI_MEDIA_TOKEN_MISS_HEADER)).toBe("1");
+
+      authenticated = true;
+      authSessionId = "another-auth-session";
+      const switched = await read(stream.backupUrl[0], mediaCookie);
+      expect(switched.status).toBe(404);
+      expect(switched.headers.get(BILIBILI_MEDIA_TOKEN_MISS_HEADER)).toBe("1");
+      expect(mappedTargets).toHaveLength(beforeLogout);
+
+      const renewed = await issueMediaToken();
+      const fresh = await read(renewed.stream.backupUrl[0], renewed.mediaCookie);
+      expect(fresh.status).toBe(206);
+      await fresh.arrayBuffer();
+
+      authenticated = false;
+      const guest = await issueMediaToken();
+      const anonymous = await read(guest.stream.backupUrl[0], guest.mediaCookie);
+      expect(anonymous.status).toBe(206);
+      await anonymous.arrayBuffer();
+    } finally {
+      authenticated = true;
+      authSessionId = "auth-session";
+    }
+  });
 
   it("rejects URL query proxies, wrong media sessions, and non-UPOS redirects", async () => {
     const { mediaCookie, stream } = await issueMediaToken("redirect");
@@ -339,11 +422,89 @@ describe("Web Bilibili BFF integration", () => {
       headers: { Cookie: "__Host-biu_media_session=w" + "x".repeat(42) },
     });
     expect(wrongSession.status).toBe(404);
+    expect(wrongSession.headers.get(BILIBILI_MEDIA_TOKEN_MISS_HEADER)).toBe("1");
 
     const beforeRedirect = mappedTargets.length;
     const redirected = await fetch(`${proxyOrigin}${stream.backupUrl[0]}`, { headers: { Cookie: mediaCookie } });
-    expect(redirected.status).toBe(502);
+    expect(redirected.status).toBe(422);
+    expect(redirected.headers.get(BILIBILI_MEDIA_SOURCE_REJECTED_HEADER)).toBe("1");
+    expect(redirected.headers.has(BILIBILI_MEDIA_TOKEN_MISS_HEADER)).toBe(false);
+    expect(redirected.headers.has("location")).toBe(false);
+
+    const statusProbe = await fetch(`${proxyOrigin}${stream.backupUrl[0]}`, {
+      headers: { Cookie: mediaCookie, Range: "bytes=0-0" },
+    });
+    expect(statusProbe.status).toBe(422);
+    expect(statusProbe.headers.get(BILIBILI_MEDIA_SOURCE_REJECTED_HEADER)).toBe("1");
     expect(mappedTargets.slice(beforeRedirect)).toEqual([{ kind: "media", target: REDIRECT_TARGET }]);
+  });
+
+  it("preserves an upstream 503 and reserves the candidate rejection marker for the BFF", async () => {
+    const { mediaCookie, stream } = await issueMediaToken("upstream-error");
+    const response = await fetch(`${proxyOrigin}${stream.backupUrl[0]}`, { headers: { Cookie: mediaCookie } });
+    expect(response.status).toBe(503);
+    expect(response.headers.has(BILIBILI_MEDIA_SOURCE_REJECTED_HEADER)).toBe(false);
+  });
+
+  it("only accepts the exact UPOS pair and unchanged DASH file", () => {
+    const source = new URL(DASH_SOURCE + DASH_PATH);
+    for (const [from, to] of [
+      ["mirrorhw", "zz12"],
+      ["mirrorhwo1", "zz13"],
+      ["estghw", "zz10"],
+    ] as const) {
+      const initial = new URL(DASH_SOURCE.replace("mirrorhw", from) + DASH_PATH);
+      const edge = new URL(DASH_EDGE.replace("zz12", to) + DASH_PATH);
+      expect(isPairedDashRedirect(initial, edge)).toBe(true);
+      expect(isPairedDashRedirect(edge, initial)).toBe(false);
+    }
+    for (const url of [
+      "https://zz13.yirujs.com" + DASH_PATH,
+      "https://zz12.yirujs.com.example.org" + DASH_PATH,
+      "http://zz12.yirujs.com" + DASH_PATH,
+      "https://user@zz12.yirujs.com" + DASH_PATH,
+      DASH_EDGE + ":8443" + DASH_PATH,
+      DASH_EDGE + DASH_PATH.replace("30280", "30232"),
+      DASH_EDGE + DASH_PATH + "&extra=1",
+    ]) {
+      expect(isPairedDashRedirect(source, new URL(url))).toBe(false);
+    }
+  });
+
+  it("stops at the paired edge even if it redirects back to an allowed host", async () => {
+    const { mediaCookie, stream } = await issueMediaToken("dash-chain");
+    const before = mappedTargets.length;
+    const response = await fetch(`${proxyOrigin}${stream.backupUrl[0]}`, { headers: { Cookie: mediaCookie } });
+    expect(response.status).toBe(422);
+    expect(mappedTargets.slice(before).map(entry => new URL(entry.target).origin)).toEqual([DASH_SOURCE, DASH_EDGE]);
+  });
+
+  it("relays the original 30280 audio range through its paired HTTPS edge without exposing the URL", async () => {
+    const { mediaCookie, stream } = await issueMediaToken("dash-edge");
+    const before = mappedTargets.length;
+    const response = await fetch(`${proxyOrigin}${stream.backupUrl[0]}`, {
+      headers: { Cookie: mediaCookie, Range: "bytes=2-4" },
+    });
+    expect(response.status).toBe(206);
+    expect(response.headers.has("location")).toBe(false);
+    expect(response.headers.get("content-range")).toBe("bytes 2-4/10");
+    expect(await response.text()).toBe("234");
+    expect(mappedTargets.slice(before).map(entry => entry.target)).toEqual([
+      DASH_SOURCE + DASH_PATH,
+      DASH_EDGE + DASH_PATH,
+    ]);
+  });
+
+  it("follows an allowed CDN redirect and relays the one-byte range", async () => {
+    const { mediaCookie, stream } = await issueMediaToken("allowed-redirect");
+    const before = mappedTargets.length;
+    const response = await fetch(`${proxyOrigin}${stream.backupUrl[0]}`, {
+      headers: { Cookie: mediaCookie, Range: "bytes=0-0" },
+    });
+    expect(response.status).toBe(206);
+    expect(response.headers.get("content-range")).toBe("bytes 0-0/10");
+    expect(await response.text()).toBe("0");
+    expect(mappedTargets.slice(before).map(entry => entry.target)).toEqual([ALLOWED_REDIRECT_TARGET, REGIONAL_TARGET]);
   });
 
   it("cancels the upstream media stream when the browser disconnects", async () => {

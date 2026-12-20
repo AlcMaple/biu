@@ -9,23 +9,24 @@ import { usePlayList } from "@/store/play-list";
 import { usePlayProgress } from "@/store/play-progress";
 
 interface Props {
+  preview?: { position: number; duration: number; seek: (time: number) => void };
   isDisabled?: boolean;
   className?: string;
   trackClassName?: string;
 }
 
-const MusicPlayProgress = memo(({ isDisabled, className, trackClassName }: Props) => {
+const MusicPlayProgress = memo(({ isDisabled, className, trackClassName, preview }: Props) => {
   const [hovered, setHovered] = useState(false);
-  const currentTime = usePlayProgress(s => s.currentTime);
-  const duration = usePlayList(s => s.duration);
-  const seek = usePlayList(s => s.seek);
+  const currentTime = usePlayProgress(s => preview?.position ?? s.currentTime);
+  const duration = usePlayList(s => preview?.duration ?? s.duration);
+  const seek = usePlayList(s => preview?.seek ?? s.seek);
 
   const showThumb = !isDisabled && (isWeb || hovered);
 
   return (
     <div className={twMerge("flex w-3/4 items-center space-x-2", className)}>
       <div className="flex justify-center text-sm whitespace-nowrap opacity-70">
-        {currentTime ? formatDuration(currentTime) : "-:--"}
+        {preview || currentTime ? formatDuration(currentTime) : "-:--"}
       </div>
       <Slider
         aria-label="播放进度"

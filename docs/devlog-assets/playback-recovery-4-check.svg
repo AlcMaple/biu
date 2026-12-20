@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1072" height="528" viewBox="0 0 1072 528" role="img" aria-labelledby="title desc">
+  <title id="title">播放恢复（4/4）｜再失败时该记什么、从哪里查</title>
+  <desc id="desc">上方给听众列复现记录要点，下方给接手者列桌面与网页证据，并定义恢复和停手的验收条件。</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8f8792"/></marker>
+    <style>
+      .title { font: 700 19px -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif; }
+      .subtitle { font: 12.5px -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif; }
+      .block { font: 700 14px -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif; }
+      .label { font: 700 12.5px -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif; }
+      .body { font: 11px -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif; }
+    </style>
+  </defs>
+  <rect x="1" y="1" width="1070" height="526" rx="14" fill="#fbfafb" stroke="#e2dcdf"/>
+  <text x="33" y="42" class="title" fill="#282529">播放恢复（4/4）｜再失败时该记什么、从哪里查</text>
+  <text x="33" y="66" class="subtitle" fill="#756f73">留下一条能对上时间、稿件和进度的记录，下次就知道该查哪一段。</text>
+  <text x="24" y="104" class="block" fill="#282529">你可以先做的事</text>
+  <rect x="24" y="120" width="498" height="113" rx="10" fill="#fff8e8" stroke="#d9bd85"/>
+  <text x="38" y="144" class="label" fill="#7a6234">记下这次失败</text>
+  <text x="38" y="167" class="body" fill="#7a6234">写下平台、Biu 版本、本地时间和时区。</text>
+  <text x="38" y="185" class="body" fill="#7a6234">记稿件链接或 BV 号、分集、卡住的秒数和提示原文。</text>
+  <text x="38" y="203" class="body" fill="#7a6234">顺手记录是正常听到一半、拖进度，还是锁屏回来。</text>
+  <rect x="544" y="120" width="504" height="113" rx="10" fill="#fff8e8" stroke="#d9bd85"/>
+  <text x="558" y="144" class="label" fill="#7a6234">在相同位置做一次对照</text>
+  <text x="558" y="167" class="body" fill="#7a6234">在 B 站打开同一稿件、同一分集，试播原位置。</text>
+  <text x="558" y="185" class="body" fill="#7a6234">按提示回 Biu 手动重试，记下是否接回、是否跳曲。</text>
+  <text x="558" y="203" class="body" fill="#7a6234">分享日志时保留域名和错误码，删去签名地址、令牌和 Cookie。</text>
+  <text x="24" y="269" class="block" fill="#282529">接手者如何确认是哪一段失败</text>
+  <rect x="24" y="285" width="498" height="116" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+  <text x="38" y="309" class="label" fill="#36566d">桌面｜对照媒体连接和播放器日志</text>
+  <text x="38" y="332" class="body" fill="#36566d">定位同一时刻的媒体状态、浏览器连接错误和恢复动作。</text>
+  <text x="38" y="350" class="body" fill="#36566d">已经收到音频数据的连接也可能中途断开。</text>
+  <text x="38" y="368" class="body" fill="#36566d">检查结束位置、额外取址次数，以及有没有请求下一首。</text>
+  <rect x="544" y="285" width="504" height="116" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+  <text x="558" y="309" class="label" fill="#36566d">网页｜对齐请求时间和反代记录</text>
+  <text x="558" y="332" class="body" fill="#36566d">分别查拿播放地址和下载音频的请求。</text>
+  <text x="558" y="350" class="body" fill="#36566d">区分站内播放地址失效、上游拒绝和服务异常。</text>
+  <text x="558" y="368" class="body" fill="#36566d">iPhone 前台、拖动和锁屏回来应各留一条实播记录。</text>
+  <rect x="24" y="420" width="1024" height="84" rx="10" fill="#edf7f1" stroke="#7fad91"/>
+  <text x="38" y="444" class="label" fill="#316247">用同一首、同一断点验收</text>
+  <text x="38" y="467" class="body" fill="#316247">可恢复时进度继续走。恢复用尽、限流或服务异常时停在原曲，记录自动请求是否结束。</text>
+</svg>

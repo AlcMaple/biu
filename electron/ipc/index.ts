@@ -5,6 +5,7 @@ import { registerAppHandlers } from "./app";
 import { registerCookieIpcHandlers } from "./cookie";
 import { registerDialogHandlers } from "./dialog";
 import { registerDownloadHandlers } from "./download";
+import { registerFancyVideoHandlers } from "./fancy-video";
 import { registerFontHandlers } from "./font";
 import { registerHeartbeatHandlers } from "./heartbeat";
 import { registerLocalMusicHandlers } from "./local-music";
@@ -29,5 +30,6 @@ export function registerIpcHandlers(props: IpcHandlerProps) {
   registerLocalMusicHandlers();
   registerShazamHandlers();
   registerFancyPlayerThumbHandlers();
+  registerFancyVideoHandlers(props, readLocalFavorites);
   registerHeartbeatHandlers();
 }

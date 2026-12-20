@@ -1,6 +1,5 @@
-import { usePlaylistSession } from "@/store/playlist-session";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router";
+import { useLocation, useNavigate, useParams } from "react-router";
 
 import {
   addToast,
@@ -18,6 +17,7 @@ import {
   useDisclosure,
 } from "@heroui/react";
 import {
+  RiArrowGoBackLine,
   RiDeleteBinLine,
   RiEraserLine,
   RiErrorWarningLine,
@@ -31,17 +31,20 @@ import {
   RiFocus3Line,
   RiPlayListAddLine,
   RiSearchLine,
+  RiShuffleLine,
   RiStarLine,
   RiStarOffLine,
 } from "@remixicon/react";
 
 import { CollectionType } from "@/common/constants/collection";
+import { useLocalPlayAll } from "@/common/hooks/use-local-play-all";
 import { useIsMobileLayout } from "@/common/hooks/use-responsive";
 import { useRowFlash } from "@/common/hooks/use-row-flash";
 import {
   detectInvalidLocalFavItems,
   getLocalFolderLatestCover,
   isLocalSourceItem,
+  itemToPlayItem,
   toLocalFavoriteModalData,
 } from "@/common/utils/fav";
 import { resolveLocateIndex } from "@/common/utils/locate-playing";
@@ -53,8 +56,10 @@ import AsyncButton from "@/components/async-button";
 import IconButton from "@/components/icon-button";
 import InvalidLogModal from "@/components/invalid-log";
 import ManualSearchModal from "@/components/invalid-log/manual-search";
+import { togglePreview } from "@/components/invalid-log/use-preview";
 import MusicListItem from "@/components/music-list-item";
 import MusicListHeader, { type MusicListSortKey } from "@/components/music-list-item/header";
+import RowPlayButton from "@/components/row-play-button";
 import ScrollContainer, { type ScrollRefObject } from "@/components/scroll-container";
 import SearchWithSort from "@/components/search-with-sort";
 import { TagFilterPopover } from "@/components/tag-popover";
@@ -65,16 +70,21 @@ import { useHeartbeat } from "@/store/heartbeat";
 import { type LocalFavItem, useLocalFavItemsStore } from "@/store/local-fav-items";
 import { useModalStore } from "@/store/modal";
 import { isSame, usePlayList } from "@/store/play-list";
+import { usePlaylistSession } from "@/store/playlist-session";
+import { useReplacementPreview } from "@/store/replacement-preview";
 import { useSettings } from "@/store/settings";
 import { getItemTagIdsFromMap, useTagStore } from "@/store/tags";
 
 import Header from "../header";
+import { applyShuffleOrder, createShuffleRanks } from "./shuffle-order";
 
 const durationToSeconds = (d: number | string | undefined): number => {
   return parseDuration(d) ?? 0;
 };
 
 // 本次启动内已后台检测过失效状态的收藏夹，避免来回切换页面时反复请求
+const ReviewTools =
+  process.env.BIU_SANDBOX === "true" ? React.lazy(() => import("@/components/sandbox-identity/review-tools")) : null;
 const invalidCheckedFolders = new Set<string>();
 const EMPTY_LOCAL_FAV_ITEMS: LocalFavItem[] = [];
 
@@ -102,6 +112,9 @@ const LocalFavorites = () => {
   const session = usePlaylistSession();
   const { id: folderIdStr } = useParams();
   const folderId = Number(folderIdStr);
+  const { key: locationKey, pathname } = useLocation();
+  // 直接更改地址栏的 hash 时，不同歌单可能共用路由的默认 key。
+  const visitKey = `${pathname}:${locationKey}`;
   const navigate = useNavigate();
 
   const scrollRef = useRef<ScrollRefObject>(null);
@@ -111,6 +124,11 @@ const LocalFavorites = () => {
   const [keyword, setKeyword] = useState("");
   const [sortKey, setSortKey] = useState<MusicListSortKey>("time");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+  const [shuffleState, setShuffleState] = useState<{
+    visitKey: string;
+    ranks: ReadonlyMap<string, number>;
+    active: boolean;
+  } | null>(null);
   const [activeTagIds, setActiveTagIds] = useState<number[]>([]);
   const [isLogOpen, setIsLogOpen] = useState(false);
   const [manualTarget, setManualTarget] = useState<LocalFavItem | null>(null);
@@ -138,7 +156,7 @@ const LocalFavorites = () => {
   // 封面始终跟随歌单内最新收藏的一首，而非创建/迁移时写死的 folder.cover（否则增删歌曲后封面不再同步）
   const latestCover = useMemo(() => getLocalFolderLatestCover(rawItems), [rawItems]);
 
-  const items = useMemo(() => {
+  const sortedItems = useMemo(() => {
     let result = rawItems;
     if (keyword.trim()) {
       const kw = keyword.trim().toLowerCase();
@@ -172,6 +190,25 @@ const LocalFavorites = () => {
     });
   }, [rawItems, keyword, sortKey, sortDir, activeTagIds, itemTags]);
 
+  const currentShuffle = shuffleState?.visitKey === visitKey ? shuffleState : null;
+  const shuffleRanks = currentShuffle?.ranks;
+  const isShuffled = Boolean(currentShuffle?.active);
+  const lastShuffledItems = useMemo(
+    () => (shuffleRanks ? applyShuffleOrder(sortedItems, shuffleRanks) : sortedItems),
+    [sortedItems, shuffleRanks],
+  );
+  const items = isShuffled ? lastShuffledItems : sortedItems;
+
+  const handleShuffle = () => {
+    if (items.length < 2) return;
+    const previousItems = items.length > 2 ? lastShuffledItems : items;
+    setShuffleState({ visitKey, ranks: createShuffleRanks(rawItems, sortedItems, previousItems), active: true });
+  };
+
+  const handleRestoreOrder = useCallback(() => {
+    setShuffleState(previous => (previous?.active ? { ...previous, active: false } : previous));
+  }, []);
+
   const handleLocate = useCallback(() => {
     const playItem = usePlayList.getState().getPlayItem();
     const isCurrent = (item: LocalFavItem) =>
@@ -199,7 +236,30 @@ const LocalFavorites = () => {
     flash(result.index);
   }, [flash, items, rawItems]);
 
-  const logCount = useLocalFavItemsStore(s => s.replaceLogs?.[folderId]?.length ?? 0);
+  const logs = useLocalFavItemsStore(s => s.replaceLogs[folderId]);
+  const proposals = useMemo(
+    () => new Map(logs?.filter(l => l.proposal).map(l => [String(l.current?.rid ?? l.id), l])),
+    [logs],
+  );
+  const logCount = proposals.size;
+  const previewLog = useReplacementPreview(s => s.active?.log);
+  const previewPlaying = useReplacementPreview(s => s.active?.playing);
+  const previewLoading = useReplacementPreview(s => s.active?.loading);
+  const previewButton = (item: LocalFavItem) => {
+    const log = proposals.get(String(item.rid));
+    const active = !!log && log === previewLog;
+    return (
+      <RowPlayButton
+        isCurrent={active}
+        preview={
+          !log ? "unavailable" : !active ? "idle" : previewLoading ? "loading" : previewPlaying ? "playing" : "paused"
+        }
+        onPlay={() => {
+          if (log) void togglePreview(log);
+        }}
+      />
+    );
+  };
 
   // 当前歌单内实际用到的标签（标签筛选只针对歌单内部）
   const availableTagIds = useMemo(() => {
@@ -217,11 +277,17 @@ const LocalFavorites = () => {
     setIsLogOpen(false);
   }, [folderIdStr]);
 
+  useEffect(() => {
+    setShuffleState(null);
+  }, [visitKey]);
+
   // 打开收藏夹时后台检测 B 站资源失效状态并打标记，顺带补全缺失的播放量和时长
   // （二者共用同一批 infos 请求；每次启动每个收藏夹只检测一次）
   useEffect(() => {
     const key = String(session.mid) + ":" + folderId;
-    if (!folderId || invalidCheckedFolders.has(key)) return;
+    if (!session.ready || !folderId) return;
+    void autoReplaceFolder(folderId);
+    if (invalidCheckedFolders.has(key)) return;
     const allItems = useLocalFavItemsStore.getState().folderItems[folderId];
     if (!allItems?.length) return;
     invalidCheckedFolders.add(key);
@@ -236,6 +302,7 @@ const LocalFavorites = () => {
           invalidCheckedFolders.delete(key);
           return;
         }
+        if (process.env.BIU_SANDBOX === "true") window.dispatchEvent(new Event("review-counts"));
         updateInvalidFlags(folderId, invalid, checked);
         // 「点播放栏收藏」入口存入时没有播放量，这里用 infos 的真实播放量补全「-」
         updatePlayCounts(folderId, playByRid);
@@ -246,67 +313,18 @@ const LocalFavorites = () => {
       .catch(() => invalidCheckedFolders.delete(key));
   }, [folderId, session, updateInvalidFlags, updatePlayCounts, updateDurations]);
 
-  const handleSort = useCallback((key: MusicListSortKey) => {
-    setSortKey(prev => {
-      if (prev === key) {
+  const handleSort = useCallback(
+    (key: MusicListSortKey) => {
+      handleRestoreOrder();
+      if (!isShuffled && sortKey === key) {
         setSortDir(dir => (dir === "asc" ? "desc" : "asc"));
-        return prev;
+        return;
       }
+      setSortKey(key);
       setSortDir("desc");
-      return key;
-    });
-  }, []);
-
-  const itemToPlayItem = useCallback((item: LocalFavItem) => {
-    if (item.source === "local") {
-      return {
-        type: "audio" as const,
-        source: "local" as const,
-        id: String(item.rid),
-        title: item.title,
-        cover: item.cover,
-        audioUrl: item.audioUrl,
-        duration: parseDuration(item.duration),
-      };
-    }
-    // 兼容旧数据：type=12 且无 ownerMid/ownerName 的项是添加 source 字段前存入的本地歌曲
-    if (item.type === 12 && !item.ownerMid && !item.ownerName) {
-      return {
-        type: "audio" as const,
-        source: "local" as const,
-        id: String(item.rid),
-        title: item.title,
-        cover: item.cover,
-        audioUrl: item.audioUrl, // 旧数据无 audioUrl，播放时会提示重新收藏
-        duration: parseDuration(item.duration),
-      };
-    }
-    if (item.type === 2) {
-      return {
-        type: "mv" as const,
-        bvid: item.bvid!,
-        cid: item.cid,
-        // 收藏夹里显示的名字（收藏时调整的「原歌名-P1」或重命名后的名字），
-        // 播放时作为显示标题，保证播放栏与列表一致
-        title: item.title,
-        cover: item.cover,
-        ownerMid: item.ownerMid,
-        ownerName: item.ownerName,
-        playCount: item.playCount,
-        duration: parseDuration(item.duration),
-      };
-    }
-    return {
-      type: "audio" as const,
-      sid: Number(item.rid),
-      title: item.title,
-      cover: item.cover,
-      ownerMid: item.ownerMid,
-      ownerName: item.ownerName,
-      playCount: item.playCount,
-      duration: parseDuration(item.duration),
-    };
-  }, []);
+    },
+    [handleRestoreOrder, isShuffled, sortKey],
+  );
 
   const handleItemPress = useCallback(
     (item: LocalFavItem) => {
@@ -330,7 +348,7 @@ const LocalFavorites = () => {
       }
       usePlayList.getState().play(playItem);
     },
-    [itemToPlayItem, items],
+    [items],
   );
 
   const handlePlayAll = useCallback(async () => {
@@ -343,7 +361,9 @@ const LocalFavorites = () => {
       return;
     }
     await usePlayList.getState().playList(medias);
-  }, [items, itemToPlayItem]);
+  }, [items]);
+
+  useLocalPlayAll(folderId, handlePlayAll);
 
   const handleAddToPlayList = useCallback(() => {
     const medias = items
@@ -356,7 +376,7 @@ const LocalFavorites = () => {
     }
     usePlayList.getState().addList(medias);
     addToast({ title: `已添加 ${medias.length} 首到播放列表`, color: "success" });
-  }, [items, itemToPlayItem]);
+  }, [items]);
 
   const handleClearInvalid = useCallback(async () => {
     const allItems = useLocalFavItemsStore.getState().folderItems[folderId] ?? [];
@@ -467,7 +487,7 @@ const LocalFavorites = () => {
           break;
       }
     },
-    [folderId, itemToPlayItem, onOpenConfirmModal, onRenameOpen, removeItem],
+    [folderId, onOpenConfirmModal, onRenameOpen, removeItem],
   );
 
   const handleRenameConfirm = useCallback(() => {
@@ -477,10 +497,13 @@ const LocalFavorites = () => {
     // 同步播放队列/播放栏中同一曲目的显示名，否则该曲目正在播放时播放栏仍显示旧名
     usePlayList.getState().renameTrack(itemToPlayItem(renameTarget), trimmed);
     onRenameClose();
-  }, [renameValue, renameTarget, renameItem, folderId, itemToPlayItem, onRenameClose]);
+  }, [renameValue, renameTarget, renameItem, folderId, onRenameClose]);
 
-  const openLog = () => setIsLogOpen(true);
-  // 仅开发环境：生成已替换 / 待处理 / 搜索出错三种失效记录，并让之后的搜索走模拟数据，不请求 B 站
+  const openLog = useCallback(() => setIsLogOpen(true), []);
+  useEffect(() => {
+    setManualTarget(null);
+    setIsLogOpen(false);
+  }, [session, folderId]);
   const handleSimulateInvalid = useCallback(() => {
     const source = rawItems.find(i => i.type === 2 && !i.invalid && !isLocalSourceItem(i));
     if (!source) {
@@ -493,6 +516,19 @@ const LocalFavorites = () => {
 
   const dropdownMenuItems = [
     {
+      key: "shuffle-order",
+      label: isShuffled ? "重新打乱" : "打乱顺序",
+      startContent: <RiShuffleLine size={18} />,
+      onPress: handleShuffle,
+    },
+    {
+      key: "restore-order",
+      label: "恢复原顺序",
+      hidden: !isShuffled,
+      startContent: <RiArrowGoBackLine size={18} />,
+      onPress: handleRestoreOrder,
+    },
+    {
       key: "share-folder",
       label: "分享歌单",
       hidden: !rawItems.some(item => item.source !== "local" && !item.invalid),
@@ -504,7 +540,7 @@ const LocalFavorites = () => {
     {
       key: "simulate-invalid",
       label: "【调试】生成失效记录演示数据",
-      hidden: !import.meta.env.DEV,
+      hidden: !import.meta.env.DEV || process.env.BIU_SANDBOX === "true",
       startContent: <RiErrorWarningLine size={18} />,
       className: undefined as string | undefined,
       color: undefined as "danger" | undefined,
@@ -512,7 +548,7 @@ const LocalFavorites = () => {
     },
     {
       key: "filter-invalid",
-      label: `失效记录 (${logCount})`,
+      label: logCount ? `替换失效歌曲 · ${logCount} 首待确认` : "失效歌曲",
       hidden: !isMobileLayout,
       startContent: <RiErrorWarningLine size={18} />,
       className: undefined as string | undefined,
@@ -547,8 +583,14 @@ const LocalFavorites = () => {
   ].filter(m => !(m.key === "delete" && folder?.isDefault));
 
   const invalidButton = (
-    <Button variant="flat" startContent={<RiErrorWarningLine size={16} />} onPress={openLog} className="shrink-0">
-      {`失效记录 (${logCount})`}
+    <Button
+      variant="flat"
+      color={logCount ? "primary" : "default"}
+      startContent={<RiErrorWarningLine size={16} />}
+      onPress={openLog}
+      className="shrink-0"
+    >
+      {logCount ? `替换失效歌曲 · ${logCount} 首待确认` : "失效歌曲"}
     </Button>
   );
   const tagFilter = (
@@ -563,6 +605,11 @@ const LocalFavorites = () => {
       resetOnChange={folderIdStr}
       className="h-full w-full px-4 pb-6"
     >
+      {ReviewTools && (
+        <React.Suspense>
+          <ReviewTools folderId={folderId} open={openLog} />
+        </React.Suspense>
+      )}
       <Header
         type={CollectionType.Favorite}
         cover={latestCover ?? folder?.cover}
@@ -601,7 +648,11 @@ const LocalFavorites = () => {
                 <RiMoreLine />
               </Button>
             </DropdownTrigger>
-            <DropdownMenu aria-label="收藏夹操作" items={dropdownMenuItems.filter(item => !item.hidden)}>
+            <DropdownMenu
+              aria-label="收藏夹操作"
+              disabledKeys={items.length < 2 ? ["shuffle-order"] : []}
+              items={dropdownMenuItems.filter(item => !item.hidden)}
+            >
               {item => (
                 <DropdownItem
                   key={item.key}
@@ -616,9 +667,13 @@ const LocalFavorites = () => {
             </DropdownMenu>
           </Dropdown>
         </div>
-        <div className={isMobileLayout ? "flex w-full min-w-0 items-center gap-2" : "flex items-center space-x-2"}>
+        <div
+          className={
+            isMobileLayout ? "flex w-full min-w-0 flex-wrap items-center gap-2" : "flex items-center space-x-2"
+          }
+        >
           {isMobileLayout && tagFilter}
-          {!isMobileLayout && invalidButton}
+          {(!isMobileLayout || logCount > 0) && invalidButton}
           {!isMobileLayout && tagFilter}
           <SearchWithSort onKeywordSearch={setKeyword} />
         </div>
@@ -629,7 +684,7 @@ const LocalFavorites = () => {
           hidePubTime={false}
           timeTitle="收藏时间"
           sortable={["title", "playCount", "time", "duration"]}
-          sortBy={sortKey}
+          sortBy={isShuffled ? null : sortKey}
           sortDir={sortDir}
           onSort={handleSort}
         />
@@ -660,6 +715,7 @@ const LocalFavorites = () => {
                 duration={item.duration}
                 pubTime={formatMillisecond(item.fav_time)}
                 invalid={item.invalid}
+                previewButton={item.invalid && previewButton(item)}
                 menus={getLocalItemMenus(!isLocalSourceItem(item), item.invalid)}
                 onMenuAction={key => handleMenuAction(key, item)}
                 onPress={() => handleItemPress(item)}
@@ -682,7 +738,12 @@ const LocalFavorites = () => {
         onClose={() => setIsLogOpen(false)}
         onManualSearch={entry => setManualTarget(entry.original)}
       />
-      <ManualSearchModal folderId={folderId} target={manualTarget} onClose={() => setManualTarget(null)} />
+      <ManualSearchModal
+        onReview={openLog}
+        folderId={folderId}
+        target={manualTarget}
+        onClose={() => setManualTarget(null)}
+      />
       <Modal isOpen={isRenameOpen} onClose={onRenameClose} size="sm">
         <ModalContent>
           <ModalHeader className="flex items-center gap-2">

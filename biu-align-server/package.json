@@ -5,12 +5,12 @@
   "description": "Biu 歌词时间轴对齐服务 - 服务端拉 B 站音频，Demucs + MMS_FA 强制对齐，按投稿 + 歌词缓存；用户上传歌词经审核后共享",
   "type": "module",
   "scripts": {
-    "dev": "tsx watch src/index.ts",
-    "build": "tsc",
+    "dev": "node scripts/build-matcher.mjs && tsx watch src/index.ts",
+    "build": "node scripts/build-matcher.mjs && tsc",
     "start": "node dist/index.js",
-    "test": "vitest run",
+    "test": "node scripts/build-matcher.mjs && vitest run",
     "typecheck": "tsc --noEmit",
-    "dev:mock": "tsx watch src/index.ts --mock",
+    "dev:mock": "node scripts/build-matcher.mjs && tsx watch src/index.ts --mock",
     "token": "tsx scripts/dev-token.ts",
     "build:ocr": "mkdir -p worker/bin && swiftc -O worker/ocr.swift -o worker/bin/ocr"
   },

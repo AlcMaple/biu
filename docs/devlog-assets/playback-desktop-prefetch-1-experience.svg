@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:lang="zh-CN" width="920" height="386" viewBox="0 0 920 386" role="img" aria-labelledby="title desc">
+  <title id="title">桌面提前选好下一首的地址（1/3）</title>
+  <desc id="desc">Windows 桌面受控实测。第二首前十条地址均失败，第十一条通过检查。第一首结束后二十五毫秒，第二首开始播放。</desc>
+  <style>
+    text { font-family: -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif; }
+    .heading { font-size: 19px; font-weight: 700; fill: #282529; }
+    .sub { font-size: 12.5px; fill: #756f73; }
+    .section { font-size: 14px; font-weight: 700; fill: #282529; }
+    .label { font-size: 12.5px; font-weight: 700; }
+    .body { font-size: 11px; }
+    .neutral { fill: #4a4450; }
+    .blue { fill: #36566d; }
+    .green { fill: #316247; }
+    .yellow { fill: #7a6234; }
+  </style>
+  <rect x="1" y="1" width="918" height="384" rx="14" fill="#fbfafb" stroke="#e2dcdf"/>
+  <text x="24" y="36" class="heading">桌面提前选好下一首的地址（1/3）</text>
+  <text x="24" y="59" class="sub">Windows 桌面受控实测。前 10 条地址失败，第 11 条可用，上一首结束后 25 毫秒起播。</text>
+  <path d="M24 77H896" stroke="#e2dcdf"/>
+
+  <text x="24" y="102" class="section">从第一首歌尾到第二首起播</text>
+  <text x="24" y="150" class="label neutral">用户看到的</text>
+  <rect x="136" y="118" width="240" height="58" rx="10" fill="#f4f2f5" stroke="#c3bcc6"/>
+  <rect x="396" y="118" width="240" height="58" rx="10" fill="#f4f2f5" stroke="#c3bcc6"/>
+  <rect x="656" y="118" width="240" height="58" rx="10" fill="#edf7f1" stroke="#7fad91"/>
+  <path d="M381 147h10m-4-4 4 4-4 4M641 147h10m-4-4 4 4-4 4" fill="none" stroke="#8f8792" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="150" y="141" class="label neutral">第一首接近歌尾</text>
+  <text x="150" y="160" class="body neutral">第一首正常播放。</text>
+  <text x="410" y="141" class="label neutral">第一首继续播放</text>
+  <text x="410" y="160" class="body neutral">后台查地址时，当前歌曲照常播。</text>
+  <text x="670" y="141" class="label green">第二首开始播放</text>
+  <text x="670" y="160" class="body green">上一首结束后 25 毫秒起播。</text>
+
+  <text x="24" y="223" class="label blue">背后在做的</text>
+  <rect x="136" y="194" width="240" height="74" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+  <rect x="396" y="194" width="240" height="74" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+  <rect x="656" y="194" width="240" height="74" rx="10" fill="#edf7f1" stroke="#7fad91"/>
+  <path d="M381 231h10m-4-4 4 4-4 4M641 231h10m-4-4 4 4-4 4" fill="none" stroke="#8f8792" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="150" y="217" class="label blue">提前取到第二首的地址</text>
+  <text x="150" y="236" class="body blue">后台取址与手动切歌可以共用请求。</text>
+  <text x="150" y="253" class="body blue">地址还有效时，可以直接开始检查。</text>
+  <text x="410" y="217" class="label blue">逐条检查能否读到首字节</text>
+  <text x="410" y="236" class="body blue">每笔结束后分别等待一段随机时间。</text>
+  <text x="410" y="253" class="body blue">实测 10 段间隔 1.09–2.98 秒。</text>
+  <text x="670" y="217" class="label green">把通过检查的地址留给切歌</text>
+  <text x="670" y="236" class="body green">第 11 条通过后停止后台检查。</text>
+  <text x="670" y="253" class="body green">切歌时用这个地址发起正式播放。</text>
+
+  <rect x="24" y="289" width="872" height="58" rx="10" fill="#fff8e8" stroke="#d9bd85"/>
+  <text x="38" y="312" class="label yellow">第一首先结束，或用户提前切歌</text>
+  <text x="38" y="332" class="body yellow">用当时已有的有效地址起播，仍在取址时共用那笔请求。旧检查作废，起播失败时交给原有的有限恢复流程。</text>
+  <text x="24" y="370" class="body neutral">同一轮受控测试连续播放 5 首，播放错误为 0。常见情况下，首条可读就结束检查。</text>
+</svg>

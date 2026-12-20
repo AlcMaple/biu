@@ -48,6 +48,7 @@ export type RecognizedInput =
 
 // 同 SubmissionStore：单进程内串行化读-改-写，避免两位用户同时上报时互相覆盖
 export class RecognizedStore {
+  onStored?: (bvid: string, cid: string) => void;
   private chain: Promise<unknown> = Promise.resolve();
 
   constructor(
@@ -117,6 +118,7 @@ export class RecognizedStore {
         by: input.by,
         at: this.now(),
       } satisfies RecognizedRecord);
+      this.onStored?.(input.bvid, input.cid);
       return true;
     });
   }

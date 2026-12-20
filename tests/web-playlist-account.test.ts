@@ -115,3 +115,19 @@ describe("更新前那份共用收藏交给谁", () => {
     expect(planAccountPlaylists(synced, 2, false)).toEqual({ copyLegacy: false, resetBaseline: false });
   });
 });
+
+it("待确认只存本机所属账号，切换并重新读取后没有进入收藏", async () => {
+  await switchPlaylistAccount(61);
+  const original = { ...song(1), invalid: true, bvid: "BV1xx411c7mD" };
+  const proposal = { bvid: "BV17x411w7KC", title: "另一首", duration: 200 };
+  useLocalFavItemsStore.setState({
+    folderItems: { 1: [original] },
+    replaceLogs: { 1: [{ id: "1", status: "pending", mode: "manual", time: 1, tried: [], original, proposal }] },
+  });
+  await switchPlaylistAccount(62);
+  expect(useLocalFavItemsStore.getState().replaceLogs).toEqual({});
+  await switchPlaylistAccount(61);
+  expect(useLocalFavItemsStore.getState().replaceLogs[1][0].proposal).toEqual(proposal);
+  expect(useLocalFavItemsStore.getState().folderItems[1]).toEqual([original]);
+  await switchPlaylistAccount(null);
+});

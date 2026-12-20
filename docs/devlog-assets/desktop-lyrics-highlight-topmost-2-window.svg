@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:lang="zh-CN" width="1000" height="465" viewBox="0 0 1000 465" role="img" aria-labelledby="title desc">
+  <title id="title">Windows 桌面歌词置顶实测（2/2）</title>
+  <desc id="desc">同一台 Windows 电脑上，原歌词窗虽带置顶标记，仍排在 ChatGPT 后。隔离开发版的新建歌词工具窗排在 ChatGPT 前，以非激活方式显示。其他置顶窗和系统界面仍可能遮挡。</desc>
+  <style>
+    text { font-family: -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif; }
+    .heading { font-size: 19px; font-weight: 700; fill: #282529; }
+    .sub { font-size: 12.5px; fill: #756f73; }
+    .section { font-size: 14px; font-weight: 700; fill: #282529; }
+    .label { font-size: 12.5px; font-weight: 700; }
+    .body { font-size: 11px; }
+    .neutral { fill: #4a4450; }
+    .blue { fill: #36566d; }
+    .green { fill: #316247; }
+    .red { fill: #96434f; }
+    .yellow { fill: #7a6234; }
+  </style>
+  <rect x="1" y="1" width="998" height="463" rx="14" fill="#fbfafb" stroke="#e2dcdf"/>
+  <text x="24" y="36" class="heading">Windows 桌面歌词置顶实测（2/2）</text>
+  <text x="24" y="59" class="sub">隔离开发版新建的歌词窗排在 ChatGPT 前面，显示时没有取得焦点。层级在创建时确定。</text>
+  <path d="M24 77H976" stroke="#e2dcdf"/>
+
+  <text x="24" y="103" class="section">同一台 Windows 电脑上的窗口顺序</text>
+  <g data-fit="24 116 460 176">
+    <rect x="24" y="116" width="460" height="176" rx="10" fill="#fdeef0" stroke="#d99aa5"/>
+    <text x="38" y="141" class="label red">已有窗口 · 现场看到的遮挡</text>
+    <rect x="38" y="153" width="432" height="39" rx="9" fill="#f4f2f5" stroke="#c3bcc6"/>
+    <text x="52" y="177" class="label neutral">在前 · ChatGPT</text>
+    <rect x="38" y="201" width="432" height="39" rx="9" fill="#fbfafb" stroke="#d99aa5"/>
+    <text x="52" y="225" class="label red">在后 · Biu 桌面歌词</text>
+    <text x="38" y="263" class="body red">歌词窗仍带置顶标记，实际排序已落在 ChatGPT 后面。</text>
+    <text x="38" y="280" class="body red">旧窗口发生错序的触发条件尚未确认。</text>
+  </g>
+  <g data-fit="516 116 460 176">
+    <rect x="516" y="116" width="460" height="176" rx="10" fill="#edf7f1" stroke="#7fad91"/>
+    <text x="530" y="141" class="label green">新建窗口 · 隔离开发版实测</text>
+    <rect x="530" y="153" width="432" height="39" rx="9" fill="#edf7f1" stroke="#7fad91"/>
+    <text x="544" y="177" class="label green">在前 · Biu 桌面歌词</text>
+    <rect x="530" y="201" width="432" height="39" rx="9" fill="#f4f2f5" stroke="#c3bcc6"/>
+    <text x="544" y="225" class="label neutral">在后 · ChatGPT</text>
+    <text x="530" y="263" class="body green">Windows 报告歌词窗是置顶工具窗，并保持非激活。</text>
+    <text x="530" y="280" class="body green">本次结果覆盖新建窗和测试期间的实际排序。</text>
+  </g>
+
+  <text x="24" y="325" class="section">打开歌词时的行为与边界</text>
+  <g data-fit="24 340 460 79">
+    <rect x="24" y="340" width="460" height="79" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+    <text x="38" y="364" class="label blue">创建时设为置顶工具窗</text>
+    <text x="38" y="385" class="body blue">按非激活方式显示，焦点留在原窗口。</text>
+    <text x="38" y="403" class="body blue">置顶只在打开时设置，降低全屏游戏被打断的风险。</text>
+  </g>
+  <g data-fit="516 340 460 79">
+    <rect x="516" y="340" width="460" height="79" rx="10" fill="#fff8e8" stroke="#d9bd85"/>
+    <text x="530" y="364" class="label yellow">Windows 的置顶层级有边界</text>
+    <text x="530" y="385" class="body yellow">同层的其他置顶窗口、系统界面仍可能遮挡歌词。</text>
+    <text x="530" y="403" class="body yellow">本次实测覆盖桌面应用，独占全屏游戏尚未实测。</text>
+  </g>
+  <text x="24" y="445" class="sub">正常打开时，歌词浮在普通窗口上，按原应用继续操作。</text>
+</svg>

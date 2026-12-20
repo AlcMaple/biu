@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="637" viewBox="0 0 920 637" role="img" aria-labelledby="title">
+<title id="title">闲时歌词（3/3）｜有歌词但没对齐，和查无歌词是两回事</title>
+<rect x="1" y="1" width="918" height="635" rx="14" fill="#fbfafb" stroke="#e2dcdf"/>
+<g font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif">
+<text x="26" y="39" font-size="19" font-weight="700" fill="#282529" text-anchor="start">闲时歌词（3/3）｜有歌词但没对齐，和查无歌词是两回事</text>
+<text x="26" y="65" font-size="12.5" font-weight="400" fill="#756f73" text-anchor="start">能读的歌词先保留。只有适用渠道确实查完仍无结果，才暂记查无；临时故障和主动取消不算。</text>
+<path d="M26 83H894" stroke="#e2dcdf"/><text x="26" y="111" font-size="14" font-weight="700" fill="#282529" text-anchor="start">同一首歌，下一步做什么？</text>
+<text x="40" y="139" font-size="12.5" font-weight="700" fill="#756f73" text-anchor="start">当前状态</text>
+<text x="263" y="139" font-size="12.5" font-weight="700" fill="#756f73" text-anchor="start">服务器怎样处理</text>
+<text x="602" y="139" font-size="12.5" font-weight="700" fill="#756f73" text-anchor="start">下次播放或重新处理时</text>
+<rect x="26" y="151" width="868" height="50" rx="9" fill="#edf7f1" stroke="#7fad91"/><path d="M244 161v30" stroke="#7fad91"/><path d="M583 161v30" stroke="#7fad91"/><text x="40" y="181" font-size="12.5" font-weight="700" fill="#316247" text-anchor="start">已有可用的逐字歌词</text>
+<text x="263" y="180" font-size="11" font-weight="400" fill="#316247" text-anchor="start">复用已生效的版本。</text>
+<text x="602" y="180" font-size="11" font-weight="400" fill="#316247" text-anchor="start">首播直接读取，不重复计算。</text>
+<rect x="26" y="207" width="868" height="50" rx="9" fill="#eef4f8" stroke="#91adc1"/><path d="M244 217v30" stroke="#91adc1"/><path d="M583 217v30" stroke="#91adc1"/><text x="40" y="237" font-size="12.5" font-weight="700" fill="#36566d" text-anchor="start">已有歌词，尚未对齐</text>
+<text x="263" y="228" font-size="11" font-weight="400" fill="#36566d" text-anchor="start">只补时间轴。对齐质量不合格时，</text>
+<text x="263" y="245" font-size="11" font-weight="400" fill="#36566d" text-anchor="start">记录这份输入的失败原因。</text>
+<text x="602" y="228" font-size="11" font-weight="400" fill="#36566d" text-anchor="start">仍可读原歌词。换了歌词，</text>
+<text x="602" y="245" font-size="11" font-weight="400" fill="#36566d" text-anchor="start">按新内容重新判断。</text>
+<rect x="26" y="263" width="868" height="50" rx="9" fill="#eef4f8" stroke="#91adc1"/><path d="M244 273v30" stroke="#91adc1"/><path d="M583 273v30" stroke="#91adc1"/><text x="40" y="293" font-size="12.5" font-weight="700" fill="#36566d" text-anchor="start">还没有歌词</text>
+<text x="263" y="284" font-size="11" font-weight="400" fill="#36566d" text-anchor="start">普通歌曲按公开标题和时长匹配；</text>
+<text x="263" y="301" font-size="11" font-weight="400" fill="#36566d" text-anchor="start">填词歌从画面识别，避免套用原曲。</text>
+<text x="602" y="284" font-size="11" font-weight="400" fill="#36566d" text-anchor="start">找到后先保存歌词，再尝试对齐。</text>
+<text x="602" y="301" font-size="11" font-weight="400" fill="#36566d" text-anchor="start">识别失败不等于没有歌词。</text>
+<rect x="26" y="319" width="868" height="50" rx="9" fill="#fff8e8" stroke="#d9bd85"/><path d="M244 329v30" stroke="#d9bd85"/><path d="M583 329v30" stroke="#d9bd85"/><text x="40" y="349" font-size="12.5" font-weight="700" fill="#7a6234" text-anchor="start">确实查无歌词</text>
+<text x="263" y="348" font-size="11" font-weight="400" fill="#7a6234" text-anchor="start">暂时跳过这首，继续处理其他歌。</text>
+<text x="602" y="340" font-size="11" font-weight="400" fill="#7a6234" text-anchor="start">标记到期、匹配算法升级，</text>
+<text x="602" y="357" font-size="11" font-weight="400" fill="#7a6234" text-anchor="start">或有新歌词时重新判断。</text>
+<rect x="26" y="375" width="868" height="50" rx="9" fill="#f4f2f5" stroke="#c3bcc6"/><path d="M244 385v30" stroke="#c3bcc6"/><path d="M583 385v30" stroke="#c3bcc6"/><text x="40" y="405" font-size="12.5" font-weight="700" fill="#4a4450" text-anchor="start">超时或主动让路</text>
+<text x="263" y="396" font-size="11" font-weight="400" fill="#4a4450" text-anchor="start">超时记为临时失败；播放打断时，</text>
+<text x="263" y="413" font-size="11" font-weight="400" fill="#4a4450" text-anchor="start">停止当前后台任务。</text>
+<text x="602" y="396" font-size="11" font-weight="400" fill="#4a4450" text-anchor="start">都不写查无标记。被打断的歌，</text>
+<text x="602" y="413" font-size="11" font-weight="400" fill="#4a4450" text-anchor="start">等重新空闲再继续。</text>
+<rect x="26" y="431" width="868" height="50" rx="9" fill="#fdeef0" stroke="#d99aa5"/><path d="M244 441v30" stroke="#d99aa5"/><path d="M583 441v30" stroke="#d99aa5"/><text x="40" y="461" font-size="12.5" font-weight="700" fill="#96434f" text-anchor="start">上游限流或服务异常</text>
+<text x="263" y="452" font-size="11" font-weight="400" fill="#96434f" text-anchor="start">停止后台请求，不换一首继续请求，</text>
+<text x="263" y="469" font-size="11" font-weight="400" fill="#96434f" text-anchor="start">也不反复探测服务。</text>
+<text x="602" y="452" font-size="11" font-weight="400" fill="#96434f" text-anchor="start">维护人员排查后重启服务，</text>
+<text x="602" y="469" font-size="11" font-weight="400" fill="#96434f" text-anchor="start">再继续处理。</text>
+<text x="26" y="515" font-size="14" font-weight="700" fill="#282529" text-anchor="start">两个容易混淆的边界</text>
+<rect x="26" y="530" width="426" height="82" rx="10" fill="#f4f2f5" stroke="#c3bcc6"/><text x="40" y="554" font-size="12.5" font-weight="700" fill="#4a4450" text-anchor="start">本地歌单 ≠ 本机音频文件</text>
+<text x="40" y="576" font-size="11" font-weight="400" fill="#4a4450" text-anchor="start">客户端退出后，服务器仍可处理已同步的在线收藏。</text>
+<text x="40" y="594" font-size="11" font-weight="400" fill="#4a4450" text-anchor="start">本机音频留在设备上，逐字对齐需用户主动发起。</text>
+<rect x="468" y="530" width="426" height="82" rx="10" fill="#f4f2f5" stroke="#c3bcc6"/><text x="482" y="554" font-size="12.5" font-weight="700" fill="#4a4450" text-anchor="start">自动查无 ≠ 用户主动选了无歌词</text>
+<text x="482" y="576" font-size="11" font-weight="400" fill="#4a4450" text-anchor="start">个人选词、偏移、纯音乐和还原设置由客户端保留。</text>
+<text x="482" y="594" font-size="11" font-weight="400" fill="#4a4450" text-anchor="start">即使别人已经对齐，也以自己的选择为准。</text>
+</g>
+</svg>

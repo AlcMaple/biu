@@ -14,8 +14,10 @@ import SleepTimerButton from "@/components/sleep-timer";
 import platform, { isElectron } from "@/platform";
 import { useModalStore } from "@/store/modal";
 import { usePlayList } from "@/store/play-list";
+import { useReplacementPreview } from "@/store/replacement-preview";
 
 const RightControl = () => {
+  const previewing = useReplacementPreview(s => !!s.active);
   const playId = usePlayList(s => s.playId);
   const getPlayItem = usePlayList(s => s.getPlayItem);
   const [desktopLyricsOn, setDesktopLyricsOn] = useState(false);
@@ -40,7 +42,9 @@ const RightControl = () => {
       }
     >
       <MusicPlayMode />
-      {!isTabletLayout && Boolean(playId) && getPlayItem()?.source !== "local" && <MusicDownloadButton />}
+      {!previewing && !isTabletLayout && Boolean(playId) && getPlayItem()?.source !== "local" && (
+        <MusicDownloadButton />
+      )}
       <OpenPlaylistDrawerButton />
       {!isTabletLayout && <MusicVolume />}
       <SleepTimerButton />
@@ -51,6 +55,7 @@ const RightControl = () => {
           <PopoverTrigger>
             <IconButton
               aria-label="歌词"
+              isDisabled={previewing}
               className={desktopLyricsOn ? "text-primary min-w-fit px-2 text-[16px]" : "min-w-fit px-2 text-[16px]"}
             >
               词
@@ -84,7 +89,12 @@ const RightControl = () => {
           </PopoverContent>
         </Popover>
       ) : (
-        <IconButton aria-label="歌词" className="min-w-fit px-2 text-[16px]" onPress={openFullScreenPlayer}>
+        <IconButton
+          aria-label="歌词"
+          isDisabled={previewing}
+          className="min-w-fit px-2 text-[16px]"
+          onPress={openFullScreenPlayer}
+        >
           词
         </IconButton>
       )}

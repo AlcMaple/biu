@@ -6,7 +6,7 @@ export type LyricLine = {
   time: number; // milliseconds
   end?: number; // 最后一个音的结束时间（毫秒）
   text: string;
-  words?: { text: string; time: number; end?: number }[];
+  words?: { text: string; time: number; end?: number; continuesWord?: true }[];
   /** words 使用歌词平台提供的时间轴 */
   nativeWords?: true;
 };

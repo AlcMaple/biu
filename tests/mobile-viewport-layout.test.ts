@@ -1,6 +1,13 @@
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+import { useDocumentScroll } from "@/common/hooks/use-document-scroll";
+
+vi.mock("@/platform", () => ({ isWeb: true }));
 
 describe("mobile viewport height chain", () => {
   it("binds Theme directly to the measured visible height instead of an auto-height provider wrapper", async () => {
@@ -11,32 +18,43 @@ describe("mobile viewport height chain", () => {
     expect(source).not.toContain('<main className="h-full w-full overflow-hidden">');
   });
 
-  it("locks the Web document and contains the existing inner scroll viewport", async () => {
-    const source = await readFile(path.resolve(process.cwd(), "src/app.css"), "utf8");
-
-    const mobileRules = source.slice(source.indexOf("@media (width <="));
-    expect(mobileRules).toContain(':root[data-platform="web"] body');
-    expect(mobileRules).toContain(':root[data-platform="web"] #root');
-    expect(mobileRules).toContain("position: fixed;");
-    expect(mobileRules).toContain("inset: 0;");
-    expect(mobileRules).toContain("min-height: 0;");
-    expect(mobileRules).toContain("overflow: hidden;");
-    expect(mobileRules).toContain("overscroll-behavior-y: none;");
-    expect(mobileRules).toContain(':root[data-platform="web"] [data-overlayscrollbars-viewport]');
-    expect(mobileRules).toContain("overscroll-behavior-y: contain;");
-    expect(mobileRules).not.toContain("touch-action: none");
-    expect(mobileRules).not.toContain("100lvh");
+  it("allows the mobile document to grow beyond the visible viewport", async () => {
+    const css = await readFile(path.resolve(process.cwd(), "src/app.css"), "utf8");
+    const rules = css.slice(css.indexOf(':root[data-scroll="document"]'));
+    expect(rules.split("}")[0]).toContain(':root[data-scroll="document"] #root');
+    expect(rules.split("}")[0]).toContain("height: auto;");
+    expect(css).not.toContain("touch-action: none");
   });
 
-  it("reuses the mobile breakpoint and keeps touch devices locked after rotating past it", async () => {
-    const [css, responsive] = await Promise.all([
-      readFile(path.resolve(process.cwd(), "src/app.css"), "utf8"),
-      readFile(path.resolve(process.cwd(), "src/common/hooks/use-responsive.ts"), "utf8"),
-    ]);
-    const mobileWidth = /const MOBILE_MAX_WIDTH = (\d+);/.exec(responsive)?.[1];
-
-    expect(mobileWidth).toBeDefined();
-    expect(css).toContain(`@media (width <= ${mobileWidth}px), (hover: none) and (pointer: coarse)`);
+  it("switches between document and inner scrolling on rotation without remounting", () => {
+    let width = 390;
+    const listeners = new Set<() => void>();
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      get matches() {
+        return width <= Number(query.match(/(\d+)px/)?.[1]);
+      },
+      addEventListener: (_event: string, listener: () => void) => listeners.add(listener),
+    }));
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    function Probe() {
+      return createElement("span", null, useDocumentScroll() ? "document" : "inner");
+    }
+    try {
+      act(() => root.render(createElement(Probe)));
+      expect(host.textContent).toBe("document");
+      const original = host.firstChild;
+      for (const next of [844, 768, 767, 390]) {
+        width = next;
+        act(() => listeners.forEach(listener => listener()));
+        expect(host.textContent).toBe(next <= 767 ? "document" : "inner");
+        expect(host.firstChild).toBe(original);
+      }
+    } finally {
+      act(() => root.unmount());
+      vi.unstubAllGlobals();
+    }
   });
 
   it("keeps safe areas and a non-scrolling, non-remounting shared layout", async () => {

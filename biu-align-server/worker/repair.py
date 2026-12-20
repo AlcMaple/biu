@@ -26,7 +26,7 @@ SCAN_D = 1.5
 
 
 def repair_outliers(out, orig_t, has_tok, align_line, frame_s, n_frames, scan=False):
-    # out[li]['t']：每个字的时间；align_line(f0, f1, li) → (每个字的时间, 每个 token 的置信度)，放不下时抛异常
+    # 采纳局部对齐时整段时间来自同一轮，防止词尾仍留在改动前的位置。
     fixed = 0
     for _ in range(2):  # 第一轮修好的行会改变邻居的本地偏移
         d = [o['t'][0] - t if o['t'] and has_tok(i) else None for i, (o, t) in enumerate(zip(out, orig_t))]
@@ -46,22 +46,24 @@ def repair_outliers(out, orig_t, has_tok, align_line, frame_s, n_frames, scan=Fa
             next_t = next((out[j]['t'][0] for j in range(li + 1, len(out)) if out[j]['t']), None)
             disorder = (prev_t is not None and old <= prev_t) or (next_t is not None and old >= next_t)
 
-            def take(new, scs):
+            def take(new, scs, tail):
                 nonlocal fixed
                 out[li]['t'] = new; out[li]['repaired'] = True; fixed += 1
                 out[li]['score'] = round(float(np.mean(scs)), 4) if scs else 0.0
+                if tail is None: out[li].pop('tail', None)
+                else: out[li]['tail'] = tail
                 d[li] = new[0] - orig_t[li]
 
             hi = (orig_t[li + 1] if li + 1 < len(out) else orig_t[li] + 8) + loc + 0.6
             f0, f1 = max(0, int((exp - 0.6) / frame_s)), min(n_frames, int(hi / frame_s))
             try:
-                new, scs = align_line(f0, f1, li)
+                new, scs, tail = align_line(f0, f1, li)
             except (ValueError, RuntimeError):  # RuntimeError：forced_align 判定窗口帧数不够
-                new, scs = [], []
+                new, scs, tail = [], [], None
             if new:
                 ns = float(np.mean(scs)) if scs else 0.0
                 if abs(new[0] - exp) <= DIST and abs(new[0] - exp) < abs(old - exp) and (disorder or ns >= CONF * out[li]['score']):
-                    take(new, scs)
+                    take(new, scs, tail)
                     continue
             if not scan: continue
 
@@ -71,18 +73,19 @@ def repair_outliers(out, orig_t, has_tok, align_line, frame_s, n_frames, scan=Fa
             for t in np.arange(exp - SCAN_D, exp + SCAN_D + 1e-9, 0.1):
                 g0, g1 = max(0, int(t / frame_s)), min(n_frames, int((t + win) / frame_s))
                 try:
-                    cand, cs = align_line(g0, g1, li)
+                    cand, cs, cand_tail = align_line(g0, g1, li)
                 except (ValueError, RuntimeError):
                     continue
-                if cand and cs and (best is None or np.mean(cs) > best[0]): best = (float(np.mean(cs)), cand, cs)
+                if cand and cs and (best is None or np.mean(cs) > best[0]):
+                    best = (float(np.mean(cs)), cand, cs, cand_tail)
             if best is None: continue
-            ns, new, scs = best
+            ns, new, scs, tail = best
             pg = next((out[j]['t'][0] for j in range(li - 1, -1, -1) if out[j]['t'] and has_tok(j) and j not in flagged), None)
             ng = next((out[j]['t'][0] for j in range(li + 1, len(out)) if out[j]['t'] and has_tok(j) and j not in flagged), None)
             in_order = (pg is None or new[0] > pg) and (ng is None or new[0] < ng)
             if abs(new[0] - exp) <= SCAN_D and abs(new[0] - exp) <= abs(old - exp) and in_order \
                     and abs(new[0] - old) > 0.2 and (disorder or ns >= CONF * out[li]['score']):
-                take(new, scs)
+                take(new, scs, tail)
     return fixed
 
 

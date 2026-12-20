@@ -59,6 +59,8 @@ export function createDesktopLyricsWindow(onClosed?: () => void): BrowserWindow 
     transparent: true,
     resizable: true,
     alwaysOnTop: true,
+    // Windows shell 将工具窗作为独立浮层处理，不把它列进常规应用窗口切换。
+    ...(process.platform === "win32" ? { type: "toolbar" } : {}),
     // ★ 关键：构造时直接设 focusable: false（对应 Win32 WS_EX_NOACTIVATE）。
     // 必须在构造里设，setFocusable(false) 在窗口创建后调用有时机问题。
     // 窗口永远不可激活 → 不抢焦点 → 不触发前台切换 → 全屏游戏不被最小化。

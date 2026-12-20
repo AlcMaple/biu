@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="443" viewBox="0 0 820 443" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif">
+<rect x="1" y="1" width="818" height="441" rx="14" fill="#fbfafb" stroke="#e2dcdf"/>
+<text x="22" y="32" font-size="19" font-weight="700" fill="#282529">Web 版  /  访客打开「推荐音乐」时会看到什么？</text>
+<text x="22" y="55" font-size="12.5" font-weight="400" fill="#756f73">访客直接看公开榜单，登录后仍看原来的分区推荐。桌面端保持不变。</text>
+<text x="22" y="85" font-size="14" font-weight="700" fill="#282529">推荐内容从哪里来？</text>
+<rect x="22" y="98" width="380" height="88" rx="10" fill="#fdeef0" stroke="#d99aa5"/>
+<text x="37" y="122" font-size="12.5" font-weight="700" fill="#96434f">更新前  ·  访客反复看到「推荐内容加载失败」</text>
+<text x="37" y="146" font-size="11" font-weight="400" fill="#96434f">点「重新加载」仍然请求同一个分区。</text>
+<text x="37" y="165" font-size="11" font-weight="400" fill="#96434f">匿名请求实测返回网页，而不是歌曲列表。</text>
+<rect x="418" y="98" width="380" height="88" rx="10" fill="#edf7f1" stroke="#7fad91"/>
+<text x="433" y="122" font-size="12.5" font-weight="700" fill="#316247">更新后  ·  访客直接看公开榜单</text>
+<text x="433" y="146" font-size="11" font-weight="400" fill="#316247">「音乐」「鬼畜」各取对应的公开榜，不再翻页。</text>
+<text x="433" y="165" font-size="11" font-weight="400" fill="#316247">登录用户仍可翻页；「流行」沿用原来的榜单。</text>
+<text x="22" y="216" font-size="14" font-weight="700" fill="#282529">为什么访客少了两个入口？</text>
+<rect x="22" y="229" width="380" height="88" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+<text x="37" y="253" font-size="12.5" font-weight="700" fill="#36566d">相似推荐  ·  需要有喜欢的歌</text>
+<text x="37" y="277" font-size="11" font-weight="400" fill="#36566d">推荐依据是本地「我喜欢的音乐」，不是公开榜。</text>
+<text x="37" y="296" font-size="11" font-weight="400" fill="#36566d">访客看不到入口，直接打开该页也会回到首页。</text>
+<rect x="418" y="229" width="380" height="88" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+<text x="433" y="253" font-size="12.5" font-weight="700" fill="#36566d">下载记录  ·  网页端没有创建下载任务</text>
+<text x="433" y="277" font-size="11" font-weight="400" fill="#36566d">实测调用网页音频下载后，下载记录仍为空。</text>
+<text x="433" y="296" font-size="11" font-weight="400" fill="#36566d">访客隐藏下载记录、播放栏下载按钮和歌曲下载项。</text>
+<rect x="22" y="333" width="380" height="88" rx="10" fill="#fff8e8" stroke="#d9bd85"/>
+<text x="37" y="357" font-size="12.5" font-weight="700" fill="#7a6234">榜单也可能加载失败</text>
+<text x="37" y="381" font-size="11" font-weight="400" fill="#7a6234">显示「推荐内容加载失败」，停止自动请求。</text>
+<text x="37" y="400" font-size="11" font-weight="400" fill="#7a6234">用户可点「重新加载」，不在后台反复重试。</text>
+<rect x="418" y="333" width="380" height="88" rx="10" fill="#f4f2f5" stroke="#c3bcc6"/>
+<text x="433" y="357" font-size="12.5" font-weight="700" fill="#4a4450">通常只需打开首页</text>
+<text x="433" y="381" font-size="11" font-weight="400" fill="#4a4450">访客无需先登录，也不必等分区推荐失败再换榜。</text>
+<text x="433" y="400" font-size="11" font-weight="400" fill="#4a4450">已核对公网发布文件；访客实际播放效果待确认。</text>
+</svg>

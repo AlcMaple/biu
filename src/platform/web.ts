@@ -1,3 +1,6 @@
+import type { PlaybackHosts } from "@/common/utils/playback-memory";
+import type { WebPlaybackClient } from "@shared/web-playback-memory";
+
 import { isOfflineDemo, isSandbox } from "@/common/offline-demo";
 import {
   getWebNeteaseLyrics,
@@ -57,6 +60,7 @@ const getStorage = (): Storage | undefined => {
 async function webAlignRequest(req: AlignRequest): Promise<AlignResponse> {
   try {
     const res = await fetch(`${WEB_ALIGN_PROXY_ROOT}${req.path}`, {
+      redirect: "error",
       method: req.method,
       credentials: "same-origin",
       cache: "no-store",
@@ -73,6 +77,9 @@ async function webAlignRequest(req: AlignRequest): Promise<AlignResponse> {
     }
   } catch {
     return { status: 0, data: { error: { code: "CLIENT", message: "连不上歌词对齐服务，请检查网络" } } };
+  } finally {
+    if (process.env.BIU_SANDBOX === "true" && req.path.startsWith("/replacements/"))
+      window.dispatchEvent(new CustomEvent("review-counts", { detail: req.path }));
   }
 }
 
@@ -137,6 +144,31 @@ const accountPlaylistStores = [StoreNameMap.LocalFavorites, StoreNameMap.LocalFa
 const isAccountPlaylistStore = (name: StoreName) =>
   !isOfflineDemo && (accountPlaylistStores as readonly StoreName[]).includes(name);
 const accountKey = (mid: number, name: string) => `${STORE_KEY_PREFIX}account:${mid}:${name}`;
+const webPlaybackKey = (mid: number, client: WebPlaybackClient) => accountKey(mid, `playback-source:${client}`);
+
+export async function readLegacyWebPlaybackHosts(mid: number, client: WebPlaybackClient) {
+  try {
+    const database = await openDatabase();
+    if (!database) return;
+    const key = webPlaybackKey(mid, client);
+    if (await readIndexedValue<boolean>(database, `${key}:imported`)) return;
+    return await readIndexedValue<PlaybackHosts>(database, key);
+  } catch (error) {
+    console.warn("[web.store] 无法读取播放源记忆", error);
+    return undefined;
+  }
+}
+
+export async function markWebPlaybackHostsImported(mid: number, client: WebPlaybackClient) {
+  const database = await openDatabase();
+  if (!database) return;
+  try {
+    await writeIndexedValue(database, `${webPlaybackKey(mid, client)}:imported`, true);
+  } catch (error) {
+    console.warn("[web.store] 无法保存播放源记忆迁移状态", error);
+  }
+}
+
 const legacyClaimKey = `${STORE_KEY_PREFIX}legacy-playlists-claimed`;
 
 // 网页版本地歌单按账号各存一份，未登录时没有歌单（读出空、写入丢弃）。
@@ -330,6 +362,17 @@ const platform: Platform = {
     try {
       const target = new URL(url, window.location.href);
       if (target.protocol !== "http:" && target.protocol !== "https:") return false;
+      if (
+        process.env.BIU_SANDBOX === "true" &&
+        target.hostname === "www.bilibili.com" &&
+        target.pathname.startsWith("/video/BV171")
+      ) {
+        const { addToast } = await import("@heroui/react");
+        addToast({
+          title: "模拟打开 · " + target.pathname.split("/").pop() + " · P" + (target.searchParams.get("p") ?? 1),
+        });
+        return true;
+      }
       window.open(target.href, "_blank", "noopener,noreferrer");
       return true;
     } catch {
@@ -355,6 +398,8 @@ const platform: Platform = {
   alignLocalSong: async () => ({ status: 501, data: { error: { message: "请在桌面版对齐本地歌曲" } } }),
   getPlatform: getWebPlatform,
   setProxySettings: asyncNoop,
+  getPlaybackMediaStatus: async () => undefined,
+  probePlaybackSource: async () => undefined,
   updatePlaybackState: noop,
   onShortcutCommand: unsubscribe,
   registerShortcut: async () => false,
@@ -408,6 +453,10 @@ const platform: Platform = {
   readFancyPlayerSourceFile: async () => null,
   saveFancyPlayerThumb: async () => null,
   removeFancyPlayerThumb: async () => false,
+  prepareFancyVideo: async () => ({ kind: "error", message: "请在 Biu 桌面版导出视频" }),
+  writeFancyVideo: async () => false,
+  finishFancyVideo: async () => ({ kind: "error", message: "请在 Biu 桌面版导出视频" }),
+  cancelFancyVideo: asyncNoop,
   heartbeatDebugLog: async () => null,
   recognizeSong: async () => ({}),
   getDesktopSources: async () => [],

@@ -3,6 +3,7 @@ import React, { useState } from "react";
 import { addToast, Listbox, ListboxItem, Popover, PopoverContent, PopoverTrigger, Tooltip } from "@heroui/react";
 import { RiDownload2Fill, RiFileImageLine, RiFileMusicLine, RiFileVideoLine } from "@remixicon/react";
 
+import { useWebGuest } from "@/common/hooks/use-web-guest";
 import { isOfflineDemo } from "@/common/offline-demo";
 import AsyncButton from "@/components/async-button";
 import IconButton from "@/components/icon-button";
@@ -15,6 +16,8 @@ const MusicDownloadButton = () => {
   const playId = usePlayList(s => s.playId);
   const playItem = list.find(item => item.id === playId);
   const [isTooltipOpen, setIsTooltipOpen] = useState(false);
+
+  if (useWebGuest()) return null;
 
   const downloadAudio = async () => {
     await platform.addMediaDownloadTask({

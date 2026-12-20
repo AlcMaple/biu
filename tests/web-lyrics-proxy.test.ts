@@ -238,3 +238,16 @@ describe("Web 歌词 BFF", () => {
     expect(JSON.parse(state.body)).toEqual({ code: -504, message: "歌词服务响应超时" });
   });
 });
+
+it("识曲上游限流时保留 429，不重试或伪装成曲库无结果", async () => {
+  const fetchUpstream = vi.fn<typeof fetch>().mockResolvedValue(new Response("", { status: 429 }));
+  const handler = createWebLyricsProxyHandler({
+    fetch: fetchUpstream,
+    publicOrigin: ORIGIN,
+    logger: { warn: vi.fn(), error: vi.fn() },
+  });
+  const { response, state } = createResponse();
+  await handler(createRequest(`${WEB_LYRICS_PROXY_PATHS.neteaseAudioMatch}?duration=6&audioFP=abc%3D`), response);
+  expect(state.status).toBe(429);
+  expect(fetchUpstream).toHaveBeenCalledOnce();
+});

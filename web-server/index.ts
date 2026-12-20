@@ -46,6 +46,7 @@ export interface WebServerEnvironment {
   host: string;
   port: number;
   publicOrigin?: string;
+  playbackMemoryFile: string;
   staticRoot: string;
 }
 
@@ -92,6 +93,11 @@ export function readWebServerEnvironment(environment: NodeJS.ProcessEnv = proces
     host,
     port: parsePort(environment.BIU_WEB_PORT),
     publicOrigin,
+    playbackMemoryFile: path.resolve(
+      process.cwd(),
+      environment.BIU_WEB_PLAYBACK_MEMORY_FILE ||
+        path.join(os.homedir(), ".biu-web", "playback-memory", "sources.sqlite"),
+    ),
     staticRoot: path.resolve(process.cwd(), "dist/web"),
   };
 }

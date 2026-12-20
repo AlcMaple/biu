@@ -137,4 +137,20 @@ describe("Web lyrics-align BFF", () => {
     expect(needsLogin.status).toBe(401);
     expect(alignRequests).toHaveLength(1);
   });
+
+  it("推荐冷会话不换证，已有会话只转发一次", async () => {
+    const post = () =>
+      fetch(appOrigin + "/__biu_align/replacements/lookup", {
+        method: "POST",
+        headers: { Cookie: cookie, "Content-Type": "application/json" },
+        body: '{"groups":[]}',
+      });
+    expect((await post()).status).toBe(401);
+    expect([authCalls, alignRequests.length]).toEqual([0, 0]);
+    await fetch(appOrigin + "/__biu_align/me", { headers: { Cookie: cookie } });
+    alignRequests = [];
+    expireFirst = true;
+    expect((await post()).status).toBe(401);
+    expect([authCalls, alignRequests.length]).toEqual([1, 1]);
+  });
 });

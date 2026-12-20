@@ -9,6 +9,7 @@ import type { WorkerOutput } from "./result.js";
 import { config } from "./config.js";
 import { AlignError, isAlignErrorCode } from "./errors.js";
 import { readJson } from "./json-file.js";
+import { grouped, stopWorker } from "./worker-process.js";
 
 // src/lib 和 dist/lib 都在包根下两层
 const SCRIPT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../worker/align.py");
@@ -18,7 +19,7 @@ export type RunWorker = (
   audio: string,
   lines: LyricLine[],
   workdir: string,
-  opts?: { looseTimes?: boolean },
+  opts?: { looseTimes?: boolean; signal?: AbortSignal },
 ) => Promise<WorkerOutput>;
 
 export const runWorker: RunWorker = async (audio, lines, workdir, opts) => {
@@ -30,13 +31,19 @@ export const runWorker: RunWorker = async (audio, lines, workdir, opts) => {
   );
   const stderr: string[] = [];
   const code = await new Promise<number | "timeout">((resolve, reject) => {
+    const signal = opts?.signal;
+    signal?.throwIfAborted();
     const child = spawn(config.pythonBin, [SCRIPT, audio, lyricsFile, outFile, workdir], {
+      detached: grouped,
       stdio: ["ignore", "ignore", "pipe"],
       // 模型权重缓存在部署用户的 ~/.cache/torch，worker 继承同一个 HOME
       env: { ...process.env, PYTHONUNBUFFERED: "1", ...(opts?.looseTimes ? { BIU_ALIGN_LOOSE_TIMES: "1" } : {}) },
     });
+    const abort = () => stopWorker(child);
+    signal?.addEventListener("abort", abort, { once: true });
+    child.once("close", () => signal?.removeEventListener("abort", abort));
     const timer = setTimeout(() => {
-      child.kill("SIGKILL");
+      stopWorker(child);
       resolve("timeout");
     }, config.jobTimeoutMs);
     child.stderr.setEncoding("utf8");

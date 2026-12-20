@@ -19,6 +19,13 @@ export const SANDBOX_IDENTITIES: SandboxIdentity[] = [
 // 页面里的沙盒菜单经 dev 中间件转给假 B 站控制面：确认扫码登录、开关故障
 export const SANDBOX_CONTROL_ROOT = "/__biu_sandbox";
 
+export type SandboxMusicAction = "pick-music" | "pick-folder" | "builtin";
+export interface SandboxMusicStatus {
+  source: "builtin" | "custom" | "synthetic";
+  count: number;
+  cancelled?: boolean;
+}
+
 export type SandboxFaultKind = "412" | "429" | "500" | "timeout" | "reset";
 
 export interface SandboxFault {
@@ -43,3 +50,6 @@ export const SANDBOX_VEIL_ID = "biu-sandbox-veil-el";
 export const SANDBOX_VEIL_STYLE =
   "position:fixed;inset:0;z-index:2147483647;background:rgb(23,24,26);transition:opacity 200ms ease;pointer-events:none";
 export const SANDBOX_VEIL_BOOT = `try{if(sessionStorage.getItem("${SANDBOX_VEIL_FLAG}")){var v=document.createElement("div");v.id="${SANDBOX_VEIL_ID}";v.style.cssText="${SANDBOX_VEIL_STYLE}";document.documentElement.appendChild(v)}}catch(e){}`;
+
+export type ReviewFault = "normal" | "removed" | "timeout" | "429";
+export type ReviewStats = { search: number; detail: number; detect: number; fault: ReviewFault };

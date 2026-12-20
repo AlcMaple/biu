@@ -4,6 +4,7 @@ import { persist } from "zustand/middleware";
 export interface FullScreenPlayerSettingsState {
   showLyrics: boolean;
   showSpectrum: boolean;
+  showFancySpectrum: boolean;
   showCover: boolean;
   showBlurredBackground: boolean;
   backgroundColor?: string;
@@ -24,6 +25,7 @@ interface Actions {
 const defaultSettings: FullScreenPlayerSettingsState = {
   showLyrics: true,
   showSpectrum: false,
+  showFancySpectrum: true,
   showCover: true,
   showBlurredBackground: true,
   backgroundColor: undefined,
@@ -46,6 +48,7 @@ export const useFullScreenPlayerSettings = create<FullScreenPlayerSettingsState 
       partialize: state => ({
         showLyrics: state.showLyrics,
         showSpectrum: state.showSpectrum,
+        showFancySpectrum: state.showFancySpectrum,
         showCover: state.showCover,
         showBlurredBackground: state.showBlurredBackground,
         backgroundColor: state.backgroundColor,

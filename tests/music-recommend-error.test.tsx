@@ -5,8 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const serviceMocks = vi.hoisted(() => ({
   getMusicComprehensiveWebRank: vi.fn(),
+  guest: false,
+  getPublicRegionRank: vi.fn(),
   getRegionFeedRcmd: vi.fn(),
 }));
+
+vi.mock("@/common/hooks/use-web-guest", () => ({ useWebGuest: () => serviceMocks.guest }));
 
 vi.mock("@heroui/react", () => ({
   addToast: vi.fn(),
@@ -61,6 +65,7 @@ vi.mock("@/service/music-comprehensive-web-rank", () => ({
 }));
 
 vi.mock("@/service/web-interface-region-feed-rcmd", () => ({
+  getPublicRegionRank: serviceMocks.getPublicRegionRank,
   getRegionFeedRcmd: serviceMocks.getRegionFeedRcmd,
 }));
 
@@ -164,6 +169,7 @@ describe("推荐页请求失败", () => {
   let root: Root;
 
   beforeEach(() => {
+    serviceMocks.guest = false;
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
     container = document.createElement("div");
     document.body.append(container);
@@ -193,6 +199,20 @@ describe("推荐页请求失败", () => {
     });
     await settle();
   };
+
+  it("Web 访客只取一次公开榜，不发送分区推荐请求", async () => {
+    serviceMocks.guest = true;
+    serviceMocks.getPublicRegionRank.mockResolvedValueOnce({
+      code: 0,
+      data: { list: [{ aid: 1, title: "音乐", pic: "http://example.com/a.jpg" }] },
+    });
+    await renderPage();
+    await settle(6);
+    expect(serviceMocks.getPublicRegionRank).toHaveBeenCalledWith("music");
+    expect(serviceMocks.getPublicRegionRank).toHaveBeenCalledTimes(1);
+    expect(serviceMocks.getRegionFeedRcmd).not.toHaveBeenCalled();
+    expect(container.querySelector('[data-testid="recommend-list"]')).toHaveAttribute("data-count", "1");
+  });
 
   it("首屏失败后停止自动翻页、收起 Spinner，并仅在用户重试后恢复", async () => {
     serviceMocks.getRegionFeedRcmd.mockRejectedValue({ code: "ERR_NETWORK" });

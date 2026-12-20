@@ -1,7 +1,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { create, type StoreApi, type UseBoundStore } from "zustand";
 
 import type { AutoLyricsResult } from "@/components/lyrics/auto-match";
@@ -32,6 +32,11 @@ const mocks = vi.hoisted(() => ({
       ) => Promise<AutoLyricsResult | null>
     >(),
   autoAlign: vi.fn(),
+  idleRequest: vi.fn(),
+  sendPlayback: vi.fn(),
+  createAlignJob: vi.fn(),
+  getAlignJob: vi.fn(),
+  getPlayerPagelist: vi.fn(),
   searchNeteaseSongs: vi.fn<(params: SearchSongByNeteaseParams) => Promise<SearchSongByNeteaseResponse>>(),
   getNeteaseLyrics: vi.fn<(params: GetLyricsByNeteaseParams) => Promise<GetLyricsByNeteaseResponse>>(),
   searchLrclibLyrics: vi.fn(async () => []),
@@ -48,6 +53,9 @@ interface PlayListState {
 }
 
 const usePlayListMock = vi.hoisted(() => ({ store: undefined as unknown as UseBoundStore<StoreApi<PlayListState>> }));
+const audioMock = vi.hoisted(() =>
+  Object.assign(new EventTarget(), { paused: true, seeking: false, ended: false, currentTime: 0, readyState: 0 }),
+);
 
 vi.mock("@/store/play-list", () => {
   usePlayListMock.store = create<PlayListState>()((_set, get) => ({
@@ -56,7 +64,7 @@ vi.mock("@/store/play-list", () => {
     isPlaying: true,
     getPlayItem: () => get().list.find(item => item.id === get().playId),
   }));
-  return { audio: { paused: true, seeking: false, currentTime: 0 }, usePlayList: usePlayListMock.store };
+  return { audio: audioMock, usePlayList: usePlayListMock.store };
 });
 vi.mock("@/platform", () => ({
   default: {
@@ -69,6 +77,10 @@ vi.mock("@/platform", () => ({
   log: { warn: vi.fn(), info: vi.fn(), error: vi.fn() },
 }));
 vi.mock("@/service/lyrics-align", () => ({
+  idleRequest: mocks.idleRequest,
+  sendPlayback: mocks.sendPlayback,
+  createAlignJob: mocks.createAlignJob,
+  getAlignJob: mocks.getAlignJob,
   getPublishedLyrics: mocks.getPublishedLyrics,
   getRecognizedLyrics: mocks.getRecognizedLyrics,
   putRecognizedLyrics: mocks.putRecognizedLyrics,
@@ -76,9 +88,10 @@ vi.mock("@/service/lyrics-align", () => ({
   getScreenJob: mocks.getScreenJob,
   AlignApiError: class extends Error {},
 }));
+vi.mock("@/service/player-pagelist", () => ({ getPlayerPagelist: mocks.getPlayerPagelist }));
 vi.mock("@/service/ai-subtitle", () => ({ getAiSubtitle: mocks.getAiSubtitle }));
 const userMock = vi.hoisted(() => ({ user: { mid: 1 } as unknown }));
-vi.mock("@/store/user", () => ({ useUser: { getState: () => ({ user: userMock.user }) } }));
+vi.mock("@/store/user", () => ({ useUser: { subscribe: () => () => {}, getState: () => ({ user: userMock.user }) } }));
 vi.mock("@/components/lyrics/auto-match", async importOriginal => ({
   ...(await importOriginal<typeof import("@/components/lyrics/auto-match")>()),
   autoMatchLyrics: mocks.autoMatchLyrics,
@@ -91,7 +104,11 @@ vi.mock("@/pages/desktop-lyrics", () => ({ DESKTOP_LYRICS_CHANNEL: "test-desktop
 
 import { AUTO_MATCH_VERSION } from "@/components/lyrics/auto-match";
 import LyricsBroadcaster from "@/components/lyrics/broadcaster";
+import { startIdleLyrics } from "@/components/lyrics/idle";
+import { useLocalFavItemsStore as fav } from "@/store/local-fav-items";
 import { useLyricsState } from "@/store/lyrics-state";
+import { usePlaylistSession as session } from "@/store/playlist-session";
+import { StoreNameMap } from "@shared/store";
 
 class TestChannel {
   static current: TestChannel;
@@ -144,6 +161,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("BroadcastChannel", TestChannel);
+  Object.assign(audioMock, { paused: true, seeking: false, ended: false, currentTime: 0, readyState: 0 });
   usePlayListMock.store.setState({ playId: undefined, list: [], isPlaying: true });
   useLyricsState.getState().reset();
   cache = {};
@@ -200,6 +218,60 @@ it("matches and broadcasts lyrics with no lyrics panel mounted", async () => {
     expect.objectContaining({ type: "update", lines: useLyricsState.getState().lyrics, activeIndex: 0 }),
   );
   expect(cache[cacheKey(item)]).toMatchObject({ lyrics: hit.lyrics, source: "auto" });
+});
+
+it("preserves negative elapsed time at the first line throughout the intro", async () => {
+  audioMock.paused = false;
+  audioMock.readyState = HTMLMediaElement.HAVE_FUTURE_DATA;
+  audioMock.currentTime = 2;
+  await act(async () => root.render(<LyricsBroadcaster />));
+  await act(async () => {
+    useLyricsState.getState().setLyrics([{ time: 8000, text: "第一句歌词" }]);
+    useLyricsState.getState().setOffset(-500);
+  });
+  const { postMessage } = TestChannel.current;
+  expect(postMessage).toHaveBeenLastCalledWith(
+    expect.objectContaining({ activeIndex: 0, lineElapsedMs: -6500, clockRunning: true }),
+  );
+  audioMock.currentTime = 3;
+  TestChannel.current.request();
+  expect(postMessage).toHaveBeenLastCalledWith(expect.objectContaining({ lineElapsedMs: -5500, instrumental: false }));
+});
+
+it("updates the desktop clock immediately when audio waits or resumes", async () => {
+  audioMock.paused = false;
+  audioMock.readyState = HTMLMediaElement.HAVE_FUTURE_DATA;
+  audioMock.currentTime = 8.12;
+  await act(async () => root.render(<LyricsBroadcaster />));
+  await act(async () => useLyricsState.getState().setLyrics([{ time: 8000, text: "第一句歌词" }]));
+  const { postMessage } = TestChannel.current;
+  audioMock.readyState = HTMLMediaElement.HAVE_CURRENT_DATA;
+  audioMock.dispatchEvent(new Event("waiting"));
+  expect(postMessage).toHaveBeenLastCalledWith(
+    expect.objectContaining({ isPlaying: true, lineElapsedMs: expect.closeTo(120), clockRunning: false }),
+  );
+  audioMock.readyState = HTMLMediaElement.HAVE_FUTURE_DATA;
+  audioMock.dispatchEvent(new Event("playing"));
+  expect(postMessage).toHaveBeenLastCalledWith(expect.objectContaining({ clockRunning: true }));
+});
+
+it("broadcasts explicit and legacy instrumental notices without treating a mixed lyric as instrumental", async () => {
+  await act(async () => root.render(<LyricsBroadcaster />));
+  const { postMessage } = TestChannel.current;
+  await act(async () => useLyricsState.getState().setEmptySelection("instrumental"));
+  expect(postMessage).toHaveBeenLastCalledWith(expect.objectContaining({ lines: [], instrumental: true }));
+  await act(async () => {
+    useLyricsState.getState().setEmptySelection(null);
+    useLyricsState.getState().setLyrics([{ time: 0, text: "纯音乐，请欣赏" }]);
+  });
+  expect(postMessage).toHaveBeenLastCalledWith(expect.objectContaining({ instrumental: true }));
+  await act(async () =>
+    useLyricsState.getState().setLyrics([
+      { time: 0, text: "纯音乐，请欣赏" },
+      { time: 5000, text: "开始唱歌" },
+    ]),
+  );
+  expect(postMessage).toHaveBeenLastCalledWith(expect.objectContaining({ instrumental: false }));
 });
 
 const login = hit;
@@ -461,6 +533,64 @@ it("keeps manually adopted lyrics even when the server has a published version",
   expect(mocks.setStore).not.toHaveBeenCalled();
 });
 
+it("updates published word times with the same lyrics hash and keeps the user's offset", async () => {
+  const item = track();
+  const oldLine = { start: 68.371, text: "Fireflies", words: [{ text: "Fireflies", start: 68.371 }], score: 0.28 };
+  const updatedLine: AlignedLyricLine = {
+    ...oldLine,
+    start: 68.406,
+    end: 70.043,
+    words: [
+      { text: "Fire", start: 68.406 },
+      { text: "flies", start: 69.346, continuesWord: true },
+    ],
+  };
+  cache[cacheKey(item)] = {
+    lyrics: "[01:08.37]Fireflies",
+    source: "approved",
+    offset: 120,
+    alignment: { lyricsHash: "h", lines: [oldLine] },
+  };
+  mocks.getPublishedLyrics.mockResolvedValue({
+    alignment: { lyricsHash: "h", lines: [updatedLine] },
+    source: "approved",
+  } as never);
+
+  await act(async () => root.render(<LyricsBroadcaster />));
+  await select(item);
+
+  const updated = cache[cacheKey(item)];
+  expect(updated.alignment?.lines).toEqual([updatedLine]);
+  expect(updated.preAlign).toBeUndefined();
+  expect(updated.offset).toBe(120);
+  expect(useLyricsState.getState().offset).toBe(120);
+  expect(TestChannel.current.postMessage).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      lines: [
+        {
+          time: 68_406,
+          end: 70_043,
+          text: "Fireflies",
+          words: [
+            { text: "Fire", time: 68_406 },
+            { text: "flies", time: 69_346, continuesWord: true },
+          ],
+        },
+      ],
+    }),
+  );
+
+  mocks.getPublishedLyrics.mockResolvedValueOnce({ alignment: null, source: null });
+  await select(track());
+  mocks.getPublishedLyrics.mockResolvedValue({
+    alignment: { lyricsHash: "h", lines: [oldLine] },
+    source: "approved",
+  } as never);
+  await select(item);
+  expect(cache[cacheKey(item)].alignment?.lines).toEqual([updatedLine]);
+  expect(mocks.setStore).toHaveBeenCalledTimes(1);
+});
+
 it.each(["manual", "aligned", undefined] as const)(
   "preserves existing user-chosen lyrics (%s) on matcher upgrades",
   async source => {
@@ -657,4 +787,131 @@ it("a lyric match already in flight never replaces an instrumental mark", async 
   expect(mocks.setStore).not.toHaveBeenCalled();
   expect(mocks.autoAlign).not.toHaveBeenCalled();
   expect(useLyricsState.getState().lyrics).toEqual([]);
+});
+
+describe("闲时处理真实收藏 store → 缓存 → 首播", () => {
+  const song = { bvid: "BV13LFNzmEHG", cid: "1", title: "未播放的歌", duration: 180, type: 2, rid: 1 };
+  const key = cacheKey({ ...song, id: "1" });
+  const aligned = {
+    lyricsHash: "h1",
+    lines: [{ start: 1, score: 0.7, text: "当前歌曲", words: [{ start: 1, text: "当前歌曲" }] }],
+  };
+  let dispose: (() => void) | undefined;
+  const add = (cid = "1", folder = 1) => fav.getState().addItem(folder, { ...song, cid, rid: cid });
+  beforeEach(async () => {
+    session.setState({ mid: 1, ready: false });
+    fav.setState({ folderItems: {} });
+    userMock.user = { mid: 1, isLogin: true };
+    mocks.setStore.mockImplementation(async (name, value) => {
+      if (name === StoreNameMap.LyricsCache) cache = JSON.parse(JSON.stringify(value)) as Record<string, MusicLyrics>;
+    });
+    mocks.idleRequest.mockResolvedValue({ token: "lease" });
+    mocks.sendPlayback.mockResolvedValue({ ok: true });
+    mocks.createAlignJob.mockResolvedValue({ id: "j", state: "running" });
+    mocks.getAlignJob.mockResolvedValue({ state: "done", alignment: aligned });
+    mocks.autoMatchLyrics.mockResolvedValue(hit);
+    await advance(1);
+    dispose = startIdleLyrics();
+  });
+  afterEach(() => {
+    dispose?.();
+    session.setState({ mid: null, ready: false });
+  });
+  it("在线收藏不由客户端领取，空缓存首次播放直接采用服务端提前发布的版本", async () => {
+    add();
+    add("1", 2);
+    session.setState({ ready: true });
+    await advance(30000);
+    expect(mocks.idleRequest).not.toHaveBeenCalled();
+    expect(mocks.getPlayerPagelist).not.toHaveBeenCalled();
+    expect(cache[key]).toBeUndefined();
+    mocks.getPublishedLyrics.mockResolvedValue({ alignment: aligned, source: "auto" } as unknown as {
+      alignment: null;
+      source: null;
+    });
+    await act(async () => root.render(<LyricsBroadcaster />));
+    await select({ ...song, id: "first" });
+    audioMock.paused = false;
+    audioMock.dispatchEvent(new Event("play"));
+    await advance(10000);
+    expect(useLyricsState.getState().lyrics[0]).toMatchObject({ time: 1000, text: "当前歌曲" });
+    expect(mocks.autoMatchLyrics).not.toHaveBeenCalled();
+    expect(mocks.createAlignJob).not.toHaveBeenCalled();
+    expect(mocks.autoAlign).not.toHaveBeenCalled();
+    expect(cache[key].alignment).toEqual(aligned);
+    expect(mocks.sendPlayback).toHaveBeenCalledWith(
+      expect.objectContaining({ playing: true, bvid: song.bvid, cid: "1" }),
+    );
+  });
+  it.each(["手选", "还原", "改偏移", "纯音乐", "无歌词"])("等待共享版本时%s，晚到结果不覆盖", async action => {
+    const delayed = deferred<{ alignment: null; source: null }>();
+    mocks.getPublishedLyrics.mockReturnValueOnce(delayed.promise);
+    await act(async () => root.render(<LyricsBroadcaster />));
+    await select({ ...song, id: "first" });
+    if (action === "手选") cache[key] = { lyrics: "自己选", source: "manual" };
+    if (action === "还原") cache[key] = { lyrics: "还原", noAutoAlign: true };
+    if (action === "改偏移") cache[key] = { offset: 600 };
+    if (action === "纯音乐") cache[key] = { instrumental: true };
+    if (action === "无歌词") cache[key] = { noLyrics: true };
+    const snapshot = JSON.stringify(cache);
+    await act(async () =>
+      delayed.resolve({ alignment: aligned, source: "auto" } as unknown as { alignment: null; source: null }),
+    );
+    await advance(5000);
+    expect(JSON.stringify(cache)).toBe(snapshot);
+  });
+  it("本地文件仅查标题，不提交文件和路径", async () => {
+    fav.getState().addItem(1, { ...song, source: "local", audioUrl: "file:///private/secret.wav" });
+    session.setState({ ready: true });
+    await advance(10000);
+    expect(cache["local-1"].lyrics).toBe(hit.lyrics);
+    expect(mocks.createAlignJob).not.toHaveBeenCalled();
+    expect(mocks.getRecognizedLyrics).not.toHaveBeenCalled();
+    expect(JSON.stringify(mocks.idleRequest.mock.calls)).not.toContain("secret");
+  });
+  it.each(["删除", "换账号"])("搜本机文件时%s，晚到结果不覆盖", async action => {
+    const pending = deferred<AutoLyricsResult>();
+    mocks.autoMatchLyrics.mockReturnValueOnce(pending.promise);
+    fav.getState().addItem(1, { ...song, source: "local" });
+    session.setState({ ready: true });
+    await advance(2600);
+    expect(mocks.autoMatchLyrics).toHaveBeenCalledTimes(1);
+    if (action === "删除") fav.getState().removeItem(1, 1);
+    else session.setState({ mid: 2, ready: false });
+    pending.resolve(hit);
+    await advance(5000);
+    expect(cache["local-1"]).toBeUndefined();
+  });
+  it("本机查无写平台缓存，重启后不搜，到期恢复", async () => {
+    mocks.autoMatchLyrics.mockImplementationOnce(async (_t, _d, _c, outcome) => {
+      outcome!.exhausted = true;
+      return null;
+    });
+    fav.getState().addItem(1, { ...song, source: "local" });
+    session.setState({ ready: true });
+    await advance(3000);
+    expect(cache["local-1"].autoMissing?.v).toBe(AUTO_MATCH_VERSION);
+    expect(cache["local-1"].noLyrics).toBeUndefined();
+    dispose?.();
+    dispose = startIdleLyrics();
+    await advance(10000);
+    expect(mocks.autoMatchLyrics).toHaveBeenCalledTimes(1);
+    await advance(3 * 86400000);
+    expect(mocks.autoMatchLyrics).toHaveBeenCalledTimes(2);
+    expect(cache["local-1"].autoMissing).toBeUndefined();
+  });
+  it("远端已有同版搜词，首播复用它的结果", async () => {
+    mocks.getRecognizedLyrics
+      .mockResolvedValueOnce({ recognized: null, v: null, missingUntil: null, searching: AUTO_MATCH_VERSION })
+      .mockResolvedValue({
+        recognized: { from: "netease", lyrics: hit.lyrics, tLyrics: null },
+        v: AUTO_MATCH_VERSION,
+        missingUntil: null,
+      });
+    await act(async () => root.render(<LyricsBroadcaster />));
+    await select({ ...song, id: "join" });
+    await advance(4000);
+    expect(mocks.autoMatchLyrics).not.toHaveBeenCalled();
+    expect(useLyricsState.getState().lyrics[0].text).toBe("当前歌曲");
+  });
 });

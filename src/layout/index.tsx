@@ -12,6 +12,7 @@ import Fallback from "@/components/error-fallback";
 import FavoritesSelectModal from "@/components/favorites-select-modal";
 import FullScreenPlayer from "@/components/full-screen-player";
 import LyricsBroadcaster from "@/components/lyrics/broadcaster";
+import { startIdleLyrics } from "@/components/lyrics/idle";
 import PlayListDrawer from "@/components/music-playlist-drawer";
 import ReleaseNoteModal from "@/components/release-note-modal";
 import VideoPagesDownloadSelectModal from "@/components/video-pages-download-select-modal";
@@ -54,6 +55,7 @@ const Layout = () => {
   // 用可见视口高度钉住根容器高度，专治 iOS Chrome 底部工具栏遮住播放栏（详见 use-app-height）。
   // 放在启动同步之后，保持启动失败日志与同步初始化作为 Layout 的首个副作用。
   useAppHeight();
+  useEffect(startIdleLyrics, []);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -104,6 +106,11 @@ const Layout = () => {
               >
                 <Navbar />
               </div>
+              {SandboxIdentitySwitcher && (
+                <Suspense>
+                  <SandboxIdentitySwitcher />
+                </Suspense>
+              )}
               {/* 根文档滚动时播放栏是 fixed 的，底部留出它的常量高度，最后一行才能滚到它上面 */}
               <div
                 className={clx("flex-1", {
@@ -111,7 +118,15 @@ const Layout = () => {
                   "pb-[calc(88px+var(--safe-bottom)+12px)]": documentScroll,
                 })}
               >
-                <Outlet />
+                <Suspense
+                  fallback={
+                    <div role="status" className="p-4 text-center">
+                      加载中…
+                    </div>
+                  }
+                >
+                  <Outlet />
+                </Suspense>
               </div>
             </div>
           </div>
@@ -135,11 +150,6 @@ const Layout = () => {
       <PlayListDrawer />
       <FullScreenPlayer />
       <LyricsBroadcaster />
-      {SandboxIdentitySwitcher && (
-        <Suspense>
-          <SandboxIdentitySwitcher />
-        </Suspense>
-      )}
     </ErrorBoundary>
   );
 };

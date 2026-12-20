@@ -17,7 +17,7 @@ interface AlignedLyricLine {
   start: number;
   end?: number;
   text: string;
-  words: { text: string; start: number }[];
+  words: { text: string; start: number; continuesWord?: true }[];
   score: number;
   repaired?: true;
   /** 同一句的译文 / 罗马音，不参与对齐，显示在这一行下面 */
@@ -102,6 +102,7 @@ interface AlignPublished {
 
 // 客户端自动识别出的歌词（未对齐），或五个渠道都查过确实没有的标记；v 是自动匹配算法版本
 interface AlignRecognized {
+  searching?: number;
   recognized: {
     lyrics: string;
     tLyrics: string | null;
@@ -193,4 +194,19 @@ interface FeedbackItem {
   reply?: string;
   createdAt: number;
   reviewedAt?: number;
+}
+
+interface ReplacementCandidate {
+  pageCount?: number;
+  bvid: string;
+  aid?: number;
+  cid?: string;
+  title: string;
+  duration: number;
+  page?: number;
+  partTitle?: string;
+  ownerName?: string;
+  lyricsHash?: string;
+  approvedAt?: number;
+  source?: "auto" | "admin" | "upload";
 }

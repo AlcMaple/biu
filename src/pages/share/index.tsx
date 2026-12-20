@@ -4,6 +4,7 @@ import { useLocation, useNavigate, useParams } from "react-router";
 import { Button, Spinner } from "@heroui/react";
 import { RiPlayFill } from "@remixicon/react";
 
+import { isStaticDemo } from "@/common/offline-demo";
 import { isValidBvid, parseShareParams } from "@/common/utils/share";
 import { formatUrlProtocol } from "@/common/utils/url";
 import Image from "@/components/image";
@@ -62,7 +63,9 @@ const Share = () => {
       )
       .then(() => {
         // 同一首已在本机播放器里时 play() 只会恢复播放，进度要显式拨回开头
-        if (usePlayList.getState().getAudio().currentTime > 1) usePlayList.getState().seek(0);
+        const player = usePlayList.getState();
+        const item = player.getPlayItem();
+        if (item?.bvid === data.bvid && item.cid === cid && player.getAudio().currentTime > 1) player.seek(0);
       });
   }, []);
 
@@ -72,6 +75,7 @@ const Share = () => {
       return;
     }
     let cancelled = false;
+    let stopListening: (() => void) | undefined;
     setState({ status: "loading" });
     const { cid: wantedCid, pageIndex } = parseShareParams(search);
     getWebInterfaceView({ bvid })
@@ -84,9 +88,18 @@ const Share = () => {
           });
           return;
         }
+        if (res.data.bvid !== bvid) {
+          setState({ status: "error", message: "视频信息与分享链接不符，请向分享的人确认链接" });
+          return;
+        }
         const pages = res.data.pages;
-        const page =
-          pages.find(item => String(item.cid) === wantedCid) ?? pages.find(item => item.page === pageIndex) ?? pages[0];
+        const page = new URLSearchParams(search).has("cid")
+          ? pages.find(item => String(item.cid) === wantedCid)
+          : (pages.find(item => item.page === pageIndex) ?? pages[0]);
+        if (!page) {
+          setState({ status: "error", message: "分享的分集不存在，请向分享的人确认链接" });
+          return;
+        }
         const cid = String(page.cid);
         setState({ status: "ready", data: res.data, cid });
         const key = `${bvid}:${cid}`;
@@ -94,20 +107,27 @@ const Share = () => {
           autoPlayed.current = key;
           // 浏览器可能拒绝无手势的自动播放，此时停在已加载状态，由下方按钮完成播放
           setSuppressAutoplayBlockedToast(true);
-          start(res.data, cid);
           // 落地页的重点是歌词：真的播起来了再展开全屏播放器；被浏览器拦下时留在这个页面，
           // 由页面上的「播放」按钮（真实手势）起播，而不是盖一个没在播放的全屏页再弹报错
-          const unsubscribe = usePlayList.subscribe(s => {
-            if (!s.isPlaying) return;
+          const initial = usePlayList.getState().getPlayItem();
+          const sameTrack = initial?.bvid === bvid && initial.cid === cid;
+          const unsubscribe = usePlayList.subscribe((s, previous) => {
+            // 切歌时上一首的播放标记可能短暂保留；离线演示则在入队时同步起播。
+            if (!s.isPlaying || (!isStaticDemo && previous.isPlaying && !sameTrack)) return;
+            const item = s.getPlayItem();
+            if (item?.bvid !== bvid || item.cid !== cid) return;
             cleanup();
             useModalStore.getState().openFullScreenPlayer();
           });
           const timer = window.setTimeout(() => cleanup(), 5000);
           const cleanup = () => {
+            stopListening = undefined;
             unsubscribe();
             window.clearTimeout(timer);
             setSuppressAutoplayBlockedToast(false);
           };
+          stopListening = cleanup;
+          start(res.data, cid);
         }
       })
       .catch(error => {
@@ -115,6 +135,7 @@ const Share = () => {
       });
     return () => {
       cancelled = true;
+      stopListening?.();
     };
   }, [bvid, search, start]);
 

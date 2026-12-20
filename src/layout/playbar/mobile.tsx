@@ -1,7 +1,12 @@
-import { useMemo } from "react";
-
 import { Card, Slider } from "@heroui/react";
-import { RiMusic2Line, RiPauseCircleFill, RiPlayCircleFill, RiSkipBackFill, RiSkipForwardFill } from "@remixicon/react";
+import {
+  RiCloseLine,
+  RiMusic2Line,
+  RiPauseCircleFill,
+  RiPlayCircleFill,
+  RiSkipBackFill,
+  RiSkipForwardFill,
+} from "@remixicon/react";
 
 import IconButton from "@/components/icon-button";
 import Image from "@/components/image";
@@ -11,20 +16,23 @@ import SleepTimerButton from "@/components/sleep-timer";
 import { useModalStore } from "@/store/modal";
 import { usePlayList } from "@/store/play-list";
 import { usePlayProgress } from "@/store/play-progress";
+import { useReplacementPreview } from "@/store/replacement-preview";
+
+import { useBarTrack } from "./use-bar-track";
 
 const MobilePlayBar = () => {
   const list = usePlayList(s => s.list);
-  const playId = usePlayList(s => s.playId);
-  const togglePlay = usePlayList(s => s.togglePlay);
+  const preview = useReplacementPreview(s => s.active);
+  const togglePlay = usePlayList(s => preview?.toggle ?? s.togglePlay);
   const next = usePlayList(s => s.next);
   const prev = usePlayList(s => s.prev);
-  const isPlaying = usePlayList(s => s.isPlaying);
-  const duration = usePlayList(s => s.duration);
-  const seek = usePlayList(s => s.seek);
-  const currentTime = usePlayProgress(s => s.currentTime);
+  const isPlaying = usePlayList(s => preview?.playing ?? s.isPlaying);
+  const duration = usePlayList(s => preview?.duration ?? s.duration);
+  const seek = usePlayList(s => preview?.seek ?? s.seek);
+  const currentTime = usePlayProgress(s => preview?.position ?? s.currentTime);
   const openFullScreen = useModalStore(s => s.openFullScreenPlayer);
 
-  const playItem = useMemo(() => list.find(item => item.id === playId), [list, playId]);
+  const { playItem, stop } = useBarTrack();
   const isEmptyPlayList = list.length === 0;
   const isSingle = list.length === 1;
 
@@ -42,7 +50,7 @@ const MobilePlayBar = () => {
         maxValue={duration || 0}
         value={currentTime}
         onChange={v => seek(v as number)}
-        isDisabled={isEmptyPlayList}
+        isDisabled={preview ? preview.loading : isEmptyPlayList}
         size="sm"
         className="px-1"
         classNames={{
@@ -53,17 +61,28 @@ const MobilePlayBar = () => {
         <div
           className="flex min-w-0 flex-1 items-center gap-2"
           onClick={() => {
-            if (playItem) openFullScreen();
+            if (playItem && !stop) openFullScreen();
           }}
         >
-          <Image
-            src={playItem?.pageCover || playItem?.cover}
-            width={44}
-            height={44}
-            radius="md"
-            emptyPlaceholder={<RiMusic2Line />}
-            params="672w_378h_1c.avif"
-          />
+          <div className="relative shrink-0">
+            <Image
+              src={playItem?.pageCover || playItem?.cover}
+              width={44}
+              height={44}
+              radius="md"
+              emptyPlaceholder={<RiMusic2Line />}
+              params="672w_378h_1c.avif"
+            />
+            {stop && (
+              <IconButton
+                aria-label="结束试听"
+                className="absolute inset-0 z-10 size-11 bg-black/40 text-white"
+                onPress={stop}
+              >
+                <RiCloseLine size={18} />
+              </IconButton>
+            )}
+          </div>
           <div className="flex min-w-0 flex-1 flex-col">
             <span className="truncate text-sm">{playItem?.pageTitle || playItem?.title || "未在播放"}</span>
             <span className="text-foreground-500 truncate text-xs">
@@ -73,11 +92,19 @@ const MobilePlayBar = () => {
         </div>
         {/* 顺序：上一首 / 播放 / 下一首 / 定时关闭 / 播放顺序 / 播放列表 */}
         <div className="flex flex-none items-center">
-          <IconButton radius="md" onPress={prev} isDisabled={isEmptyPlayList || isSingle} aria-label="上一首">
+          <IconButton
+            radius="md"
+            onPress={() => {
+              stop?.();
+              prev();
+            }}
+            isDisabled={isEmptyPlayList || isSingle}
+            aria-label="上一首"
+          >
             <RiSkipBackFill size={22} />
           </IconButton>
           <IconButton
-            isDisabled={isEmptyPlayList}
+            isDisabled={preview ? preview.loading : isEmptyPlayList}
             radius="full"
             onPress={togglePlay}
             className="size-11 min-w-11"
@@ -85,7 +112,15 @@ const MobilePlayBar = () => {
           >
             {isPlaying ? <RiPauseCircleFill size={40} /> : <RiPlayCircleFill size={40} />}
           </IconButton>
-          <IconButton radius="md" onPress={next} isDisabled={isEmptyPlayList || isSingle} aria-label="下一首">
+          <IconButton
+            radius="md"
+            onPress={() => {
+              stop?.();
+              next();
+            }}
+            isDisabled={isEmptyPlayList || isSingle}
+            aria-label="下一首"
+          >
             <RiSkipForwardFill size={22} />
           </IconButton>
           <SleepTimerButton />

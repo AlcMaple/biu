@@ -1,14 +1,21 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import type { ApiResponseTransformer } from "./api-proxy.js";
+import type { PlaybackMemoryDatabase } from "./playback-memory-db.js";
 
-import { BILIBILI_MEDIA_PROXY_PREFIX } from "../shared/bilibili-web-proxy.js";
+import {
+  BILIBILI_MEDIA_PROXY_PREFIX,
+  BILIBILI_MEDIA_SOURCE_REJECTED_HEADER,
+  BILIBILI_MEDIA_TOKEN_MISS_HEADER,
+} from "../shared/bilibili-web-proxy.js";
 import { resolveMediaRate } from "./media-pacer.js";
 import { isBilibiliMediaResponse, rewriteBilibiliMediaPayload } from "./media-response.js";
 import { MediaSessionStore } from "./media-session-store.js";
 import { MediaTokenStore } from "./media-token-store.js";
+import { preferRememberedMedia } from "./playback-memory.js";
 import {
   ProxyRequestError,
+  RejectedMediaRedirect,
   createUpstreamRequestHeaders,
   requestAndRelayStream,
   sendProxyJson,
@@ -25,9 +32,38 @@ const MAX_MEDIA_REDIRECTS = 3;
 // 3 Mbps 部署机的约 40%；单条流再快也只是让浏览器多囤缓冲，换来的是接口被挤超时
 const DEFAULT_MAX_MEDIA_RATE_BYTES = 160 * 1024;
 
+// 生产 UPOS 的 302 只换主机。边缘节点不可直接签发 token，也不能作为下一次跳转的起点。
+const dashEdges = new Map([
+  ["upos-sz-mirrorhw.bilivideo.com", "zz12.yirujs.com"],
+  ["upos-sz-mirrorhwo1.bilivideo.com", "zz13.yirujs.com"],
+  ["upos-sz-estghw.bilivideo.com", "zz10.yirujs.com"],
+]);
+
+export function isPairedDashRedirect(source: URL, target: URL) {
+  return (
+    isAllowedBilibiliMediaUrl(source) &&
+    source.pathname.startsWith("/upgcxcode/") &&
+    source.pathname.endsWith(".m4s") &&
+    target.protocol === "https:" &&
+    !target.username &&
+    !target.password &&
+    !target.port &&
+    !target.hash &&
+    dashEdges.get(source.hostname) === target.hostname &&
+    target.pathname === source.pathname &&
+    target.search === source.search
+  );
+}
+
+function sendRejectedSource(response: ServerResponse) {
+  response.setHeader(BILIBILI_MEDIA_SOURCE_REJECTED_HEADER, "1");
+  sendProxyJson(response, 422, { code: -422, message: "Media source redirect rejected" });
+}
+
 export interface MediaProxyRuntime {
   mediaSessions: MediaSessionStore;
   mediaTokens: MediaTokenStore;
+  playbackMemory?: PlaybackMemoryDatabase;
 }
 
 export interface BilibiliMediaProxyHandlerOptions extends MediaProxyRuntime {
@@ -35,6 +71,10 @@ export interface BilibiliMediaProxyHandlerOptions extends MediaProxyRuntime {
   /** 单条媒体流的速率上限（字节/秒）；0 关闭限速 */
   maxMediaRateBytes?: number;
   mapUpstreamForTest?: UpstreamMapper;
+  resolveAuthSessionId: (
+    request: IncomingMessage,
+    response: ServerResponse,
+  ) => string | undefined | Promise<string | undefined>;
 }
 
 export type BilibiliMediaProxyHandler = (
@@ -47,7 +87,8 @@ export function createMediaApiResponseTransformer(runtime: MediaProxyRuntime): A
   return {
     matches: isBilibiliMediaResponse,
     maxBytes: MAX_MEDIA_JSON_BYTES,
-    transform(body, { request, response, status }) {
+    transform(body, context) {
+      const { request, response, session, status } = context;
       // 风控 412 / 限流 429 回的是 HTML，不是 JSON；原样带着上游状态码交给前端，前端才能认出限流并停手，
       // 改成 502 会被当成普通故障继续重试
       if (status < 200 || status >= 300) return body;
@@ -61,8 +102,15 @@ export function createMediaApiResponseTransformer(runtime: MediaProxyRuntime): A
       let mediaSessionId: string | undefined;
       const rewritten = rewriteBilibiliMediaPayload(payload, (target, bandwidth) => {
         mediaSessionId ??= runtime.mediaSessions.resolveOrCreate(request, response);
-        return runtime.mediaTokens.register(target, mediaSessionId, bandwidth);
+        return runtime.mediaTokens.register(target, mediaSessionId, bandwidth, session?.sessionId);
       });
+      if (runtime.playbackMemory) {
+        try {
+          preferRememberedMedia(rewritten.payload, context, runtime.playbackMemory);
+        } catch (error) {
+          console.warn("[playback-memory] unable to read SQLite", error);
+        }
+      }
       return Buffer.from(JSON.stringify(rewritten.payload));
     },
   };
@@ -89,17 +137,25 @@ export function createBilibiliMediaProxyHandler(options: BilibiliMediaProxyHandl
     };
     request.once("aborted", abortUpstream);
     response.once("close", abortOnPrematureClose);
+    const token = matchBilibiliMediaProxyToken(request.url ?? "/");
+    const mediaSessionId = options.mediaSessions.resolve(request);
+    let authSessionId: string | undefined;
 
     try {
       const method = request.method ?? "GET";
       if (!MEDIA_METHODS.has(method)) throw new ProxyRequestError("Bilibili media method is not allowed", 405);
 
-      const token = matchBilibiliMediaProxyToken(request.url ?? "/");
-      const mediaSessionId = options.mediaSessions.resolve(request);
-      if (!token || !mediaSessionId) throw new ProxyRequestError("Bilibili media token was not found", 404);
-
-      const record = options.mediaTokens.resolveRecord(token, mediaSessionId);
-      if (!record) throw new ProxyRequestError("Bilibili media token was not found", 404);
+      if (token && mediaSessionId) authSessionId = await options.resolveAuthSessionId(request, response);
+      const record =
+        token && mediaSessionId ? options.mediaTokens.resolveRecord(token, mediaSessionId, authSessionId) : undefined;
+      if (!record) {
+        response.setHeader(BILIBILI_MEDIA_TOKEN_MISS_HEADER, "1");
+        throw new ProxyRequestError("Bilibili media token was not found", 404);
+      }
+      if (record.redirectRejected) {
+        sendRejectedSource(response);
+        return true;
+      }
 
       const input: UpstreamRequestInput = {
         body: Buffer.alloc(0),
@@ -113,12 +169,26 @@ export function createBilibiliMediaProxyHandler(options: BilibiliMediaProxyHandl
       };
       await requestAndRelayStream(input, response, {
         redirectsLeft: MAX_MEDIA_REDIRECTS,
-        validateRedirect: isAllowedBilibiliMediaUrl,
+        validateRedirect: (target, source) =>
+          isAllowedBilibiliMediaUrl(source) &&
+          (isAllowedBilibiliMediaUrl(target) || (source === record.target && isPairedDashRedirect(source, target))),
       });
     } catch (error) {
       if (controller.signal.aborted || response.writableEnded) return true;
       if (response.headersSent) {
         response.destroy(error instanceof Error ? error : undefined);
+        return true;
+      }
+      if (error instanceof RejectedMediaRedirect) {
+        // 原生媒体失败后会再读一次状态，复用拦截结果以免为同一个 token 再请求上游。
+        if (token && mediaSessionId) options.mediaTokens.rejectRedirect(token, mediaSessionId, authSessionId);
+        logger.warn("[web-media] blocked CDN redirect", {
+          timestamp: new Date().toISOString(),
+          reason: error.reason,
+          sourceHost: error.sourceHost,
+          destination: error.destination,
+        });
+        sendRejectedSource(response);
         return true;
       }
       if (error instanceof ProxyRequestError) {

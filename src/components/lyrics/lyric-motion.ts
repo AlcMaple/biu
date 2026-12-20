@@ -6,7 +6,6 @@ import type { LyricLine } from "@/store/lyrics-state";
 
 export const lyricTransition = { duration: 0.28, ease: [0.25, 0.75, 0.3, 1] } satisfies Transition;
 export const lyricScrollTransition = { ...lyricTransition, duration: 0.32 };
-export const fancyLyricTransition = { duration: 0.46, ease: [0.42, 0, 0.22, 1] } satisfies Transition;
 
 export function areAdjacentLyricLines(lines: LyricLine[], from: number, to: number) {
   if (from < 0 || to < 0 || from === to) return false;

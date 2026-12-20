@@ -1,3 +1,5 @@
+import { webPlaybackClientHeaders } from "@/common/utils/web-playback-client";
+
 import { apiRequest } from "./request";
 
 /**
@@ -174,6 +176,7 @@ export interface SupportFormat {
  */
 export const getPlayerPlayurl = (params: PlayerPlayurlRequestParams, config?: { signal?: AbortSignal }) => {
   return apiRequest.get<PlayerPlayurlResponse>("/x/player/wbi/playurl", {
+    headers: webPlaybackClientHeaders(),
     params,
     useWbi: true,
     signal: config?.signal,
