@@ -61,7 +61,7 @@ import { formatUrlProtocol } from "@/common/utils/url";
 import platform, { isElectron, log } from "@/platform";
 import { getAudioSongInfo } from "@/service/audio-song-info";
 import { getPlayerPagelist } from "@/service/player-pagelist";
-import { getWebInterfaceView } from "@/service/web-interface-view";
+import { getWebInterfaceView, type WebInterfaceViewData } from "@/service/web-interface-view";
 import { isAllowedBilibiliMediaUrl } from "@shared/bilibili-media-source";
 import {
   BILIBILI_MEDIA_TOKEN_MISS_HEADER,
@@ -196,7 +196,7 @@ interface Action {
   setShouldKeepPagesOrderInRandomPlayMode: (shouldKeep: boolean) => void;
 
   init: VoidFunction;
-  play: (params: PlayItem) => Promise<void>;
+  play: (params: PlayItem, loadedVideo?: WebInterfaceViewData) => Promise<void>;
   playListItem: (id: string) => Promise<void>;
   playList: (items: PlayItem[]) => Promise<void>;
   addToNext: (item: PlayItem) => void;
@@ -310,33 +310,33 @@ const getMVData = async (bvid: string, existing?: PlayData, signal?: AbortSignal
 
   const res = await getWebInterfaceView({ bvid });
   assertNotRateLimitedResponse(res, "view");
-  const hasMultiPart = (res?.data?.pages?.length ?? 0) > 1;
-
-  return (
-    res?.data?.pages?.map(item => ({
-      id: idGenerator(),
-      type: "mv" as PlayDataType,
-      bvid,
-      aid: String(res?.data?.aid),
-      cid: String(item.cid),
-      title: res?.data?.title,
-      cover: formatUrlProtocol(res?.data?.pic),
-      ownerName: res?.data?.owner?.name,
-      ownerMid: res?.data?.owner?.mid,
-      hasMultiPart,
-      // 元数据回查本就拉了 stat，顺手带上播放量，收藏时无需再查 infos
-      playCount: res?.data?.stat?.view,
-
-      pageIndex: item.page,
-      pageTitle: hasMultiPart ? item.part : res?.data?.title,
-      pageCover: hasMultiPart
-        ? formatUrlProtocol(item.first_frame || res?.data?.pic)
-        : formatUrlProtocol(res?.data?.pic),
-      totalPage: res?.data?.pages?.length,
-      duration: item.duration,
-    })) || []
-  );
+  return toVideoPlayData(bvid, res?.data);
 };
+
+function toVideoPlayData(bvid: string, data?: WebInterfaceViewData): PlayData[] {
+  if (!data?.pages?.length) return [];
+  const { pages } = data;
+  const hasMultiPart = pages.length > 1;
+  return pages.map(page => ({
+    id: idGenerator(),
+    type: "mv",
+    bvid,
+    aid: String(data.aid),
+    cid: String(page.cid),
+    title: data.title,
+    cover: formatUrlProtocol(data.pic),
+    ownerName: data.owner?.name,
+    ownerMid: data.owner?.mid,
+    hasMultiPart,
+    // 元数据回查本就拉了 stat，顺手带上播放量，收藏时无需再查 infos
+    playCount: data.stat?.view,
+    pageIndex: page.page,
+    pageTitle: hasMultiPart ? page.part : data.title,
+    pageCover: formatUrlProtocol(hasMultiPart ? page.first_frame || data.pic : data.pic),
+    totalPage: pages.length,
+    duration: page.duration,
+  }));
+}
 
 const getAudioData = async (sid: number) => {
   const res = await getAudioSongInfo({ sid });
@@ -1622,21 +1622,24 @@ export const usePlayList = create<State & Action>()(
         setShouldKeepPagesOrderInRandomPlayMode: shouldKeep => {
           set({ shouldKeepPagesOrderInRandomPlayMode: shouldKeep });
         },
-        play: async ({
-          type,
-          bvid,
-          sid,
-          title,
-          cover,
-          ownerName,
-          ownerMid,
-          id,
-          source,
-          audioUrl,
-          playCount,
-          duration,
-          cid: targetCid,
-        }: PlayItem) => {
+        play: async (
+          {
+            type,
+            bvid,
+            sid,
+            title,
+            cover,
+            ownerName,
+            ownerMid,
+            id,
+            source,
+            audioUrl,
+            playCount,
+            duration,
+            cid: targetCid,
+          }: PlayItem,
+          loadedVideo,
+        ) => {
           // 必须在任何 await 之前：手机浏览器的播放许可只在同步的手势阶段有效
           primeAudioForGesture();
           const { list, playId } = get();
@@ -1671,7 +1674,7 @@ export const usePlayList = create<State & Action>()(
 
           // 列表已存在（指定分集时精确匹配 cid，否则按 bvid/sid 匹配）
           const existItem = targetCid
-            ? list?.find(item => item.cid === targetCid)
+            ? list?.find(item => item.bvid === bvid && item.cid === targetCid)
             : list?.find(item => isSame(item, candidate));
           if (existItem) {
             if (targetCid) {
@@ -1760,10 +1763,13 @@ export const usePlayList = create<State & Action>()(
                     duration,
                   },
                 ];
-          // 补充缺失信息（有 targetCid 时也需要获取完整分集列表）
           if (!isLocal && (!cover || !ownerName || !ownerMid || targetCid)) {
             if (type === "mv" && bvid) {
-              playItem = await getMVData(bvid);
+              const pageIsLoaded =
+                targetCid &&
+                loadedVideo?.bvid === bvid &&
+                loadedVideo.pages?.some(page => String(page.cid) === targetCid);
+              playItem = pageIsLoaded ? toVideoPlayData(bvid, loadedVideo) : await getMVData(bvid);
             }
 
             if (type === "audio" && sid) {
