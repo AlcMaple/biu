@@ -196,6 +196,7 @@ function requestTransport(target: URL) {
 }
 
 export interface UpstreamRequestInput {
+  mediaLookup?: import("node:net").LookupFunction;
   acceptsGzip?: boolean;
   body: Buffer;
   headers: OutgoingHttpHeaders;
@@ -216,6 +217,7 @@ export function openUpstream(
   const request = requestTransport(actualTarget).request(
     actualTarget,
     {
+      ...(input.mediaLookup && !input.mapUpstreamForTest && { lookup: input.mediaLookup, family: 4 }),
       headers: input.headers,
       method: input.method,
       signal: input.signal,

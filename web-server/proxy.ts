@@ -57,7 +57,7 @@ export function createBilibiliProxyHandler(options: BilibiliProxyHandlerOptions 
     mapUpstreamForTest: options.mapUpstreamForTest,
     publicOrigin: options.publicOrigin,
     responseTransformer: composeApiResponseTransformers(
-      createMediaApiResponseTransformer(runtime),
+      createMediaApiResponseTransformer(runtime, options.logger),
       createGaiaApiResponseTransformer(),
     ),
     sessionProvider: sessionProvider ?? resolveSession,

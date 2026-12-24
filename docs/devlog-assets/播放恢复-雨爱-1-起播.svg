@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="948" height="404" viewBox="0 0 948 404" style="font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif">
+  <rect x="1" y="1" width="946" height="402" rx="14" fill="#fbfafb" stroke="#e2dcdf" />
+  <text x="24" y="32" fill="#282529" style="font-size:19px;font-weight:700">《雨爱》为什么停在起点？（1/2）</text>
+  <text x="24" y="55" fill="#756f73" style="font-size:12.5px;font-weight:400">B 站返回了 3 条音轨，但 9 个地址都没通过常规校验。更新后，同一首歌已在网页版实测起播。</text>
+  <text x="24" y="84" fill="#282529" style="font-size:14px;font-weight:700">听众看到的：同一首歌，更新前后有什么不同？</text>
+  <rect x="24" y="95" width="290" height="76" rx="10" fill="#eef4f8" stroke="#91adc1" />
+  <text x="38" y="116" fill="#36566d" style="font-size:12.5px;font-weight:700">从收藏夹点播</text>
+  <text x="38" y="135" fill="#36566d" style="font-size:11px;font-weight:400">曲名、封面和时长已经显示。</text>
+  <text x="38" y="154" fill="#36566d" style="font-size:11px;font-weight:400">这些信息来自歌单，不代表拿到了音频。</text>
+  <rect x="328" y="95" width="290" height="76" rx="10" fill="#fdeef0" stroke="#d99aa5" />
+  <text x="342" y="116" fill="#96434f" style="font-size:12.5px;font-weight:700">更新前 · 停在起点</text>
+  <text x="342" y="135" fill="#96434f" style="font-size:11px;font-weight:400">「无法获取音频播放链接」</text>
+  <text x="342" y="154" fill="#96434f" style="font-size:11px;font-weight:400">进度条没有向前走。</text>
+  <rect x="632" y="95" width="290" height="76" rx="10" fill="#edf7f1" stroke="#7fad91" />
+  <text x="646" y="116" fill="#316247" style="font-size:12.5px;font-weight:700">更新后 · 音乐响起</text>
+  <text x="646" y="135" fill="#316247" style="font-size:11px;font-weight:400">再次点播《雨爱》，听众确认能播放。</text>
+  <text x="646" y="154" fill="#316247" style="font-size:11px;font-weight:400">无需手动切换音质或选择线路。</text>
+  <text x="24" y="198" fill="#282529" style="font-size:14px;font-weight:700">背后发生了什么？</text>
+  <rect x="24" y="209" width="290" height="76" rx="10" fill="#eef4f8" stroke="#91adc1" />
+  <text x="38" y="230" fill="#36566d" style="font-size:12.5px;font-weight:700">取址成功</text>
+  <text x="38" y="249" fill="#36566d" style="font-size:11px;font-weight:400">B 站返回 3 条普通音轨。</text>
+  <text x="38" y="268" fill="#36566d" style="font-size:11px;font-weight:400">每条都有 3 个不同的候选地址。</text>
+  <rect x="328" y="209" width="290" height="76" rx="10" fill="#fdeef0" stroke="#d99aa5" />
+  <text x="342" y="230" fill="#96434f" style="font-size:12.5px;font-weight:700">常规线路全部被拒</text>
+  <text x="342" y="249" fill="#96434f" style="font-size:11px;font-weight:400">9 个地址经常规校验后剩下 0 个。</text>
+  <text x="342" y="268" fill="#96434f" style="font-size:11px;font-weight:400">还没开始读取音频，就已无路可选。</text>
+  <rect x="632" y="209" width="290" height="76" rx="10" fill="#edf7f1" stroke="#7fad91" />
+  <text x="646" y="230" fill="#316247" style="font-size:12.5px;font-weight:700">从原地址中选出受限备用线路</text>
+  <text x="646" y="249" fill="#316247" style="font-size:11px;font-weight:400">3 条音轨各有 1 个备用候选。</text>
+  <text x="646" y="268" fill="#316247" style="font-size:11px;font-weight:400">播放器选其中一条，按原音轨取流。</text>
+  <text x="24" y="313" fill="#282529" style="font-size:14px;font-weight:700">生产复测 · 12 月 25 日，北京时间</text>
+  <text x="24" y="339" fill="#316247" style="font-size:12.5px;font-weight:400">03:09:11 取址与媒体请求均返回 200，媒体响应记录为 7,597,523 字节。03:09:15 线路记忆写入成功。</text>
+  <text x="24" y="366" fill="#756f73" style="font-size:12.5px;font-weight:400">与《勇气》不同：那次是拿到地址后跳转被拒；这次在取址时就没有常规线路。起播成功不等于已验证整首连播。</text>
+</svg>

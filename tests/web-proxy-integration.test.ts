@@ -22,6 +22,9 @@ interface RecordedRequest {
   url: string;
 }
 
+const ONLY_MCDN =
+  "https://xy123x14x15x16xy.mcdn.bilivideo.cn:8082/v1/resource/upgcxcode/45/23/12345/12345-1-30280.m4s?os=mcdn&mcdnid=12345678&sign=abcdef&deadline=4102444800&upsig=" +
+  "a".repeat(32);
 const FILE_BYTES = Buffer.from("0123456789");
 const RANGE_TARGET = "https://upos-sz-mirror08h.bilivideo.com/upgcxcode/range.m4s";
 const REGIONAL_TARGET = "https://cn-gdjm-cm-01-01.bilivideo.com/upgcxcode/range.m4s";
@@ -72,6 +75,37 @@ describe("Web Bilibili BFF integration", () => {
       const url = new URL(request.url ?? "/", "http://mock.local");
 
       if (url.pathname === "/x/player/playurl") {
+        const scenario = url.searchParams.get("case") ?? "";
+        if (scenario.startsWith("only-")) {
+          const baseUrl =
+            scenario === "only-port"
+              ? ONLY_MCDN.replace(":8082", ":8083")
+              : scenario === "only-host"
+                ? ONLY_MCDN.replace(".cn:", ".cn.invalid:")
+                : scenario === "only-expired"
+                  ? ONLY_MCDN.replace("4102444800", "1000000000")
+                  : scenario === "only-chain"
+                    ? ONLY_MCDN + "&chain=1"
+                    : ONLY_MCDN;
+          const audio = [
+            {
+              id: 30280,
+              mimeType: "audio/mp4",
+              bandwidth: 231719,
+              baseUrl,
+              base_url: baseUrl,
+              backupUrl: [scenario === "only-backup" ? RANGE_TARGET : PCDN_TARGET],
+            },
+          ];
+          response.setHeader("Content-Type", "application/json");
+          response.end(
+            JSON.stringify({
+              code: scenario === "only-error" ? -412 : 0,
+              data: { dash: { audio, video: [{ baseUrl }] } },
+            }),
+          );
+          return;
+        }
         const cases = new Map([
           ["dash-chain", DASH_SOURCE + DASH_PATH + "&chain=1"],
           ["dash-edge", DASH_SOURCE + DASH_PATH],
@@ -187,6 +221,10 @@ describe("Web Bilibili BFF integration", () => {
         mappedTargets.push({ kind, target: target.toString() });
         const mapped = new URL(mockOrigin);
         mapped.pathname = target.pathname;
+        if (target.hostname.endsWith(".mcdn.bilivideo.cn"))
+          mapped.pathname = target.searchParams.has("chain")
+            ? "/upgcxcode/allowed-redirect.m4s"
+            : "/upgcxcode/range.m4s";
         if (target.origin === DASH_EDGE) {
           mapped.pathname = target.searchParams.has("chain")
             ? "/upgcxcode/allowed-redirect.m4s"
@@ -221,7 +259,7 @@ describe("Web Bilibili BFF integration", () => {
 
   async function issueMediaToken(mediaCase = "range") {
     const response = await fetch(
-      `${proxyOrigin}${BILIBILI_UPSTREAMS.api.proxyPrefix}/x/player/playurl?bvid=BV1&case=${mediaCase}`,
+      `${proxyOrigin}${BILIBILI_UPSTREAMS.api.proxyPrefix}/x/player/playurl?bvid=BV1&cid=${mediaCase === "only-cid" ? 99 : 12345}&case=${mediaCase}`,
     );
     const payload = (await response.json()) as {
       data: { dash: { audio: Array<{ backupUrl: string[]; baseUrl: string }> } };
@@ -351,6 +389,32 @@ describe("Web Bilibili BFF integration", () => {
     expect(auth.status).toBe(404);
     expect(mappedTargets).toHaveLength(before);
   });
+
+  it("serves the signed audio-only last resort with session-bound seek and no redirect", async () => {
+    const { mediaCookie, stream } = await issueMediaToken("only-mcdn");
+    expect(stream.baseUrl).toMatch(/^\//);
+    expect(JSON.stringify(stream)).not.toContain("upsig");
+    const url = proxyOrigin + stream.baseUrl;
+    expect((await fetch(url)).status).toBe(404);
+    const res = await fetch(url, { headers: { Cookie: mediaCookie, Range: "bytes=4-7" } });
+    expect(res.status).toBe(206);
+    expect(res.headers.get("content-range")).toBe("bytes 4-7/10");
+    expect(await res.text()).toBe("4567");
+    expect(mappedTargets.at(-1)?.target).toBe(ONLY_MCDN);
+    const chain = await issueMediaToken("only-chain");
+    expect((await fetch(proxyOrigin + chain.stream.baseUrl, { headers: { Cookie: chain.mediaCookie } })).status).toBe(
+      422,
+    );
+  });
+
+  it.each(["only-host", "only-port", "only-cid", "only-expired", "only-error", "only-backup"])(
+    "keeps restrictions for %s",
+    async name => {
+      const { stream } = await issueMediaToken(name);
+      expect(stream.baseUrl).toBe("");
+      expect(stream.backupUrl).toHaveLength(name === "only-backup" ? 1 : 0);
+    },
+  );
 
   it.each(["range", "regional"])(
     "relays byte ranges and Content-Range through %s CDN without exposing the target URL",

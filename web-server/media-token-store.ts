@@ -1,12 +1,14 @@
 import { createHash, randomBytes } from "node:crypto";
 
 import { BILIBILI_MEDIA_PROXY_PREFIX, BILIBILI_MEDIA_SOURCE_TOKEN_PREFIX } from "../shared/bilibili-web-proxy.js";
+import { matchesDashLastResort } from "./dash-last-resort.js";
 import { isAllowedBilibiliMediaUrl } from "./routes.js";
 
 export const DEFAULT_MEDIA_TOKEN_TTL_MS = 2 * 60 * 60 * 1000;
 const REDIRECT_REJECTED_TTL_MS = 30_000;
 
 interface MediaTokenRecord {
+  lastResort?: { cid: string; id: number };
   authSessionId?: string;
   bandwidth?: number;
   expiresAt: number;
@@ -49,6 +51,28 @@ export class MediaTokenStore {
 
   register(target: string, sessionId: string, bandwidth?: number, authSessionId?: string): string | undefined {
     if (!isAllowedBilibiliMediaUrl(target)) return undefined;
+    return this.issue(target, sessionId, bandwidth, authSessionId);
+  }
+
+  registerLastResort(
+    target: string,
+    cid: string,
+    id: number,
+    sessionId: string,
+    bandwidth?: number,
+    authSessionId?: string,
+  ) {
+    if (!matchesDashLastResort(target, cid, id)) return undefined;
+    return this.issue(target, sessionId, bandwidth, authSessionId, { cid, id });
+  }
+
+  private issue(
+    target: string,
+    sessionId: string,
+    bandwidth?: number,
+    authSessionId?: string,
+    lastResort?: MediaTokenRecord["lastResort"],
+  ) {
     this.deleteExpired();
 
     const now = this.now();
@@ -75,7 +99,7 @@ export class MediaTokenStore {
     let token = issueToken();
     while (this.tokens.has(token)) token = issueToken();
 
-    this.tokens.set(token, { authSessionId, bandwidth, expiresAt, sessionId, target });
+    this.tokens.set(token, { lastResort, authSessionId, bandwidth, expiresAt, sessionId, target });
     // 附带到期秒数：客户端据此判断旧地址是否该重新取址，而不是把同源地址视为永久有效
     return `${BILIBILI_MEDIA_PROXY_PREFIX}/${token}?e=${Math.floor(expiresAt / 1000)}`;
   }
@@ -95,12 +119,17 @@ export class MediaTokenStore {
     }
     if (record.sessionId !== sessionId) return undefined;
     if (record.authSessionId !== undefined && record.authSessionId !== authSessionId) return undefined;
-    if (!isAllowedBilibiliMediaUrl(record.target)) {
+    if (
+      record.lastResort
+        ? !matchesDashLastResort(record.target, record.lastResort.cid, record.lastResort.id)
+        : !isAllowedBilibiliMediaUrl(record.target)
+    ) {
       this.tokens.delete(token);
       return undefined;
     }
 
     return {
+      lastResort: record.lastResort,
       bandwidth: record.bandwidth,
       target: new URL(record.target),
       redirectRejected: (record.redirectRejectedUntil ?? 0) > this.now(),

@@ -8,6 +8,8 @@ import {
   BILIBILI_MEDIA_SOURCE_REJECTED_HEADER,
   BILIBILI_MEDIA_TOKEN_MISS_HEADER,
 } from "../shared/bilibili-web-proxy.js";
+import { createDashReporter } from "./dash-diagnostics.js";
+import { lastResortTracks, lookupDashNode } from "./dash-last-resort.js";
 import { resolveMediaRate } from "./media-pacer.js";
 import { isBilibiliMediaResponse, rewriteBilibiliMediaPayload } from "./media-response.js";
 import { MediaSessionStore } from "./media-session-store.js";
@@ -83,7 +85,11 @@ export type BilibiliMediaProxyHandler = (
   next?: ProxyNext,
 ) => Promise<boolean>;
 
-export function createMediaApiResponseTransformer(runtime: MediaProxyRuntime): ApiResponseTransformer {
+export function createMediaApiResponseTransformer(
+  runtime: MediaProxyRuntime,
+  logger: ProxyLogger = console,
+): ApiResponseTransformer {
+  const report = createDashReporter(detail => logger.warn("[web-media] playurl", detail));
   return {
     matches: isBilibiliMediaResponse,
     maxBytes: MAX_MEDIA_JSON_BYTES,
@@ -99,11 +105,25 @@ export function createMediaApiResponseTransformer(runtime: MediaProxyRuntime): A
         throw new ProxyRequestError("Bilibili play URL response was not valid JSON", 502);
       }
 
+      const reserve = lastResortTracks(payload, context.target);
       let mediaSessionId: string | undefined;
       const rewritten = rewriteBilibiliMediaPayload(payload, (target, bandwidth) => {
         mediaSessionId ??= runtime.mediaSessions.resolveOrCreate(request, response);
         return runtime.mediaTokens.register(target, mediaSessionId, bandwidth, session?.sessionId);
       });
+      for (const { track, value, cid, id } of reserve) {
+        mediaSessionId ??= runtime.mediaSessions.resolveOrCreate(request, response);
+        const token = runtime.mediaTokens.registerLastResort(
+          value,
+          cid,
+          id,
+          mediaSessionId,
+          typeof track.bandwidth === "number" ? track.bandwidth : undefined,
+          session?.sessionId,
+        );
+        if (token) track.baseUrl = track.base_url = token;
+      }
+      report(context.target, rewritten.payload, body, reserve.length);
       if (runtime.playbackMemory) {
         try {
           preferRememberedMedia(rewritten.payload, context, runtime.playbackMemory);
@@ -161,14 +181,21 @@ export function createBilibiliMediaProxyHandler(options: BilibiliMediaProxyHandl
         body: Buffer.alloc(0),
         headers: createUpstreamRequestHeaders(request, { body: Buffer.alloc(0), includeRange: true }),
         kind: "media",
+        mediaLookup: record.lastResort ? lookupDashNode : undefined,
         mapUpstreamForTest: options.mapUpstreamForTest,
         method,
         mediaRateBytes: maxMediaRate > 0 ? resolveMediaRate(record.bandwidth, maxMediaRate) : undefined,
         signal: controller.signal,
         target: record.target,
       };
+      if (record.lastResort && !request.headers.range?.startsWith("bytes=0-0")) {
+        response.once("finish", () => {
+          if (response.statusCode >= 400)
+            logger.warn("[web-media] last-resort", { ...record.lastResort, status: response.statusCode });
+        });
+      }
       await requestAndRelayStream(input, response, {
-        redirectsLeft: MAX_MEDIA_REDIRECTS,
+        redirectsLeft: record.lastResort ? 0 : MAX_MEDIA_REDIRECTS,
         validateRedirect: (target, source) =>
           isAllowedBilibiliMediaUrl(source) &&
           (isAllowedBilibiliMediaUrl(target) || (source === record.target && isPairedDashRedirect(source, target))),

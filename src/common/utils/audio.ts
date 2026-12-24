@@ -109,7 +109,6 @@ export async function getDashUrl(
     const bestVideoInfo = getUrlInfoRes?.data?.dash?.video?.[0];
     const videoUrl = collectDashUrls(bestVideoInfo)[0];
     const flacAudio = getUrlInfoRes?.data?.dash?.flac?.audio;
-    const dolbyAudio = getUrlInfoRes?.data?.dash?.dolby?.audio?.[0];
 
     if (audioQuality === "auto" || audioQuality === "lossless") {
       if (flacAudio) {
@@ -122,7 +121,8 @@ export async function getDashUrl(
           };
       }
 
-      if (dolbyAudio) {
+      const dolbyTracks = getUrlInfoRes?.data?.dash?.dolby?.audio;
+      for (const dolbyAudio of Array.isArray(dolbyTracks) ? dolbyTracks : []) {
         const source = describeDashAudio(dolbyAudio);
         if (source.audioUrl)
           return {

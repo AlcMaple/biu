@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 const disk: Record<string, any> = {};
 
 vi.mock("@/platform", () => ({
+  isElectron: true,
   default: {
     getStore: vi.fn(async (name: string) => disk[name] ?? null),
     setStore: vi.fn(async (name: string, value: any) => {

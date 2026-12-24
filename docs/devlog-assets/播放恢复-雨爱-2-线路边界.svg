@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="948" height="404" viewBox="0 0 948 404" style="font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif">
+  <rect x="1" y="1" width="946" height="402" rx="14" fill="#fbfafb" stroke="#e2dcdf" />
+  <text x="24" y="32" fill="#282529" style="font-size:19px;font-weight:700">什么时候才用备用线路？（2/2）</text>
+  <text x="24" y="55" fill="#756f73" style="font-size:12.5px;font-weight:400">常规线路优先。只有所有音轨都没有合规常规地址，才检查原响应里的特定 MCDN 音频地址。</text>
+  <text x="24" y="84" fill="#282529" style="font-size:14px;font-weight:700">先判断是否需要备用线路</text>
+  <rect x="24" y="95" width="290" height="76" rx="10" fill="#edf7f1" stroke="#7fad91" />
+  <text x="38" y="116" fill="#316247" style="font-size:12.5px;font-weight:700">有常规主源或备用源</text>
+  <text x="38" y="135" fill="#316247" style="font-size:11px;font-weight:400">沿用原来的音质和线路顺序。</text>
+  <text x="38" y="154" fill="#316247" style="font-size:11px;font-weight:400">即使登记失败，也不转用特殊线路。</text>
+  <rect x="328" y="95" width="290" height="76" rx="10" fill="#fff8e8" stroke="#d9bd85" />
+  <text x="342" y="116" fill="#7a6234" style="font-size:12.5px;font-weight:700">只有非常规地址</text>
+  <text x="342" y="135" fill="#7a6234" style="font-size:11px;font-weight:400">只看本次返回的普通音频轨。</text>
+  <text x="342" y="154" fill="#7a6234" style="font-size:11px;font-weight:400">不取视频，不把地址改到其他主机。</text>
+  <rect x="632" y="95" width="290" height="76" rx="10" fill="#fdeef0" stroke="#d99aa5" />
+  <text x="646" y="116" fill="#96434f" style="font-size:12.5px;font-weight:700">上游限流或服务异常</text>
+  <text x="646" y="135" fill="#96434f" style="font-size:11px;font-weight:400">停止自动请求，保留当前曲目。</text>
+  <text x="646" y="154" fill="#96434f" style="font-size:11px;font-weight:400">不靠切换线路反复尝试。</text>
+  <text x="24" y="198" fill="#282529" style="font-size:14px;font-weight:700">备用线路必须满足哪些条件？</text>
+  <rect x="24" y="209" width="290" height="76" rx="10" fill="#eef4f8" stroke="#91adc1" />
+  <text x="38" y="230" fill="#36566d" style="font-size:12.5px;font-weight:700">核对音频文件</text>
+  <text x="38" y="249" fill="#36566d" style="font-size:11px;font-weight:400">分集、音轨和文件路径必须匹配。</text>
+  <text x="38" y="268" fill="#36566d" style="font-size:11px;font-weight:400">签名字段齐全，地址仍在有效期内。</text>
+  <rect x="328" y="209" width="290" height="76" rx="10" fill="#eef4f8" stroke="#91adc1" />
+  <text x="342" y="230" fill="#36566d" style="font-size:12.5px;font-weight:700">核对连接目标</text>
+  <text x="342" y="249" fill="#36566d" style="font-size:11px;font-weight:400">只接受指定域名格式和端口。</text>
+  <text x="342" y="268" fill="#36566d" style="font-size:11px;font-weight:400">实际解析的公网地址须与节点名一致。</text>
+  <rect x="632" y="209" width="290" height="76" rx="10" fill="#eef4f8" stroke="#91adc1" />
+  <text x="646" y="230" fill="#36566d" style="font-size:12.5px;font-weight:700">只为当前会话转发</text>
+  <text x="646" y="249" fill="#36566d" style="font-size:11px;font-weight:400">浏览器只拿到本站临时地址。</text>
+  <text x="646" y="268" fill="#36566d" style="font-size:11px;font-weight:400">保留按段读取，拒绝继续跳转。</text>
+  <text x="24" y="313" fill="#282529" style="font-size:14px;font-weight:700">为什么不直接放开所有节点？</text>
+  <text x="24" y="339" fill="#7a6234" style="font-size:12.5px;font-weight:400">这类线路过去出现过卡顿。直接放开会让原本有稳定来源的歌曲也走上不稳定线路，换主机还可能导致签名失效。</text>
+  <text x="24" y="366" fill="#316247" style="font-size:12.5px;font-weight:400">常规歌曲照旧播放。若备用线路也不合规，就不使用它；临时取址失败不等于歌曲已下架。</text>
+</svg>
