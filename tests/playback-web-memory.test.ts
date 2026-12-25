@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { UserInfo } from "@/service/user-info";
 
 import { playbackMemoryKey, type PlaybackHosts } from "@/common/utils/playback-memory";
+import { log } from "@/platform";
 import { audio, usePlayList, type PlayData } from "@/store/play-list";
 import { getUserSessionSignal, useUser } from "@/store/user";
 import { BILIBILI_MEDIA_PROXY_PREFIX } from "@shared/bilibili-web-proxy";
@@ -53,6 +54,40 @@ describe("网页线路记忆回写", () => {
     useUser.getState().clear();
     vi.unstubAllGlobals();
     vi.useRealTimers();
+  });
+
+  it("等待时只计算播放头所在的连续缓冲，排除拖动和重复事件", () => {
+    usePlayList.setState({ list: [{ ...track, audioUrl: oldUrl }], playId: track.id });
+    const warn = vi.spyOn(log, "warn").mockImplementation(() => {});
+    const original = Object.getOwnPropertyDescriptors(audio);
+    try {
+      Object.defineProperties(audio, {
+        buffered: {
+          configurable: true,
+          value: { length: 2, start: (i: number) => [0, 90][i], end: (i: number) => [12, 100][i] },
+        },
+        paused: { configurable: true, value: false },
+        seeking: { configurable: true, writable: true, value: true },
+      });
+      audio.currentTime = 10;
+      audio.onplaying?.(new Event("playing"));
+      const wait = () => audio.onwaiting?.(new Event("waiting"));
+      wait();
+      expect(warn).not.toHaveBeenCalledWith("网页播放等待数据", expect.anything());
+      Object.defineProperty(audio, "seeking", { value: false });
+      wait();
+      wait();
+      const events = warn.mock.calls.filter(([name]) => name === "网页播放等待数据");
+      expect(events).toHaveLength(1);
+      expect(events[0][1]).toMatchObject({ bufferedAheadSeconds: 2, bufferedEnd: 100, cid: "1" });
+      expect(JSON.stringify(events)).not.toContain(oldUrl);
+    } finally {
+      for (const key of ["paused", "seeking", "buffered"] as const) {
+        if (original[key]) Object.defineProperty(audio, key, original[key]);
+        else Reflect.deleteProperty(audio, key);
+      }
+      warn.mockRestore();
+    }
   });
 
   it("播放进度前进才记录线路，失败时只移除失败的线路偏好", async () => {

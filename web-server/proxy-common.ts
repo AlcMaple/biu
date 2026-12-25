@@ -11,6 +11,8 @@ import https from "node:https";
 import { pipeline } from "node:stream/promises";
 import { constants, createGzip } from "node:zlib";
 
+import type { MediaTransfer } from "./media-transfer.js";
+
 import { createMediaPacer } from "./media-pacer.js";
 import { mapToSandboxUpstream } from "./sandbox-upstream.js";
 
@@ -196,6 +198,7 @@ function requestTransport(target: URL) {
 }
 
 export interface UpstreamRequestInput {
+  transfer?: MediaTransfer;
   mediaLookup?: import("node:net").LookupFunction;
   acceptsGzip?: boolean;
   body: Buffer;
@@ -259,10 +262,19 @@ export async function relayUpstreamStream(
     }
   }
   if (input.kind === "media" && input.mediaRateBytes) {
-    await pipeline(upstream, createMediaPacer(input.mediaRateBytes), downstream, { signal: input.signal });
+    const done = pipeline(
+      upstream,
+      createMediaPacer(input.mediaRateBytes, undefined, input.transfer?.pace),
+      downstream,
+      { signal: input.signal },
+    );
+    input.transfer?.observe(upstream, input.signal);
+    await done;
     return;
   }
-  await pipeline(upstream, downstream, { signal: input.signal });
+  const done = pipeline(upstream, downstream, { signal: input.signal });
+  input.transfer?.observe(upstream, input.signal);
+  await done;
 }
 
 export function requestAndRelayStream(

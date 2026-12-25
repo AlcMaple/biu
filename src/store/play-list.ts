@@ -547,7 +547,16 @@ const holdPendingSeekDisplay = (time: number) => {
  */
 let currentMountStartTime = 0;
 
-/** 已缓冲到的最靠后位置（秒）。用于区分「真卡死」和「还在慢慢下载」 */
+function continuousBufferSeconds(media: HTMLAudioElement) {
+  const { buffered, currentTime } = media;
+  // 拖动留下的远端缓冲段不能跨过缺口用于当前播放。
+  for (let i = 0; i < buffered.length; i++) {
+    if (buffered.start(i) <= currentTime && currentTime < buffered.end(i))
+      return Math.round((buffered.end(i) - currentTime) * 100) / 100;
+  }
+  return 0;
+}
+
 const bufferedEnd = () => (audio.buffered.length ? audio.buffered.end(audio.buffered.length - 1) : 0);
 
 /**
@@ -555,6 +564,7 @@ const bufferedEnd = () => (audio.buffered.length ? audio.buffered.end(audio.buff
  * srcKind：mse=走 MediaSource（blob）、direct=直连 http、none=无源。
  */
 const describeAudioState = () => ({
+  bufferedAheadSeconds: continuousBufferSeconds(audio),
   readyState: audio.readyState, // 0=无信息 … 4=可流畅播放
   networkState: audio.networkState, // 2=NETWORK_LOADING 正在下载
   bufferedEnd: Math.round(bufferedEnd() * 100) / 100,
@@ -621,6 +631,7 @@ interface MediaMount {
   playRequested: boolean;
   failed: boolean;
   hasPlayed?: boolean;
+  lastWaitLog?: number;
   playingFrom?: number;
   rememberedWebHost?: string;
   pendingSeek?: number;
@@ -1401,6 +1412,20 @@ export const usePlayList = create<State & Action>()(
             audio.onwaiting = () => {
               armStallWatchdog();
               checkDesktopWaiting();
+              if (
+                isElectron ||
+                sourceNeedsReload ||
+                !mediaMount.hasPlayed ||
+                audio.paused ||
+                !isBilibiliMediaProxyUrl(currentSourceUrl)
+              )
+                return;
+              if (audio.seeking || pendingSeekDisplayTime !== undefined || mediaMount.pendingSeek !== undefined) return;
+              const now = performance.now();
+              if (mediaMount.lastWaitLog !== undefined && now - mediaMount.lastWaitLog < 60000) return;
+              mediaMount.lastWaitLog = now;
+              const item = get().getPlayItem();
+              log.warn("网页播放等待数据", { bvid: item?.bvid, cid: item?.cid, ...describeAudioState() });
             };
             audio.onstalled = armStallWatchdog;
             const watchIosPlayback = () => {

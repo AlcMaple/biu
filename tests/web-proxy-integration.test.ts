@@ -25,6 +25,14 @@ interface RecordedRequest {
 const ONLY_MCDN =
   "https://xy123x14x15x16xy.mcdn.bilivideo.cn:8082/v1/resource/upgcxcode/45/23/12345/12345-1-30280.m4s?os=mcdn&mcdnid=12345678&sign=abcdef&deadline=4102444800&upsig=" +
   "a".repeat(32);
+const ONLY_EDGE_NB3 = ONLY_MCDN.replace(
+  "xy123x14x15x16xy.mcdn.bilivideo.cn",
+  "xy113x207x85x214xy.edge.mountaintoys.cn",
+).replace("12345-1-30280.m4s", "12345_nb3-1-30280.m4s");
+const ONLY_EDGE_4483 = ONLY_EDGE_NB3.replace(
+  "xy113x207x85x214xy.edge.mountaintoys.cn:8082/v1/resource",
+  "lnn8313b.edge.mountaintoys.cn:4483",
+);
 const FILE_BYTES = Buffer.from("0123456789");
 const RANGE_TARGET = "https://upos-sz-mirror08h.bilivideo.com/upgcxcode/range.m4s";
 const REGIONAL_TARGET = "https://cn-gdjm-cm-01-01.bilivideo.com/upgcxcode/range.m4s";
@@ -58,6 +66,7 @@ async function readBody(request: NodeJS.ReadableStream) {
 
 describe("Web Bilibili BFF integration", () => {
   const requests: RecordedRequest[] = [];
+  const warn = vi.fn();
   const mappedTargets: Array<{ kind: string; target: string }> = [];
   const updateFromSetCookie = vi.fn();
   let upstreamCancelled: (() => void) | undefined;
@@ -86,7 +95,15 @@ describe("Web Bilibili BFF integration", () => {
                   ? ONLY_MCDN.replace("4102444800", "1000000000")
                   : scenario === "only-chain"
                     ? ONLY_MCDN + "&chain=1"
-                    : ONLY_MCDN;
+                    : scenario === "only-slow"
+                      ? ONLY_MCDN + "&slow=1"
+                      : scenario === "only-broken"
+                        ? ONLY_MCDN + "&broken=1"
+                        : scenario === "only-edge-nb3"
+                          ? ONLY_EDGE_NB3
+                          : scenario === "only-edge-4483"
+                            ? ONLY_EDGE_4483
+                            : ONLY_MCDN;
           const audio = [
             {
               id: 30280,
@@ -178,7 +195,13 @@ describe("Web Bilibili BFF integration", () => {
         return;
       }
 
-      if (url.pathname === "/upgcxcode/slow.m4s") {
+      if (url.searchParams.has("broken")) {
+        response.writeHead(206, { "Content-Length": 10000 });
+        response.write("abc");
+        setTimeout(() => response.destroy(), 30);
+        return;
+      }
+      if (url.pathname === "/upgcxcode/slow.m4s" || url.searchParams.has("slow")) {
         response.statusCode = 206;
         response.setHeader("Accept-Ranges", "bytes");
         response.setHeader("Content-Range", "bytes 0-999999/1000000");
@@ -216,12 +239,15 @@ describe("Web Bilibili BFF integration", () => {
     mockOrigin = await listen(mockServer);
 
     const handler = createBilibiliProxyHandler({
-      logger: { error: vi.fn(), warn: vi.fn() },
+      logger: { error: vi.fn(), warn },
       mapUpstreamForTest(target, kind) {
         mappedTargets.push({ kind, target: target.toString() });
         const mapped = new URL(mockOrigin);
         mapped.pathname = target.pathname;
-        if (target.hostname.endsWith(".mcdn.bilivideo.cn"))
+        if (
+          target.hostname.endsWith(".mcdn.bilivideo.cn") ||
+          /^xy\d+(?:x\d+){3}xy\.edge\.mountaintoys\.cn$/.test(target.hostname)
+        )
           mapped.pathname = target.searchParams.has("chain")
             ? "/upgcxcode/allowed-redirect.m4s"
             : "/upgcxcode/range.m4s";
@@ -390,6 +416,35 @@ describe("Web Bilibili BFF integration", () => {
     expect(mappedTargets).toHaveLength(before);
   });
 
+  it("records only real reserve transfers, distinguishes seeks and never leaks the signed target", async () => {
+    const { mediaCookie, stream } = await issueMediaToken("only-mcdn");
+    warn.mockClear();
+    const read = async (range: string) => {
+      const response = await fetch(proxyOrigin + stream.baseUrl, { headers: { Cookie: mediaCookie, Range: range } });
+      await response.arrayBuffer();
+    };
+    await read("bytes=0-0");
+    expect(warn).not.toHaveBeenCalled();
+    await read("bytes=0-9");
+    await read("bytes=4-7");
+    await read("bytes=4-7");
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(warn).toHaveBeenCalledWith(
+      "[web-media] transfer",
+      expect.objectContaining({
+        cid: "12345",
+        id: 30280,
+        kind: "start",
+        status: 206,
+        outcome: "complete",
+        bytes: 10,
+        firstByteMs: expect.any(Number),
+      }),
+    );
+    expect(warn).toHaveBeenCalledWith("[web-media] transfer", expect.objectContaining({ kind: "range", bytes: 4 }));
+    expect(JSON.stringify(warn.mock.calls)).not.toMatch(/https:|upsig|mcdnid|session|token/i);
+  });
+
   it("serves the signed audio-only last resort with session-bound seek and no redirect", async () => {
     const { mediaCookie, stream } = await issueMediaToken("only-mcdn");
     expect(stream.baseUrl).toMatch(/^\//);
@@ -401,13 +456,22 @@ describe("Web Bilibili BFF integration", () => {
     expect(res.headers.get("content-range")).toBe("bytes 4-7/10");
     expect(await res.text()).toBe("4567");
     expect(mappedTargets.at(-1)?.target).toBe(ONLY_MCDN);
+    const edge = await issueMediaToken("only-edge-nb3");
+    expect(edge.stream.baseUrl).toMatch(/^\//);
+    expect(JSON.stringify(edge.stream)).not.toContain("upsig");
+    const edgeRes = await fetch(proxyOrigin + edge.stream.baseUrl, {
+      headers: { Cookie: edge.mediaCookie, Range: "bytes=4-7" },
+    });
+    expect(edgeRes.status).toBe(206);
+    expect(await edgeRes.text()).toBe("4567");
+    expect(mappedTargets.at(-1)?.target).toBe(ONLY_EDGE_NB3);
     const chain = await issueMediaToken("only-chain");
     expect((await fetch(proxyOrigin + chain.stream.baseUrl, { headers: { Cookie: chain.mediaCookie } })).status).toBe(
       422,
     );
   });
 
-  it.each(["only-host", "only-port", "only-cid", "only-expired", "only-error", "only-backup"])(
+  it.each(["only-host", "only-port", "only-cid", "only-expired", "only-error", "only-backup", "only-edge-4483"])(
     "keeps restrictions for %s",
     async name => {
       const { stream } = await issueMediaToken(name);
@@ -571,15 +635,29 @@ describe("Web Bilibili BFF integration", () => {
     expect(mappedTargets.slice(before).map(entry => entry.target)).toEqual([ALLOWED_REDIRECT_TARGET, REGIONAL_TARGET]);
   });
 
-  it("cancels the upstream media stream when the browser disconnects", async () => {
-    const { mediaCookie, stream } = await issueMediaToken("slow");
+  it("records an upstream disconnect as failure rather than a skip", async () => {
+    const { mediaCookie, stream } = await issueMediaToken("only-broken");
+    warn.mockClear();
+    const response = await fetch(proxyOrigin + stream.baseUrl, { headers: { Cookie: mediaCookie } });
+    await expect(response.arrayBuffer()).rejects.toThrow();
+    await vi.waitFor(() =>
+      expect(warn).toHaveBeenCalledWith(
+        "[web-media] transfer",
+        expect.objectContaining({ outcome: "failed", upstreamAborted: true }),
+      ),
+    );
+  });
+
+  it.each(["slow", "only-slow"])("cancels upstream when the browser disconnects: %s", async name => {
+    const { mediaCookie, stream } = await issueMediaToken(name);
+    warn.mockClear();
     const cancelled = new Promise<void>(resolve => {
       upstreamCancelled = resolve;
     });
 
     await new Promise<void>((resolve, reject) => {
       const request = http.get(
-        `${proxyOrigin}${stream.backupUrl[0]}`,
+        `${proxyOrigin}${stream.baseUrl || stream.backupUrl[0]}`,
         { headers: { Cookie: mediaCookie } },
         response => {
           response.once("data", () => {
@@ -600,5 +678,9 @@ describe("Web Bilibili BFF integration", () => {
         new Promise<boolean>(resolve => setTimeout(() => resolve(false), 2_000)),
       ]),
     ).resolves.toBe(true);
+    if (name === "only-slow")
+      await vi.waitFor(() =>
+        expect(warn).toHaveBeenCalledWith("[web-media] transfer", expect.objectContaining({ outcome: "cancelled" })),
+      );
   });
 });

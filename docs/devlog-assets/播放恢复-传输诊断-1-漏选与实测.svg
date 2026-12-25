@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="948" height="404" viewBox="0 0 948 404" style="font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif">
+  <rect x="1" y="1" width="946" height="402" rx="14" fill="#fbfafb" stroke="#e2dcdf" />
+  <text x="24" y="32" fill="#282529" style="font-size:19px;font-weight:700">MCDN 传输表现如何，同类曲目为何又失败？（1/2）</text>
+  <text x="24" y="55" fill="#756f73" style="font-size:12.5px;font-weight:400">两首纯 MCDN 曲目实测首字节 97–141 毫秒且无卡顿；此前漏选是因为转码后缀与节点域名变体未放行。</text>
+  <text x="24" y="84" fill="#282529" style="font-size:14px;font-weight:700">《吹梦到西洲》为什么更新后仍无法起播？</text>
+  <rect x="24" y="95" width="290" height="76" rx="10" fill="#fdeef0" stroke="#d99aa5" />
+  <text x="38" y="116" fill="#96434f" style="font-size:12.5px;font-weight:700">听众看到的</text>
+  <text x="38" y="135" fill="#96434f" style="font-size:11.0px;font-weight:400">曲名和封面显示，点击却提示</text>
+  <text x="38" y="154" fill="#96434f" style="font-size:11.0px;font-weight:400">「无法获取音频播放链接」，未发起读取。</text>
+  <rect x="328" y="95" width="290" height="76" rx="10" fill="#fff8e8" stroke="#d9bd85" />
+  <text x="342" y="116" fill="#7a6234" style="font-size:12.5px;font-weight:700">旧规则漏掉了两处特征</text>
+  <text x="342" y="135" fill="#7a6234" style="font-size:11.0px;font-weight:400">9 个候选均带新版转码文件名后缀；</text>
+  <text x="342" y="154" fill="#7a6234" style="font-size:11.0px;font-weight:400">最高音质仅下发另一编码公网域名。</text>
+  <rect x="632" y="95" width="290" height="76" rx="10" fill="#edf7f1" stroke="#7fad91" />
+  <text x="646" y="116" fill="#316247" style="font-size:12.5px;font-weight:700">只补齐已核对的变体</text>
+  <text x="646" y="135" fill="#316247" style="font-size:11.0px;font-weight:400">允许分集号后带字母数字转码标签；</text>
+  <text x="646" y="154" fill="#316247" style="font-size:11.0px;font-weight:400">放行该域名下编码公网 IP 的 8082 节点。</text>
+  <text x="24" y="198" fill="#282529" style="font-size:14px;font-weight:700">两条最新生产传输实测 · 12 月 25 日（北京时间）</text>
+  <rect x="24" y="209" width="290" height="76" rx="10" fill="#edf7f1" stroke="#7fad91" />
+  <text x="38" y="230" fill="#316247" style="font-size:12.5px;font-weight:700">《雨爱》· 12:15 起播至 12:17 切歌</text>
+  <text x="38" y="249" fill="#316247" style="font-size:11.0px;font-weight:400">首字节 97 毫秒，共传 6,324,224 字节；</text>
+  <text x="38" y="268" fill="#316247" style="font-size:11.0px;font-weight:400">最长读取空窗 21 毫秒，0 次卡顿等待。</text>
+  <rect x="328" y="209" width="290" height="76" rx="10" fill="#edf7f1" stroke="#7fad91" />
+  <text x="342" y="230" fill="#316247" style="font-size:12.5px;font-weight:700">《吹梦到西洲》· 13:55 起播最高音轨</text>
+  <text x="342" y="249" fill="#316247" style="font-size:11.0px;font-weight:400">首字节 141 毫秒，共传 5,144,576 字节；</text>
+  <text x="342" y="268" fill="#316247" style="font-size:11.0px;font-weight:400">最长读取空窗 29 毫秒，0 次卡顿等待。</text>
+  <rect x="632" y="209" width="290" height="76" rx="10" fill="#f4f2f5" stroke="#c3bcc6" />
+  <text x="646" y="230" fill="#4a4450" style="font-size:12.5px;font-weight:700">两轮共性：暂未见节点吞吐瓶颈</text>
+  <text x="646" y="249" fill="#4a4450" style="font-size:11.0px;font-weight:400">总耗时约 93.7 秒与 66.9 秒主因限速；</text>
+  <text x="646" y="268" fill="#4a4450" style="font-size:11.0px;font-weight:400">均由用户主动切歌结束，不盲目加缓冲。</text>
+  <text x="24" y="313" fill="#282529" style="font-size:14px;font-weight:700">关键边界与常见情况</text>
+  <text x="24" y="339" fill="#316247" style="font-size:12.5px;font-weight:400">12 月 24–25 日网页端卡顿等待日志为 0 条；目前两例均为切歌提前结束，整首听完与拖动仍待后续样本。</text>
+  <text x="24" y="366" fill="#756f73" style="font-size:12.5px;font-weight:400">多组常规格式与平台取址参数对照仍全返回 MCDN，属上游按区域调度，暂无法靠参数绕过。</text>
+</svg>

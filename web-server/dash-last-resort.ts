@@ -10,7 +10,7 @@ const record = (v: unknown) =>
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 
 function publicNode(host: string) {
-  if (!/^xy\d{1,3}(?:x\d{1,3}){3}xy\.mcdn\.bilivideo\.cn$/.test(host)) return;
+  if (!/^xy\d{1,3}(?:x\d{1,3}){3}xy\.(?:mcdn\.bilivideo\.cn|edge\.mountaintoys\.cn)$/.test(host)) return;
   const ip = host.split(".")[0].slice(2, -2).replaceAll("x", ".");
   if (!isIPv4(ip)) return;
   const [a, b] = ip.split(".").map(Number);
@@ -51,11 +51,12 @@ export function matchesDashLastResort(value: string, cid: string, id: number) {
   if (!normalized || normalized !== value) return false;
   const url = new URL(value);
   if (!publicNode(url.hostname) || url.port !== "8082" || url.username || url.password || url.hash) return false;
-  if (
-    !/^\/v1\/resource\/upgcxcode\/\d{2}\/\d{2}\//.test(url.pathname) ||
-    url.pathname.split("/").slice(6).join("/") !== cid + "/" + cid + "-1-" + id + ".m4s"
-  )
-    return false;
+  if (!/^\/v1\/resource\/upgcxcode\/\d{2}\/\d{2}\//.test(url.pathname)) return false;
+  const parts = url.pathname.split("/");
+  const suffix = `-1-${id}.m4s`;
+  if (parts.length !== 8 || parts[6] !== cid || !parts[7].startsWith(cid) || !parts[7].endsWith(suffix)) return false;
+  const tag = parts[7].slice(cid.length, parts[7].length - suffix.length);
+  if (tag !== "" && !/^_[a-zA-Z0-9]+$/.test(tag)) return false;
   const q = url.searchParams;
   if (["os", "mcdnid", "upsig", "sign", "deadline"].some(key => q.getAll(key).length !== 1)) return false;
   return (

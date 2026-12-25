@@ -14,6 +14,7 @@ import { resolveMediaRate } from "./media-pacer.js";
 import { isBilibiliMediaResponse, rewriteBilibiliMediaPayload } from "./media-response.js";
 import { MediaSessionStore } from "./media-session-store.js";
 import { MediaTokenStore } from "./media-token-store.js";
+import { measureTransfer } from "./media-transfer.js";
 import { preferRememberedMedia } from "./playback-memory.js";
 import {
   ProxyRequestError,
@@ -138,6 +139,7 @@ export function createMediaApiResponseTransformer(
 
 export function createBilibiliMediaProxyHandler(options: BilibiliMediaProxyHandlerOptions): BilibiliMediaProxyHandler {
   const logger = options.logger ?? console;
+  const samples = new WeakMap<object, Map<string, number>>();
   const maxMediaRate = options.maxMediaRateBytes ?? DEFAULT_MAX_MEDIA_RATE_BYTES;
 
   return async (request, response, next) => {
@@ -159,6 +161,8 @@ export function createBilibiliMediaProxyHandler(options: BilibiliMediaProxyHandl
     response.once("close", abortOnPrematureClose);
     const token = matchBilibiliMediaProxyToken(request.url ?? "/");
     const mediaSessionId = options.mediaSessions.resolve(request);
+    let summarize: (() => void) | undefined;
+    let failed = false;
     let authSessionId: string | undefined;
 
     try {
@@ -188,11 +192,40 @@ export function createBilibiliMediaProxyHandler(options: BilibiliMediaProxyHandl
         signal: controller.signal,
         target: record.target,
       };
-      if (record.lastResort && !request.headers.range?.startsWith("bytes=0-0")) {
-        response.once("finish", () => {
-          if (response.statusCode >= 400)
-            logger.warn("[web-media] last-resort", { ...record.lastResort, status: response.statusCode });
-        });
+      const reserve = record.lastResort;
+      if (reserve && method === "GET" && request.headers.range !== "bytes=0-0") {
+        const transfer = measureTransfer();
+        input.transfer = transfer;
+        const kind = /^bytes=[1-9]/.test(request.headers.range ?? "") ? "range" : "start";
+        summarize = () => {
+          const stats = transfer.result();
+          const status = response.headersSent ? response.statusCode : null;
+          const outcome =
+            failed || stats.upstreamAborted
+              ? "failed"
+              : controller.signal.aborted
+                ? "cancelled"
+                : status !== null && status >= 400
+                  ? "http-error"
+                  : "complete";
+          // 长空窗单独留样，避免被同一分钟内的正常分段去重；不作为换源条件。
+          const key = [kind, outcome, status, stats.maxReadGapMs >= 2000].join(":");
+          const recent = samples.get(reserve) ?? new Map<string, number>();
+          const now = Date.now();
+          if ((recent.get(key) ?? 0) > now) return;
+          recent.set(key, now + 60000);
+          samples.set(reserve, recent);
+          logger.warn("[web-media] transfer", {
+            ...reserve,
+            endedAt: new Date(now).toISOString(),
+            kind,
+            status,
+            outcome,
+            bitrateBps: record.bandwidth,
+            rateLimitBytesPerSec: input.mediaRateBytes,
+            ...stats,
+          });
+        };
       }
       await requestAndRelayStream(input, response, {
         redirectsLeft: record.lastResort ? 0 : MAX_MEDIA_REDIRECTS,
@@ -201,6 +234,7 @@ export function createBilibiliMediaProxyHandler(options: BilibiliMediaProxyHandl
           (isAllowedBilibiliMediaUrl(target) || (source === record.target && isPairedDashRedirect(source, target))),
       });
     } catch (error) {
+      failed = !controller.signal.aborted;
       if (controller.signal.aborted || response.writableEnded) return true;
       if (response.headersSent) {
         response.destroy(error instanceof Error ? error : undefined);
@@ -223,11 +257,15 @@ export function createBilibiliMediaProxyHandler(options: BilibiliMediaProxyHandl
         return true;
       }
 
-      logger.error("[web-proxy] Bilibili media request failed", error);
+      logger.error(
+        "[web-proxy] Bilibili media request failed",
+        summarize ? { name: error instanceof Error ? error.name : "unknown" } : error,
+      );
       sendProxyJson(response, 502, { code: -502, message: "Bilibili media request failed" });
     } finally {
       request.off("aborted", abortUpstream);
       response.off("close", abortOnPrematureClose);
+      summarize?.();
     }
 
     return true;

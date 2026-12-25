@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="948" height="404" viewBox="0 0 948 404" style="font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif">
+  <rect x="1" y="1" width="946" height="402" rx="14" fill="#fbfafb" stroke="#e2dcdf" />
+  <text x="24" y="32" fill="#282529" style="font-size:19px;font-weight:700">传输数据怎么看，为什么不放开其余节点？（2/2）</text>
+  <text x="24" y="55" fill="#756f73" style="font-size:12.5px;font-weight:400">区分节点断流、限速等待与下游背压，避免把主动限速误判成慢；不安全端口和跨段缓冲仍保持拦截。</text>
+  <text x="24" y="84" fill="#282529" style="font-size:14px;font-weight:700">同一条传输记录里，哪些耗时不该混算？</text>
+  <rect x="24" y="95" width="290" height="76" rx="10" fill="#eef4f8" stroke="#91adc1" />
+  <text x="38" y="116" fill="#36566d" style="font-size:12.5px;font-weight:700">看节点健康的三项指标</text>
+  <text x="38" y="135" fill="#36566d" style="font-size:11.0px;font-weight:400">首字节耗时、排除暂停的读取窗口、</text>
+  <text x="38" y="154" fill="#36566d" style="font-size:11.0px;font-weight:400">以及最长读取空窗；空窗短说明供流稳。</text>
+  <rect x="328" y="95" width="290" height="76" rx="10" fill="#fff8e8" stroke="#d9bd85" />
+  <text x="342" y="116" fill="#7a6234" style="font-size:12.5px;font-weight:700">最容易误判的统计陷阱</text>
+  <text x="342" y="135" fill="#7a6234" style="font-size:11.0px;font-weight:400">限速等待与读取暂停高度重叠（93.5 秒）；</text>
+  <text x="342" y="154" fill="#7a6234" style="font-size:11.0px;font-weight:400">百毫秒级读取窗口不能推算稳定带宽。</text>
+  <rect x="632" y="95" width="290" height="76" rx="10" fill="#eef4f8" stroke="#91adc1" />
+  <text x="646" y="116" fill="#36566d" style="font-size:12.5px;font-weight:700">网页等待只看连续缓冲</text>
+  <text x="646" y="135" fill="#36566d" style="font-size:11.0px;font-weight:400">拖动留下的远端缓冲不能救当前播放；</text>
+  <text x="646" y="154" fill="#36566d" style="font-size:11.0px;font-weight:400">仅统计播放头所在连续段，按分钟去重。</text>
+  <text x="24" y="198" fill="#282529" style="font-size:14px;font-weight:700">为什么不那样做，以及保留哪些红线？</text>
+  <rect x="24" y="209" width="290" height="76" rx="10" fill="#fdeef0" stroke="#d99aa5" />
+  <text x="38" y="230" fill="#96434f" style="font-size:12.5px;font-weight:700">不放开 4483 端口与任意节点</text>
+  <text x="38" y="249" fill="#96434f" style="font-size:11.0px;font-weight:400">该端口主机名未编码公网 IP，无法在</text>
+  <text x="38" y="268" fill="#96434f" style="font-size:11.0px;font-weight:400">连线前核对目标地址，且此前直连失败。</text>
+  <rect x="328" y="209" width="290" height="76" rx="10" fill="#fdeef0" stroke="#d99aa5" />
+  <text x="342" y="230" fill="#96434f" style="font-size:12.5px;font-weight:700">不取消服务端单流限速</text>
+  <text x="342" y="249" fill="#96434f" style="font-size:11.0px;font-weight:400">按码率 2 倍放行并留 15 秒突发额度；</text>
+  <text x="342" y="268" fill="#96434f" style="font-size:11.0px;font-weight:400">取消限速会让单曲抢光带宽拖垮接口。</text>
+  <rect x="632" y="209" width="290" height="76" rx="10" fill="#edf7f1" stroke="#7fad91" />
+  <text x="646" y="230" fill="#316247" style="font-size:12.5px;font-weight:700">常见情况与后续安排</text>
+  <text x="646" y="249" fill="#316247" style="font-size:11.0px;font-weight:400">常规线路歌曲仍走原有顺序不碰 MCDN；</text>
+  <text x="646" y="268" fill="#316247" style="font-size:11.0px;font-weight:400">仅在出现真实卡顿证据后再调缓冲策略。</text>
+  <text x="24" y="313" fill="#282529" style="font-size:14px;font-weight:700">关键边界与常见情况</text>
+  <text x="24" y="339" fill="#7a6234" style="font-size:12.5px;font-weight:400">同一分钟内同类型同状态传输会合并去重（超过 2 秒的长空窗单独留样），因此少数样本不代表全网所有节点。</text>
+  <text x="24" y="366" fill="#316247" style="font-size:12.5px;font-weight:400">未出现等待或断流证据前，不盲目扩大缓冲、不缩短卡死判定、不增加重试次数，避免误伤弱网与正常曲目。</text>
+</svg>

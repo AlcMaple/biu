@@ -18,10 +18,22 @@ export function resolveMediaRate(bandwidthBitsPerSecond: number | undefined, max
   return Math.round(Math.max(capped, bytesPerSecond * MIN_REALTIME_FACTOR, MIN_RATE_BYTES));
 }
 
-export function createMediaPacer(rateBytesPerSecond: number, now: () => number = Date.now) {
+export function createMediaPacer(
+  rateBytesPerSecond: number,
+  now: () => number = Date.now,
+  onWait?: (ms: number) => void,
+) {
   const burstBytes = rateBytesPerSecond * BURST_SECONDS;
   const startedAt = now();
   let sent = 0;
+  let pending: ReturnType<typeof setTimeout> | undefined;
+  let waitingSince = 0;
+  function finishWait() {
+    if (!pending) return;
+    clearTimeout(pending);
+    pending = undefined;
+    onWait?.(Math.max(0, now() - waitingSince));
+  }
 
   return new Transform({
     transform(chunk: Buffer, _encoding, callback: TransformCallback) {
@@ -32,7 +44,15 @@ export function createMediaPacer(rateBytesPerSecond: number, now: () => number =
         callback(null, chunk);
         return;
       }
-      setTimeout(() => callback(null, chunk), wait);
+      waitingSince = now();
+      pending = setTimeout(() => {
+        finishWait();
+        callback(null, chunk);
+      }, wait);
+    },
+    destroy(error, done) {
+      finishWait();
+      done(error);
     },
   });
 }
