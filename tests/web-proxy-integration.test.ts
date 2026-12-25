@@ -32,7 +32,8 @@ const ONLY_EDGE_NB3 = ONLY_MCDN.replace(
 const ONLY_EDGE_4483 = ONLY_EDGE_NB3.replace(
   "xy113x207x85x214xy.edge.mountaintoys.cn:8082/v1/resource",
   "lnn8313b.edge.mountaintoys.cn:4483",
-);
+).replace("&sign=abcdef", "");
+const ONLY_4483_ONLY = ONLY_EDGE_4483;
 const FILE_BYTES = Buffer.from("0123456789");
 const RANGE_TARGET = "https://upos-sz-mirror08h.bilivideo.com/upgcxcode/range.m4s";
 const REGIONAL_TARGET = "https://cn-gdjm-cm-01-01.bilivideo.com/upgcxcode/range.m4s";
@@ -88,7 +89,7 @@ describe("Web Bilibili BFF integration", () => {
         if (scenario.startsWith("only-")) {
           const baseUrl =
             scenario === "only-port"
-              ? ONLY_MCDN.replace(":8082", ":8083")
+              ? ONLY_MCDN.replace(":8082", ":22")
               : scenario === "only-host"
                 ? ONLY_MCDN.replace(".cn:", ".cn.invalid:")
                 : scenario === "only-expired"
@@ -101,8 +102,8 @@ describe("Web Bilibili BFF integration", () => {
                         ? ONLY_MCDN + "&broken=1"
                         : scenario === "only-edge-nb3"
                           ? ONLY_EDGE_NB3
-                          : scenario === "only-edge-4483"
-                            ? ONLY_EDGE_4483
+                          : scenario === "only-4483-only"
+                            ? ONLY_4483_ONLY
                             : ONLY_MCDN;
           const audio = [
             {
@@ -111,7 +112,9 @@ describe("Web Bilibili BFF integration", () => {
               bandwidth: 231719,
               baseUrl,
               base_url: baseUrl,
-              backupUrl: [scenario === "only-backup" ? RANGE_TARGET : PCDN_TARGET],
+              backupUrl: [
+                scenario === "only-backup" ? RANGE_TARGET : scenario === "only-edge-nb3" ? ONLY_EDGE_4483 : PCDN_TARGET,
+              ],
             },
           ];
           response.setHeader("Content-Type", "application/json");
@@ -244,10 +247,7 @@ describe("Web Bilibili BFF integration", () => {
         mappedTargets.push({ kind, target: target.toString() });
         const mapped = new URL(mockOrigin);
         mapped.pathname = target.pathname;
-        if (
-          target.hostname.endsWith(".mcdn.bilivideo.cn") ||
-          /^xy\d+(?:x\d+){3}xy\.edge\.mountaintoys\.cn$/.test(target.hostname)
-        )
+        if (target.hostname.endsWith(".mcdn.bilivideo.cn") || target.hostname.endsWith(".edge.mountaintoys.cn"))
           mapped.pathname = target.searchParams.has("chain")
             ? "/upgcxcode/allowed-redirect.m4s"
             : "/upgcxcode/range.m4s";
@@ -458,6 +458,7 @@ describe("Web Bilibili BFF integration", () => {
     expect(mappedTargets.at(-1)?.target).toBe(ONLY_MCDN);
     const edge = await issueMediaToken("only-edge-nb3");
     expect(edge.stream.baseUrl).toMatch(/^\//);
+    expect(edge.stream.backupUrl).toHaveLength(1);
     expect(JSON.stringify(edge.stream)).not.toContain("upsig");
     const edgeRes = await fetch(proxyOrigin + edge.stream.baseUrl, {
       headers: { Cookie: edge.mediaCookie, Range: "bytes=4-7" },
@@ -465,13 +466,27 @@ describe("Web Bilibili BFF integration", () => {
     expect(edgeRes.status).toBe(206);
     expect(await edgeRes.text()).toBe("4567");
     expect(mappedTargets.at(-1)?.target).toBe(ONLY_EDGE_NB3);
+    const edgeBackupRes = await fetch(proxyOrigin + edge.stream.backupUrl[0], {
+      headers: { Cookie: edge.mediaCookie, Range: "bytes=4-7" },
+    });
+    expect(edgeBackupRes.status).toBe(206);
+    expect(mappedTargets.at(-1)?.target).toBe(ONLY_EDGE_4483);
+    const only4483 = await issueMediaToken("only-4483-only");
+    expect(only4483.stream.baseUrl).toMatch(/^\//);
+    expect(
+      (
+        await fetch(proxyOrigin + only4483.stream.baseUrl, {
+          headers: { Cookie: only4483.mediaCookie, Range: "bytes=0-3" },
+        })
+      ).status,
+    ).toBe(206);
     const chain = await issueMediaToken("only-chain");
     expect((await fetch(proxyOrigin + chain.stream.baseUrl, { headers: { Cookie: chain.mediaCookie } })).status).toBe(
       422,
     );
   });
 
-  it.each(["only-host", "only-port", "only-cid", "only-expired", "only-error", "only-backup", "only-edge-4483"])(
+  it.each(["only-host", "only-port", "only-cid", "only-expired", "only-error", "only-backup"])(
     "keeps restrictions for %s",
     async name => {
       const { stream } = await issueMediaToken(name);

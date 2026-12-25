@@ -1,7 +1,7 @@
 import type { LookupFunction } from "node:net";
 
 import { lookup } from "node:dns";
-import { isIPv4 } from "node:net";
+import { isIP, isIPv4 } from "node:net";
 
 import { isAllowedBilibiliMediaUrl, normalizeBilibiliMediaSource } from "./routes.js";
 
@@ -9,12 +9,17 @@ const record = (v: unknown) =>
   v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 
-function publicNode(host: string) {
-  if (!/^xy\d{1,3}(?:x\d{1,3}){3}xy\.(?:mcdn\.bilivideo\.cn|edge\.mountaintoys\.cn)$/.test(host)) return;
-  const ip = host.split(".")[0].slice(2, -2).replaceAll("x", ".");
-  if (!isIPv4(ip)) return;
+const XY_ENCODED_HOST = /^xy(\d{1,3}(?:x\d{1,3}){3})xy\./;
+const ALLOWED_MCDN_HOST =
+  /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.(?:mcdn\.bilivideo\.cn|mcdn\.bilivideo\.com|edge\.mountaintoys\.cn|szbdyd\.com)$/;
+const ALLOWED_MCDN_PORTS = new Set(["", "443", "4483", "8082"]);
+const ALLOWED_STANDARD_AUDIO_IDS = new Set([30216, 30232, 30257, 30259, 30260, 30280]);
+const DASH_AUDIO_PATH = /^\/(?:v1\/resource\/)?upgcxcode\/\d{2}\/\d{2}\/([^/]+)\/([^/]+)\.m4s$/;
+
+function isPublicIPv4(ip: string) {
+  if (!isIPv4(ip)) return false;
   const [a, b] = ip.split(".").map(Number);
-  if (
+  return !(
     a === 0 ||
     a === 10 ||
     a === 127 ||
@@ -25,16 +30,42 @@ function publicNode(host: string) {
     (a === 192 && [0, 88, 168].includes(b)) ||
     (a === 198 && [18, 19, 51].includes(b)) ||
     ip.startsWith("203.0.113.")
-  )
-    return;
-  return ip;
+  );
 }
 
-// 在连接使用的同一次解析中校验，避免预检和实际连接解析到不同节点。
-export const lookupDashNode: LookupFunction = (host, _options, done) => {
+function encodedPublicNode(host: string) {
+  const match = XY_ENCODED_HOST.exec(host);
+  if (!match) return undefined;
+  const ip = match[1].replaceAll("x", ".");
+  return isPublicIPv4(ip) ? ip : undefined;
+}
+
+function isAllowedMcdnHostname(host: string) {
+  if (!host || isIP(host) !== 0 || !ALLOWED_MCDN_HOST.test(host)) return false;
+  return !XY_ENCODED_HOST.test(host) || encodedPublicNode(host) !== undefined;
+}
+
+function matchesDashAudioPath(pathname: string, cid: string, id: number) {
+  const match = DASH_AUDIO_PATH.exec(pathname);
+  if (!match || match[1] !== cid) return false;
+  const stem = match[2];
+  const suffix = `-${id}`;
+  if (!stem.startsWith(cid) || !stem.endsWith(suffix) || stem.length <= cid.length + suffix.length) return false;
+  const middle = stem.slice(cid.length, stem.length - suffix.length);
+  return /^(?:_[A-Za-z0-9]+)*-\d+$/.test(middle);
+}
+
+// 在连接使用的同一次解析中校验：对全部备用节点拦截私网 IP，对 xy 节点额外核对主机名编码的公网 IP。
+export const lookupDashNode: LookupFunction = (host, options, done) => {
   lookup(host, 4, (error, address) => {
-    if (error || !address || address !== publicNode(host))
+    const expected = encodedPublicNode(host);
+    if (error || !address || !isPublicIPv4(address) || (XY_ENCODED_HOST.test(host) && address !== expected)) {
       return done(error ?? new Error("Unexpected media node address"), "", 4);
+    }
+    if (options && typeof options === "object" && "all" in options && options.all) {
+      done(null, [{ address, family: 4 }]);
+      return;
+    }
     done(null, address, 4);
   });
 };
@@ -42,7 +73,7 @@ export const lookupDashNode: LookupFunction = (host, _options, done) => {
 export function matchesDashLastResort(value: string, cid: string, id: number) {
   if (
     !/^\d{1,18}$/.test(cid) ||
-    ![30216, 30232, 30280].includes(id) ||
+    !ALLOWED_STANDARD_AUDIO_IDS.has(id) ||
     value.length > 8192 ||
     !value.startsWith("https://")
   )
@@ -50,23 +81,33 @@ export function matchesDashLastResort(value: string, cid: string, id: number) {
   const normalized = normalizeBilibiliMediaSource(value);
   if (!normalized || normalized !== value) return false;
   const url = new URL(value);
-  if (!publicNode(url.hostname) || url.port !== "8082" || url.username || url.password || url.hash) return false;
-  if (!/^\/v1\/resource\/upgcxcode\/\d{2}\/\d{2}\//.test(url.pathname)) return false;
-  const parts = url.pathname.split("/");
-  const suffix = `-1-${id}.m4s`;
-  if (parts.length !== 8 || parts[6] !== cid || !parts[7].startsWith(cid) || !parts[7].endsWith(suffix)) return false;
-  const tag = parts[7].slice(cid.length, parts[7].length - suffix.length);
-  if (tag !== "" && !/^_[a-zA-Z0-9]+$/.test(tag)) return false;
+  if (
+    !isAllowedMcdnHostname(url.hostname) ||
+    !ALLOWED_MCDN_PORTS.has(url.port) ||
+    url.username ||
+    url.password ||
+    url.hash
+  )
+    return false;
+  if (!matchesDashAudioPath(url.pathname, cid, id)) return false;
+
   const q = url.searchParams;
-  if (["os", "mcdnid", "upsig", "sign", "deadline"].some(key => q.getAll(key).length !== 1)) return false;
-  return (
-    q.get("os") === "mcdn" &&
-    /^\d{1,20}$/.test(q.get("mcdnid") ?? "") &&
-    !!q.get("sign") &&
-    !!q.get("upsig") &&
-    /^\d{10}$/.test(q.get("deadline") ?? "") &&
-    Number(q.get("deadline")) * 1000 > Date.now()
-  );
+  if (["os", "mcdnid", "upsig", "sign", "deadline"].some(key => q.getAll(key).length > 1)) return false;
+  const mcdnid = q.get("mcdnid");
+  if (mcdnid !== null && !/^\d{1,20}$/.test(mcdnid)) return false;
+  const isMcdn = q.get("os") === "mcdn" || mcdnid !== null;
+  const hasSig = Boolean(q.get("upsig") || q.get("sign"));
+  const deadline = q.get("deadline") ?? "";
+  return isMcdn && hasSig && /^\d{10}$/.test(deadline) && Number(deadline) * 1000 > Date.now();
+}
+
+function candidateRank(value: string) {
+  const url = new URL(value);
+  const isXy = XY_ENCODED_HOST.test(url.hostname);
+  const is8082 = url.port === "8082";
+  if (isXy && is8082) return 0;
+  if (isXy || is8082) return 1;
+  return 2;
 }
 
 export function lastResortTracks(payload: unknown, target: URL) {
@@ -78,7 +119,7 @@ export function lastResortTracks(payload: unknown, target: URL) {
   const dash = record(record(root.data)?.dash);
   const standard = list(dash?.audio);
   const tracks = [...standard, record(dash?.flac)?.audio, ...list(record(dash?.dolby)?.audio)];
-  const candidates = [];
+  const candidates: Array<{ track: Record<string, unknown>; values: string[]; cid: string; id: number }> = [];
   for (const [index, item] of tracks.entries()) {
     const track = record(item);
     if (!track) continue;
@@ -92,8 +133,11 @@ export function lastResortTracks(payload: unknown, target: URL) {
     const id = track.id;
     if (index >= standard.length || typeof id !== "number" || (track.mimeType ?? track.mime_type) !== "audio/mp4")
       continue;
-    const value = urls.find((v): v is string => typeof v === "string" && matchesDashLastResort(v, cid, id));
-    if (value) candidates.push({ track, value, cid, id });
+    const values = [
+      ...new Set(urls.filter((v): v is string => typeof v === "string" && matchesDashLastResort(v, cid, id))),
+    ];
+    values.sort((a, b) => candidateRank(a) - candidateRank(b));
+    if (values.length > 0) candidates.push({ track, values, cid, id });
   }
   return candidates;
 }

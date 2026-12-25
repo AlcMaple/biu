@@ -112,17 +112,24 @@ export function createMediaApiResponseTransformer(
         mediaSessionId ??= runtime.mediaSessions.resolveOrCreate(request, response);
         return runtime.mediaTokens.register(target, mediaSessionId, bandwidth, session?.sessionId);
       });
-      for (const { track, value, cid, id } of reserve) {
+      for (const { track, values, cid, id } of reserve) {
         mediaSessionId ??= runtime.mediaSessions.resolveOrCreate(request, response);
-        const token = runtime.mediaTokens.registerLastResort(
-          value,
-          cid,
-          id,
-          mediaSessionId,
-          typeof track.bandwidth === "number" ? track.bandwidth : undefined,
-          session?.sessionId,
-        );
-        if (token) track.baseUrl = track.base_url = token;
+        const tokens = values
+          .map(value =>
+            runtime.mediaTokens.registerLastResort(
+              value,
+              cid,
+              id,
+              mediaSessionId!,
+              typeof track.bandwidth === "number" ? track.bandwidth : undefined,
+              session?.sessionId,
+            ),
+          )
+          .filter((token): token is string => Boolean(token));
+        if (tokens.length > 0) {
+          track.baseUrl = track.base_url = tokens[0];
+          track.backupUrl = track.backup_url = tokens.slice(1);
+        }
       }
       report(context.target, rewritten.payload, body, reserve.length);
       if (runtime.playbackMemory) {
