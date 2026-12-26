@@ -237,7 +237,7 @@ async function handleApi(
     return sendJson(response, 200, base(userOf(account)));
   }
 
-  if (catalog.localSongs && (path.endsWith("/region/feed/rcmd") || path.endsWith("/ranking/v2"))) {
+  if (path.endsWith("/ranking/v2") || (catalog.localSongs && path.endsWith("/region/feed/rcmd"))) {
     const guest = path.endsWith("/ranking/v2");
     const size = Math.max(1, Number(params.get("request_cnt")) || 15);
     const page = Math.max(1, Number(params.get("display_id")) || 1);
@@ -247,7 +247,7 @@ async function handleApi(
       bvid: v.bvid,
       cid: v.aid + 10,
       title: v.title,
-      duration: v.durationSec,
+      duration: catalog.localSongs ? v.durationSec : SANDBOX_AUDIO_SECONDS,
       stat: { view: v.play },
       ...(guest
         ? { pic: v.pic, owner: { mid: v.mid, name: v.author } }

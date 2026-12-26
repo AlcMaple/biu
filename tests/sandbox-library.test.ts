@@ -108,3 +108,23 @@ it.skipIf(["ffmpeg", "ffprobe"].some(tool => spawnSync(tool, ["-version"]).statu
     expect(loadSandboxLocalSongs(await prepare())).toEqual(songs);
   },
 );
+
+it("合成音模式的匿名榜单首曲与播放详情使用同一分集和时长", async () => {
+  const server = createSandboxBilibiliServer().listen(0, "127.0.0.1");
+  try {
+    await once(server, "listening");
+    const address = server.address();
+    if (!address || typeof address === "string") throw Error();
+    const api = "http://127.0.0.1:" + address.port + "/__host/api.bilibili.com/x/web-interface/";
+    const ranking = await fetch(api + "ranking/v2?rid=3&type=all");
+    const { data } = (await ranking.json()) as { data: { list: { bvid: string; cid: number; duration: number }[] } };
+    expect(data.list).toHaveLength(DEMO_VIDEOS.length);
+    const first = data.list[0];
+    const detail = await fetch(api + "view?bvid=" + first.bvid);
+    expect(await detail.json()).toMatchObject({
+      data: { bvid: first.bvid, pages: [{ cid: first.cid, duration: first.duration }] },
+    });
+  } finally {
+    server.close();
+  }
+});
