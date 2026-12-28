@@ -4,8 +4,16 @@ import { HashRouter } from "react-router";
 import { App } from "./app";
 import { installIosKeyboardFocus } from "./common/utils/ios-keyboard-focus";
 import { isWeb } from "./platform/detect";
+import { readInvite } from "./platform/mac-helper";
 
 async function bootstrap() {
+  const invite = isWeb && readInvite();
+  if (invite) {
+    const { MacPairing } = await import("./components/shazam-modal/mac-pairing");
+    createRoot(document.getElementById("root") as Element).render(<MacPairing invite={invite} />);
+    return;
+  }
+
   let captureRecoverableError: ((error: unknown, componentStack?: string) => void) | undefined;
   if (__BIU_SENTRY_ENABLED__) {
     try {

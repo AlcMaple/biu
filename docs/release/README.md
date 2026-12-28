@@ -43,3 +43,20 @@ Windows 安装版继续从原地址检查更新。发版后，用上一版安装
 4. `sudo install -m 644 docs/release/download-page/index.html /var/www/biu/index.html`。下载一次完整安装包，等下一轮任务确认累计值加一。记录文件每次全量读取，需备份、监控大小，不要轮转或清空；若累计值下降会退出并保留旧值
 
 回退：恢复原页面，删除上述定时任务和 Include，检查配置并重新加载 Apache。保留 events 和 downloads.json，方便恢复统计
+
+## Biu Mac 识曲助手（独立 DMG）
+
+助手面向 macOS 14.2 以上的桌面 Chrome 用户，和完整播放器独立发版。官网下载页锚点为 [Mac 识曲助手](https://biu.alcmaple.cn/biu/#mac-helper)，网页使用正式来源 `https://music.alcmaple.cn`。首次打开识曲时，每个浏览器配置只展示一次推荐；已配对时不展示。未配对不访问回环地址
+
+在 Mac 上从仓库根目录运行：
+
+```sh
+pnpm build:mac-helper
+pnpm build:web
+pnpm test:mac-helper:fixture
+pnpm test:mac-helper:browser
+```
+
+- 打包需要包含 Core Audio Tap 的 macOS SDK、Swift 和命令行工具。产物是 `dist/mac-helper/Biu-Mac-Helper-<版本>-universal.dmg` 及同名 `.sha256`，只有这两个文件上传下载站。默认临时签名、未经公证；指定 `BIU_HELPER_SIGN_IDENTITY` 可选本机签名身份，正式公证需另行完成。改版本时同步修改 `mac-helper/Info.plist` 和下载卡片，不覆盖旧包，不更新桌面客户端的 latest 清单
+- 浏览器联调需要 Python Playwright 和 Chrome。先退出正在监听 38491 的助手。测试版 `Fixture.app` 使用独立标识、临时密钥、自动确认和合成样本，不链接真实回采，绝不可分发。测试只在隔离浏览器中预授本机访问。默认使用本地构建，设置 `BIU_TEST_PUBLIC_STATIC=1` 可验证已发布的静态资源；两种模式都模拟曲库，不代表真歌匹配、系统授权或实机快捷键验收
+- 先上传 DMG 和校验值，回下载核对哈希，再原子更新下载页，最后发布网页。回退先恢复网页和下载页的旧入口，保留旧页面使用的哈希资源。用户端可在菜单栏点「停止识曲」「解除配对」，网页连接报错时可选「忘记此助手」或「改用浏览器共享」。卸载前先关闭登录启动并解除配对，再退出并移除应用

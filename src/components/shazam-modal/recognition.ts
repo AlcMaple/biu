@@ -1,6 +1,11 @@
+import type { Pair } from "@/platform/mac-helper-store";
+
 import { AFP_SAMPLE_RATE, encodeWav, generateAudioFP, PcmRecorder, resample } from "@/common/utils/audio-match";
 import platform, { isElectron, log } from "@/platform";
+import { HelperSession, helperMessage } from "@/platform/mac-helper";
 import { audio } from "@/store/play-list";
+
+import type { CaptureSession } from "./capture-session";
 
 export type Source = "mic" | "system";
 
@@ -49,7 +54,7 @@ const toCandidates = (resp: NeteaseAudioMatchResponse): MatchCandidate[] => {
   return [...list.filter(c => !isAccompaniment(c)), ...list.filter(isAccompaniment)];
 };
 
-const NO_AUDIO = "未收到音频。请选择正在播放音乐的标签页，并勾选共享音频。";
+const NO_AUDIO = "未收到音频。请选择整个屏幕并勾选共享音频，或共享正在播放的标签页。";
 const SERVICE_ERROR = "识曲服务暂时不可用，请稍后再试。";
 const TIMEOUT = "匹配超时，请稍后再试。";
 // PCM 满幅为 1，低于 -60 dBFS 视作静音，避免把低音量标签页当作无声。
@@ -97,9 +102,10 @@ interface Events {
   error: (message: string, settings: boolean) => void;
 }
 
-// 每轮各自持有流与回调，避免晚到的授权或匹配清理下一轮。
+// 每轮独立持有录音器与回调，避免晚到的授权或匹配清理下一轮。
 export class Recognition {
   private recorder?: PcmRecorder;
+  private helper?: HelperSession;
   private stream?: MediaStream;
   private timer?: ReturnType<typeof setInterval>;
   private deadline?: ReturnType<typeof setTimeout>;
@@ -110,6 +116,8 @@ export class Recognition {
   constructor(
     private source: Source,
     private events: Events,
+    private session?: CaptureSession,
+    private pair?: Pair,
   ) {}
 
   private interrupted = () => {
@@ -119,6 +127,8 @@ export class Recognition {
   private release() {
     clearInterval(this.timer);
     clearTimeout(this.deadline);
+    this.helper?.close();
+    this.helper = undefined;
     this.recorder?.stop();
     this.recorder = undefined;
     this.stream?.getTracks().forEach(track => {
@@ -133,19 +143,57 @@ export class Recognition {
     this.release();
   }
 
-  private fail(message: string, settings = false) {
+  private fail(message: string, settings = false, keepSession = false) {
     if (this.closed) return;
     this.close();
+    if (keepSession) this.session?.idle();
+    else this.session?.close();
     this.events.error(message, settings);
   }
 
   private succeed(list: MatchCandidate[]) {
     if (this.closed) return;
     this.close();
+    this.session?.idle();
     this.events.success(list);
   }
 
+  private async startHelper(pair: Pair) {
+    let listening = false;
+    try {
+      this.helper = new HelperSession(pair);
+      await this.helper.start(event => {
+        if (this.closed) return;
+        switch (event.kind) {
+          case "listening":
+            if (!listening && !audio.paused) audio.pause();
+            listening = true;
+            this.events.listening(event.elapsed, event.level, event.silent);
+            break;
+          case "fingerprint": {
+            const seconds = plan.get(event.elapsed);
+            if (!seconds) return;
+            this.pending++;
+            void this.match(event.audioFP, seconds).finally(this.settled);
+            break;
+          }
+          case "matching":
+            this.events.matching();
+            this.deadline = setTimeout(() => this.finish(true), 6000);
+            break;
+          case "done":
+            this.helper = undefined;
+            if (!this.pending) this.finish(false);
+            break;
+        }
+      });
+    } catch (err) {
+      this.fail(helperMessage(err));
+    }
+  }
+
   async start() {
+    if (!isElectron && this.source === "system" && this.pair) return this.startHelper(this.pair);
     // iOS 需要在点击栈里创建和唤醒 AudioContext；显示选择器前也不能 await。
     try {
       this.recorder = new PcmRecorder();
@@ -164,19 +212,25 @@ export class Recognition {
           video: false,
         });
       } else {
-        // Chromium 可能默认隐藏当前标签页。提示只影响选项，音频是否可用以返回的轨道为准。
-        const options = {
-          video: true,
-          audio: true,
-          ...(isElectron ? {} : { selfBrowserSurface: "include", systemAudio: "include" }),
-        } as const;
-        stream = await navigator.mediaDevices.getDisplayMedia(options);
+        const existing = this.session?.borrow();
+        if (existing) stream = existing;
+        else {
+          const options = {
+            video: { displaySurface: "monitor" },
+            audio: true,
+            selfBrowserSurface: "include",
+            systemAudio: "include",
+            audioSelection: "preferred",
+          } as const;
+          stream = await navigator.mediaDevices.getDisplayMedia(isElectron ? { video: true, audio: true } : options);
+          if (!this.closed && this.session) this.session.attach(stream);
+        }
       }
       if (this.closed) {
         stream.getTracks().forEach(t => t.stop());
         return;
       }
-      this.stream = stream;
+      if (!this.session) this.stream = stream;
       const [track] = stream.getAudioTracks();
       if (!track)
         return this.fail(
@@ -187,7 +241,7 @@ export class Recognition {
               : NO_AUDIO,
         );
       const surface = stream.getVideoTracks()[0]?.getSettings?.().displaySurface;
-      // Web 保留禁用的视频轨以接收浏览器停止共享事件，不读取画面。
+
       for (const t of stream.getTracks()) {
         if (t.kind === "video") {
           if (isElectron) {
@@ -197,7 +251,7 @@ export class Recognition {
           t.enabled = false;
         }
         if (t.readyState === "ended") return this.interrupted();
-        t.addEventListener("ended", this.interrupted);
+        if (!this.session) t.addEventListener("ended", this.interrupted);
       }
       clearTimeout(this.deadline);
       this.deadline = setTimeout(() => this.fail("音频采集启动超时，请重试。"), 10000);
@@ -236,7 +290,7 @@ export class Recognition {
     if (!last) this.events.listening(elapsed, rec.peak, silent);
     if (!seconds) return;
     if (silent) {
-      if (last) this.fail(quietMessage(this.source));
+      if (last) this.fail(quietMessage(this.source), false, true);
       return;
     }
     const pcm = rec.tail(seconds);
@@ -247,7 +301,7 @@ export class Recognition {
       this.deadline = setTimeout(() => this.finish(true), 6000);
     }
     this.pending++;
-    void this.match(pcm, rate, seconds).finally(this.settled);
+    void this.match({ pcm, rate }, seconds).finally(this.settled);
     if (isElectron && elapsed === 12) {
       this.pending++;
       void this.fallback(pcm, rate).finally(this.settled);
@@ -256,19 +310,23 @@ export class Recognition {
 
   private settled = () => {
     this.pending--;
-    if (!this.closed && !this.recorder && !this.pending) this.finish(false);
+    if (!this.closed && !this.recorder && !this.helper && !this.pending) this.finish(false);
   };
 
   private finish(timeout: boolean) {
     if (this.tentative.length) this.succeed(this.tentative);
-    else this.fail(timeout ? TIMEOUT : "曲库未匹配到歌曲，请换一段音乐重试。");
+    else this.fail(timeout ? TIMEOUT : "曲库未匹配到歌曲，请换一段音乐重试。", false, !timeout);
   }
 
-  private async match(pcm: Float32Array, rate: number, seconds: number) {
+  private async match(input: string | { pcm: Float32Array; rate: number }, seconds: number) {
     try {
-      const resampled = await resample(pcm, rate, AFP_SAMPLE_RATE);
-      if (this.closed) return;
-      const audioFP = await generateAudioFP(resampled);
+      let audioFP: string;
+      if (typeof input === "string") audioFP = input;
+      else {
+        const resampled = await resample(input.pcm, input.rate, AFP_SAMPLE_RATE);
+        if (this.closed) return;
+        audioFP = await generateAudioFP(resampled);
+      }
       if (this.closed) return;
       const resp = await platform.neteaseAudioMatch({ duration: seconds, audioFP });
       if (this.closed) return;

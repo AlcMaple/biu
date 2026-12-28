@@ -165,17 +165,19 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it("无麦克风直接选系统音频，成功后再次打开选择器，歌词和搜索可用", async () => {
+it("无麦克风直接选系统音频，成功后复用共享，歌词和搜索可用", async () => {
   api.neteaseAudioMatch.mockResolvedValue(hit());
   await share();
-  expect(api.getDisplayMedia).toHaveBeenCalledWith(expect.objectContaining({ audio: true, video: true }));
+  expect(api.getDisplayMedia).toHaveBeenCalledWith(
+    expect.objectContaining({ audio: true, video: { displaySurface: "monitor" }, audioSelection: "preferred" }),
+  );
   expect(shared.video.enabled).toBe(false);
   await advance(6000);
-  released(shared);
+  expect(shared.sound.stop).not.toHaveBeenCalled();
   expect(host).toHaveTextContent("本轮歌词");
   api.getDisplayMedia.mockResolvedValue(stream());
   await press("再次识别");
-  expect(api.getDisplayMedia).toHaveBeenCalledTimes(2);
+  expect(api.getDisplayMedia).toHaveBeenCalledTimes(1);
   expect(api.getUserMedia).not.toHaveBeenCalled();
   expect(api.requestMicPermission).not.toHaveBeenCalled();
   expect(api.pause).not.toHaveBeenCalled();
@@ -197,9 +199,10 @@ it("没有音轨不录音不匹配，重试仍共享，能主动切换来源", a
   expect(api.getUserMedia).not.toHaveBeenCalled();
   expect(api.pause).not.toHaveBeenCalled();
   await press("重试");
-  await press("停止");
-  released(shared);
+  await press("停止识别");
+  expect(shared.sound.stop).not.toHaveBeenCalled();
   await press("麦克风");
+  released(shared);
   expect(api.getUserMedia).toHaveBeenCalledTimes(1);
   expect(api.pause).toHaveBeenCalledTimes(1);
 });
@@ -225,7 +228,7 @@ it("等待授权时不计时，关窗重开后晚到的流只关闭自己", asyn
   expect(vi.getTimerCount()).toBe(0);
 });
 
-it("第 15 秒先停止所有轨和录音器，末段等待有上限，迟到响应失效", async () => {
+it("第 15 秒仅停止录音器，末段等待有上限，迟到响应失效", async () => {
   const late = Promise.withResolvers<NeteaseAudioMatchResponse>();
   api.neteaseAudioMatch.mockImplementation(() =>
     api.neteaseAudioMatch.mock.calls.length === 5 ? late.promise : Promise.resolve({ code: 200 }),
@@ -235,7 +238,7 @@ it("第 15 秒先停止所有轨和录音器，末段等待有上限，迟到响
   expect(shared.sound.stop).not.toHaveBeenCalled();
   await advance(1);
   expect(api.neteaseAudioMatch.mock.calls.map(([p]) => p.duration)).toEqual([3, 6, 9, 12, 12]);
-  released(shared);
+  expect(shared.sound.stop).not.toHaveBeenCalled();
   expect(api.stop).toHaveBeenCalledTimes(1);
   expect(host).toHaveTextContent("采集已结束");
   await advance(6000);
@@ -436,4 +439,37 @@ it("HTTP 200 内的业务限流也会停止后续片段", async () => {
   expect(host).toHaveTextContent("过于频繁");
   expect(api.neteaseAudioMatch).toHaveBeenCalledOnce();
   released(shared);
+});
+
+it("整屏共享空闲60秒释放，保留结果并允许重新授权", async () => {
+  shared = stream("monitor");
+  api.getDisplayMedia.mockResolvedValue(shared);
+  api.neteaseAudioMatch.mockResolvedValue(hit());
+  await share();
+  await advance(6000);
+  expect(api.stop).toHaveBeenCalledOnce();
+  await advance(59999);
+  expect(shared.sound.stop).not.toHaveBeenCalled();
+  expect(api.generate).toHaveBeenCalledTimes(2);
+  await advance(1);
+  released(shared);
+  expect(host).toHaveTextContent("新歌曲");
+  api.getDisplayMedia.mockResolvedValue(stream());
+  await press("重新共享识别");
+  expect(api.getDisplayMedia).toHaveBeenCalledTimes(2);
+});
+
+it.each(["浏览器", "弹窗"])("%s 停止空闲共享后保留歌词", async origin => {
+  api.neteaseAudioMatch.mockResolvedValue(hit());
+  await share();
+  await advance(6000);
+  if (origin === "浏览器")
+    await act(async () => {
+      shared.sound.dispatchEvent(new Event("ended"));
+    });
+  else await press("停止共享");
+  released(shared);
+  expect(host).toHaveTextContent("本轮歌词");
+  expect(button("重新共享识别")).toBeTruthy();
+  expect(vi.getTimerCount()).toBe(0);
 });
