@@ -306,6 +306,14 @@ export class WebSessionStore {
     };
   }
 
+  // 统计读取不能触发滑动续期、清理或持久化。
+  peekUserId(request: RequestWithHeaders) {
+    const token = parseCookieHeader(requestCookieHeader(request)).get(WEB_SESSION_COOKIE_NAME);
+    if (!token || !SESSION_TOKEN_PATTERN.test(token)) return;
+    const session = this.sessions.get(hashToken(token));
+    return session && session.expiresAt > this.now() ? session.user?.id : undefined;
+  }
+
   resolveSessionRecord(request: RequestWithHeaders): ResolvedWebSessionRecord | undefined {
     const token = parseCookieHeader(requestCookieHeader(request)).get(WEB_SESSION_COOKIE_NAME);
     if (!token || !SESSION_TOKEN_PATTERN.test(token)) return undefined;

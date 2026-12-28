@@ -145,7 +145,12 @@ export function stablePath(pathname: string) {
 }
 
 export function isTraceableWebPath(pathname: string) {
-  return TRACEABLE_PATH.test(pathname) && pathname !== "/__biu_health" && pathname !== WEB_CLIENT_LOG_PATH;
+  return (
+    pathname !== "/__biu_listeners" &&
+    TRACEABLE_PATH.test(pathname) &&
+    pathname !== "/__biu_health" &&
+    pathname !== WEB_CLIENT_LOG_PATH
+  );
 }
 
 export function ensureWebRequestId(request: IncomingMessage, response: ServerResponse) {

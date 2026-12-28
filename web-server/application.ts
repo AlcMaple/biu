@@ -4,8 +4,9 @@ import type { PlaybackMemoryDatabase } from "./playback-memory-db.js";
 
 import { createAcmeChallengeProxyHandler, type AcmeChallengeProxyHandler } from "./acme-challenge-proxy.js";
 import { createBiuAlignProxyHandler, type BiuAlignProxyHandler } from "./align-proxy.js";
-import { createWebAuthHandler, type WebAuthHandler } from "./auth/handler.js";
+import { defaultWebSessionStore, createWebAuthHandler, type WebAuthHandler } from "./auth/handler.js";
 import { createClientLogHandler, type ClientLogHandler } from "./client-log.js";
+import { createListenerHandler } from "./listeners.js";
 import { createWebLyricsProxyHandler, type WebLyricsProxyHandler } from "./lyrics-proxy.js";
 import { sendProxyJson, type ProxyNext } from "./proxy-common.js";
 import { createBilibiliProxyHandler, type BilibiliProxyHandler } from "./proxy.js";
@@ -38,6 +39,7 @@ export type WebApplicationHandler = (
 
 export function createWebApplicationHandler(options: WebApplicationHandlerOptions = {}): WebApplicationHandler {
   const publicOrigin = options.publicOrigin ?? process.env.BIU_WEB_PUBLIC_ORIGIN;
+  const listeners = createListenerHandler(defaultWebSessionStore, publicOrigin);
   const acmeChallengeHandler = options.acmeChallengeHandler ?? createAcmeChallengeProxyHandler();
   const authHandler =
     options.authHandler ?? createWebAuthHandler({ clientIpHeader: options.clientIpHeader, publicOrigin });
@@ -62,6 +64,10 @@ export function createWebApplicationHandler(options: WebApplicationHandlerOption
     response.setHeader("Referrer-Policy", "no-referrer");
 
     const url = new URL(request.url ?? "/", "http://biu.local");
+    if (url.pathname === "/__biu_listeners") {
+      listeners(request, response);
+      return true;
+    }
     if (url.pathname === WEB_HEALTH_PATH) {
       if (request.method !== "GET" && request.method !== "HEAD") {
         response.setHeader("Allow", "GET, HEAD");

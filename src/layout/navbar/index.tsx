@@ -13,6 +13,7 @@ import WindowAction from "../../components/window-action";
 import { useSideDrawer } from "../side-drawer-context";
 import AppUpdateNotify from "./app-update";
 import Dev from "./dev";
+import Listeners from "./listeners";
 import Navigation from "./navigation";
 import Search from "./search";
 import UserCard from "./user";
@@ -38,8 +39,11 @@ const LayoutNavbar = () => {
         <div className="min-w-0 flex-1">
           <Search onFocusChange={setIsSearchFocused} />
         </div>
-        <ShazamModal />
-        <UserCard onDropdownOpenChange={setIsUserDropdownOpen} />
+        <div key="actions" className="flex shrink-0 items-center gap-2">
+          {!isElectron && <Listeners />}
+          <ShazamModal />
+          <UserCard onDropdownOpenChange={setIsUserDropdownOpen} />
+        </div>
       </div>
     );
   }
@@ -55,7 +59,8 @@ const LayoutNavbar = () => {
         <Navigation />
         <Search onFocusChange={setIsSearchFocused} />
       </div>
-      <div className="window-no-drag flex items-center justify-center space-x-4">
+      <div key="actions" className="window-no-drag flex items-center justify-center space-x-4">
+        {!isElectron && <Listeners />}
         <ShazamModal />
         <AppUpdateNotify />
         <Dev />
