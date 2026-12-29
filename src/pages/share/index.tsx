@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 
 import { Button, Spinner } from "@heroui/react";
-import { RiPlayFill } from "@remixicon/react";
+import { RiPauseFill, RiPlayFill } from "@remixicon/react";
 
 import { isStaticDemo } from "@/common/offline-demo";
 import { isValidBvid, parseShareParams } from "@/common/utils/share";
@@ -10,7 +10,7 @@ import { formatUrlProtocol } from "@/common/utils/url";
 import Image from "@/components/image";
 import { getWebInterfaceView, type WebInterfaceViewData } from "@/service/web-interface-view";
 import { useModalStore } from "@/store/modal";
-import { setSuppressAutoplayBlockedToast, usePlayList } from "@/store/play-list";
+import { type PlayData, setSuppressAutoplayBlockedToast, usePlayList } from "@/store/play-list";
 import { usePlayProgress } from "@/store/play-progress";
 
 type State =
@@ -34,16 +34,23 @@ const describeFailure = (error: unknown) => {
   return "没能连上服务，请检查网络后重新打开链接";
 };
 
+const isShareTarget = (item: PlayData | undefined, bvid: string, cid: string) =>
+  item?.bvid === bvid && item.cid === cid;
+
 const Share = () => {
   const { bvid } = useParams();
   const { search } = useLocation();
   const navigate = useNavigate();
   const [state, setState] = useState<State>({ status: "loading" });
   const autoPlayed = useRef("");
+  const isPlayingTarget = usePlayList(
+    player =>
+      state.status === "ready" && player.isPlaying && isShareTarget(player.getPlayItem(), state.data.bvid, state.cid),
+  );
 
-  const start = useCallback((data: WebInterfaceViewData, cid: string) => {
+  const startFromBeginning = useCallback((data: WebInterfaceViewData, cid: string) => {
     const page = data.pages?.find(item => String(item.cid) === cid);
-    // 本机之前听过同一首时 play() 会续上旧进度；分享链接的收听者应当从头听
+    // 新打开分享或切回分享目标时从头听，留在同一分集的暂停与续播则沿用播放栏的进度。
     usePlayProgress.getState().setCurrentTime(0);
     void usePlayList
       .getState()
@@ -64,8 +71,7 @@ const Share = () => {
       .then(() => {
         // 同一首已在本机播放器里时 play() 只会恢复播放，进度要显式拨回开头
         const player = usePlayList.getState();
-        const item = player.getPlayItem();
-        if (item?.bvid === data.bvid && item.cid === cid && player.getAudio().currentTime > 1) player.seek(0);
+        if (isShareTarget(player.getPlayItem(), data.bvid, cid) && player.getAudio().currentTime > 1) player.seek(0);
       });
   }, []);
 
@@ -109,13 +115,11 @@ const Share = () => {
           setSuppressAutoplayBlockedToast(true);
           // 落地页的重点是歌词：真的播起来了再展开全屏播放器；被浏览器拦下时留在这个页面，
           // 由页面上的「播放」按钮（真实手势）起播，而不是盖一个没在播放的全屏页再弹报错
-          const initial = usePlayList.getState().getPlayItem();
-          const sameTrack = initial?.bvid === bvid && initial.cid === cid;
+          const sameTrack = isShareTarget(usePlayList.getState().getPlayItem(), bvid, cid);
           const unsubscribe = usePlayList.subscribe((s, previous) => {
             // 切歌时上一首的播放标记可能短暂保留；离线演示则在入队时同步起播。
             if (!s.isPlaying || (!isStaticDemo && previous.isPlaying && !sameTrack)) return;
-            const item = s.getPlayItem();
-            if (item?.bvid !== bvid || item.cid !== cid) return;
+            if (!isShareTarget(s.getPlayItem(), bvid, cid)) return;
             cleanup();
             useModalStore.getState().openFullScreenPlayer();
           });
@@ -127,7 +131,7 @@ const Share = () => {
             setSuppressAutoplayBlockedToast(false);
           };
           stopListening = cleanup;
-          start(res.data, cid);
+          startFromBeginning(res.data, cid);
         }
       })
       .catch(error => {
@@ -137,7 +141,7 @@ const Share = () => {
       cancelled = true;
       stopListening?.();
     };
-  }, [bvid, search, start]);
+  }, [bvid, search, startFromBeginning]);
 
   if (state.status === "loading") {
     return (
@@ -173,13 +177,20 @@ const Share = () => {
       <div className="flex gap-3">
         <Button
           color="primary"
-          startContent={<RiPlayFill size={18} />}
+          startContent={isPlayingTarget ? <RiPauseFill size={18} /> : <RiPlayFill size={18} />}
           onPress={() => {
-            start(data, cid);
+            const player = usePlayList.getState();
+            if (isShareTarget(player.getPlayItem(), data.bvid, cid)) {
+              const wasPlaying = player.isPlaying;
+              player.togglePlay();
+              if (wasPlaying) return;
+            } else {
+              startFromBeginning(data, cid);
+            }
             useModalStore.getState().openFullScreenPlayer();
           }}
         >
-          播放
+          {isPlayingTarget ? "暂停" : "播放"}
         </Button>
         <Button variant="flat" onPress={() => useModalStore.getState().openFullScreenPlayer()}>
           查看歌词
