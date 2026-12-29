@@ -1,7 +1,16 @@
 type Action = "play" | "stop" | "read";
 
+function createPageId() {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
+}
+
 export function observeListeners(audio: HTMLAudioElement, element: HTMLElement, show: (count: number | null) => void) {
-  const page = crypto.randomUUID();
+  const page = createPageId();
   let timer: number | undefined;
   let timeout: number | undefined;
   let pending: AbortController | undefined;
@@ -29,6 +38,8 @@ export function observeListeners(audio: HTMLAudioElement, element: HTMLElement, 
         method: action === "read" ? "GET" : "POST",
         headers: { "X-Biu-Listener": action, "X-Biu-Page": page },
         mode: "same-origin",
+        // 全站 no-referrer 会让同源 POST 带 Origin: null；只发送站点来源，不携带页面路径。
+        referrerPolicy: action === "read" ? "no-referrer" : "origin",
         redirect: "error",
         cache: "no-store",
         priority: "low",
@@ -111,15 +122,22 @@ export function observeListeners(audio: HTMLAudioElement, element: HTMLElement, 
     }
   }
 
-  const observer = new IntersectionObserver(entries => {
-    visible = entries[entries.length - 1]?.isIntersecting ?? false;
-    if (!playing && !reported) schedule();
-  });
+  const observer =
+    typeof IntersectionObserver === "undefined"
+      ? null
+      : new IntersectionObserver(entries => {
+          visible = entries[entries.length - 1]?.isIntersecting ?? false;
+          if (!playing && !reported) schedule();
+        });
   const visibility = () => {
     if (!playing && !reported) schedule();
   };
   const reset = ["pause", "ended", "emptied", "seeking", "seeked", "loadstart", "error"];
-  observer.observe(element);
+  if (observer) observer.observe(element);
+  else {
+    visible = true;
+    visibility();
+  }
   document.addEventListener("visibilitychange", visibility);
   audio.addEventListener("timeupdate", progress);
   reset.forEach(event => audio.addEventListener(event, stop));
@@ -128,7 +146,7 @@ export function observeListeners(audio: HTMLAudioElement, element: HTMLElement, 
     clearTimeout(timer);
     clearTimeout(timeout);
     pending?.abort();
-    observer.disconnect();
+    observer?.disconnect();
     document.removeEventListener("visibilitychange", visibility);
     audio.removeEventListener("timeupdate", progress);
     reset.forEach(event => audio.removeEventListener(event, stop));

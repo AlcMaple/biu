@@ -23,11 +23,10 @@ export default memo(function Listeners() {
         // 缺少浏览器能力时仅保留占位。
       }
     };
-    const idle = typeof window.requestIdleCallback === "function";
-    const id = idle ? window.requestIdleCallback(start) : window.setTimeout(start, 1000);
+    // 持续滚动或播放时，浏览器可能一直不给空闲回调。
+    const id = window.setTimeout(start, 1000);
     return () => {
-      if (idle) window.cancelIdleCallback(id);
-      else clearTimeout(id);
+      clearTimeout(id);
       dispose?.();
     };
   }, []);

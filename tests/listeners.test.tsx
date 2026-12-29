@@ -143,3 +143,61 @@ it("相同人数不提交更新，变化只提交数字子树", async () => {
   expect(sibling).toHaveBeenCalledTimes(3);
   await act(async () => root.unmount());
 });
+
+it("手机浏览器一直没有空闲回调时仍显示真实的 0 人", async () => {
+  vi.stubGlobal(
+    "requestIdleCallback",
+    vi.fn(() => 1),
+  );
+  vi.stubGlobal("cancelIdleCallback", vi.fn());
+  send.mockResolvedValueOnce(Response.json({ count: 0 }));
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  await act(async () => root.render(<Listeners />));
+  await act(async () => {
+    await tick(1500);
+  });
+  expect(host.querySelector('[aria-label="0 人在听"]')).toBeTruthy();
+  await act(async () => root.unmount());
+});
+
+it("缺少 randomUUID 和可见性观察器时仍能读取人数并上报播放", async () => {
+  vi.stubGlobal("crypto", { getRandomValues: crypto.getRandomValues.bind(crypto) });
+  vi.stubGlobal("IntersectionObserver", undefined);
+  const f = fixture();
+  await tick(500);
+  expect(f.show).toHaveBeenCalledWith(9);
+  await f.audio.play();
+  f.advance();
+  await tick(1200);
+  expect(actions).toEqual(["read", "play"]);
+  const ids = send.mock.calls.map(([, init]) => new Headers(init.headers).get("X-Biu-Page"));
+  expect(ids[1]).toMatch(/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/);
+  expect(ids[1]).toBe(ids[0]);
+  f.dispose();
+});
+
+it("全站 no-referrer 下播放和停止仍以本站来源上报", async () => {
+  const f = fixture();
+  send.mockImplementation(async (_, init) => {
+    if (init.method === "POST" && init.referrerPolicy !== "origin") return new Response(null, { status: 403 });
+    return Response.json({
+      count: init.method === "POST" && new Headers(init.headers).get("X-Biu-Listener") === "play" ? 1 : 0,
+    });
+  });
+  try {
+    await tick(500);
+    expect(f.show).toHaveBeenLastCalledWith(0);
+    await f.audio.play();
+    f.advance();
+    await tick(1200);
+    expect(f.show).toHaveBeenLastCalledWith(1);
+    f.audio.pause();
+    f.emit("pause");
+    await tick(1500);
+    expect(f.show).toHaveBeenLastCalledWith(0);
+  } finally {
+    f.dispose();
+    send.mockReset();
+  }
+});
