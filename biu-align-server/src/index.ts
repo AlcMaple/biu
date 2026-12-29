@@ -1,7 +1,7 @@
 // Biu 歌词时间轴对齐服务入口。部署约束：
 //   - 单进程（任务队列、提交和报错写入的串行化都只在进程内有效）
 //   - 只监听 127.0.0.1，由反代暴露到公网
-import { rm } from "node:fs/promises";
+import { rm, statfs } from "node:fs/promises";
 import path from "node:path";
 
 import { createApp } from "./app.js";
@@ -46,6 +46,12 @@ const queue = new AlignQueue({
   drafts,
   inputs,
   runWorker: mock ? mockRunWorker(config.mockDelayMs) : runWorker,
+  availableWorkBytes: mock
+    ? undefined
+    : async dir => {
+        const { bavail, bsize } = await statfs(dir);
+        return bavail * bsize;
+      },
   getVideoPage: mock ? mockGetVideoPage : pageWithEvidence,
   downloadAudio: mock ? mockDownloadAudio : downloadAudio,
   decodeLocalAudio: (source, format, destination) =>

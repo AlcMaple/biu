@@ -44,10 +44,13 @@ def to_wav(src, dst):
     elif shutil.which('afconvert'):
         cmd = ['afconvert', '-f', 'WAVE', '-d', 'LEI16@44100', src, dst]
     else:
-        fail('SEPARATION_FAILED', '找不到 ffmpeg 或 afconvert，无法解码音频')
+        fail('AUDIO_DECODE_FAILED', '找不到 ffmpeg 或 afconvert，无法解码音频')
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode != 0 or not os.path.exists(dst):
-        fail('SEPARATION_FAILED', f'音频解码失败：{(r.stderr or r.stdout).strip()[:300]}')
+        detail = (r.stderr or r.stdout).strip()
+        if re.search(r'No space left on device|Disk quota exceeded', detail, re.I):
+            fail('STORAGE_FULL', '解码时工作盘空间不足')
+        fail('AUDIO_DECODE_FAILED', f'音频解码失败：{detail[:300]}')
 
 
 vocals = os.environ.get('BIU_ALIGN_VOCALS')
@@ -61,6 +64,11 @@ if not vocals:
         tail = (r.stderr or r.stdout).strip().splitlines()
         fail('SEPARATION_FAILED', tail[-1][:300] if tail else 'demucs 退出码非 0')
     vocals = os.path.join(workdir, 'htdemucs', 'input', 'vocals.wav')
+    # 服务端每个任务有独立临时目录。加载声学模型前就释放解码和伴奏，别和模型换页抢磁盘；离线评测保留原文件。
+    if os.environ.get('BIU_ALIGN_CLEAN_INTERMEDIATES') == '1':
+        for temp in (wav_in, os.path.join(workdir, 'htdemucs', 'input', 'no_vocals.wav')):
+            if os.path.isfile(temp) and not os.path.samefile(audio, temp):
+                os.remove(temp)
 if not os.path.exists(vocals): fail('SEPARATION_FAILED', '没有生成人声轨')
 
 

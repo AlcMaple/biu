@@ -17,22 +17,25 @@ import {
 } from "@heroui/react";
 import { RiEqualizerLine, RiArrowRightSLine } from "@remixicon/react";
 import clsx from "classnames";
-import { debounce } from "es-toolkit";
+import { debounce, isEqual } from "es-toolkit";
 import { motion, useReducedMotion } from "framer-motion";
 
 import { linesOfEntry, lyricsCacheKey, restorePreAlign } from "@/components/lyrics/alignment";
 import { emptySelectionOf, updateLyricsEntry } from "@/components/lyrics/cache";
 import { parseLrc } from "@/components/lyrics/parse-lrc";
 import platform, { isElectron } from "@/platform";
+import { getPublishedLyrics } from "@/service/lyrics-align";
 import { useAlignReview } from "@/store/align-review";
 import { useFullScreenPlayerSettings } from "@/store/full-screen-player-settings";
 import { useLocalLyricsAlign } from "@/store/local-lyrics-align";
-import { alignInputOf, useLyricsAlignSession } from "@/store/lyrics-align-session";
+import { alignInputOf, currentAlignTarget, useLyricsAlignSession } from "@/store/lyrics-align-session";
 import { type LyricLine, useDisplayedLyrics, useLyricsState } from "@/store/lyrics-state";
 import { usePlayList } from "@/store/play-list";
 import { StoreNameMap } from "@shared/store";
 
 import LyricsAlignModal from "../lyrics-align-modal";
+import { correctionRows } from "../lyrics-align-modal/correction";
+import CorrectionModal, { type CorrectionSubject } from "../lyrics-align-modal/correction-modal";
 import ReportModal, { type ReportSubject } from "../lyrics-align-modal/report-modal";
 import LyricsSearchModal from "../lyrics-search-modal";
 import AlignChip from "./align-chip";
@@ -55,9 +58,10 @@ const ACTIVE_SCALE = 1.08;
 
 // 歌词是全员共享的同一份：识别、对齐都在后台自动完成，普通用户不能自己换歌词，只能报错，由管理员统一更新。
 // 换歌词、还原、手动重跑是管理员的维护手段，用来判断是算法错了还是歌词 / 音频的问题
-type AlignAction = "report" | "restore" | "align" | "edit";
+type AlignAction = "report" | "restore" | "align" | "edit" | "correct";
 
 const ALIGN_MENU: { key: AlignAction; label: string; description: string; admin?: true }[] = [
+  { key: "correct", label: "修订歌词", description: "逐行复听、排除和校时", admin: true },
   { key: "report", label: "歌词报错", description: "歌词、译文、罗马音等哪里不对，告诉管理员" },
   {
     key: "restore",
@@ -146,6 +150,8 @@ const Lyrics = ({
   }, [playId]);
 
   const chipSlot = use(AlignChipSlotContext);
+  // 抽屉会把 body 下其他浮层藏出无障碍树，操作面板需要留在当前播放器内。
+  const playerPortal = controlsPortalContainer ?? chipSlot?.closest<HTMLElement>('[role="dialog"]') ?? undefined;
 
   const {
     isOpen: isSearchOpen,
@@ -217,7 +223,16 @@ const Lyrics = ({
   );
 
   const isAdmin = useAlignReview(s => s.isAdmin);
-  const [editor, setEditor] = useState<string | null>(null);
+  const [editor, setEditor] = useState<{ key: string; input: string } | null>(null);
+  const [correction, setCorrection] = useState<CorrectionSubject | null>(null);
+  const currentKey = lyricsCacheKey(playItem);
+  const canCorrect = useLyricsAlignSession(
+    s => s.target?.cacheKey !== currentKey || s.phase.kind === "idle" || (s.phase.kind === "failed" && !s.phase.jobId),
+  );
+  useEffect(() => {
+    setCorrection(null);
+    setEditor(null);
+  }, [currentKey, isAdmin]);
   const [report, setReport] = useState<ReportSubject | null>(null);
   const [menuEntry, setMenuEntry] = useState<MusicLyrics | undefined>(undefined);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -229,6 +244,7 @@ const Lyrics = ({
           item =>
             (localKey ? item.key === "restore" && localPhase?.kind !== "working" : !item.admin || isAdmin) &&
             (!emptySelection || item.key === "edit") &&
+            (item.key !== "correct" || (canCorrect && lyrics.length > 0)) &&
             (item.key !== "restore" || Boolean(menuEntry?.alignment && menuEntry.preAlign)) &&
             (item.key !== "report" || Boolean(menuEntry?.alignment)),
         )
@@ -280,8 +296,45 @@ const Lyrics = ({
   const handleAlignAction = useCallback(
     async (action: AlignAction) => {
       const { key, entry } = await readCacheEntry();
-      if (action === "edit") {
-        setEditor(alignInputOf(entry));
+      if (!key || key !== lyricsCacheKey(usePlayList.getState().getPlayItem())) return;
+      if (action === "correct" || action === "edit") {
+        const target = currentAlignTarget();
+        if (!target || !useAlignReview.getState().isAdmin) return;
+        const session = useLyricsAlignSession.getState();
+        const failedInput = session.target?.cacheKey === key && session.phase.kind === "failed" ? session.input : "";
+        const input = alignInputOf(entry);
+        if (action === "edit" || (failedInput && failedInput !== input.trim())) {
+          setEditor({ key, input: failedInput || input });
+          return;
+        }
+        const state = useLyricsState.getState();
+        if (!state.lyrics.length) {
+          setEditor({ key, input });
+          return;
+        }
+        const rows = correctionRows(state.lyrics, state.translatedLyrics, state.romanizedLyrics);
+        try {
+          const base = entry?.alignment ? (await getPublishedLyrics(target.bvid, target.cid)).alignment : null;
+          if (
+            currentAlignTarget()?.cacheKey !== key ||
+            !useAlignReview.getState().isAdmin ||
+            useLyricsState.getState().lyrics !== state.lyrics
+          )
+            return;
+          const matches =
+            base &&
+            entry?.alignment?.lyricsHash === base.lyricsHash &&
+            isEqual(entry.alignment.lines, base.lines) &&
+            base.lines.length === rows.length &&
+            base.lines.every((l, i) => l.text === rows[i].text && Math.round(l.start * 1000) === rows[i].startMs);
+          if (base && !matches && entry?.source === "approved") {
+            addToast({ title: "全站歌词已更新，请重新打开这首歌再修订", color: "warning" });
+            return;
+          }
+          setCorrection({ target, base: matches ? base : undefined, rows });
+        } catch (error) {
+          addToast({ title: error instanceof Error ? error.message : String(error), color: "danger" });
+        }
         return;
       }
       if (emptySelectionOf(entry)) return;
@@ -576,7 +629,7 @@ const Lyrics = ({
               {/* 全屏播放器是抽屉，会把焦点拉回自己身上；失焦即关的话浮层一打开就被关掉 */}
               <Popover
                 placement="bottom-end"
-                portalContainer={controlsPortalContainer}
+                portalContainer={playerPortal}
                 showArrow={false}
                 shouldCloseOnBlur={false}
                 disableAnimation
@@ -613,18 +666,24 @@ const Lyrics = ({
       </div>
       {chipSlot
         ? createPortal(
-            <AlignChip onSearchLyrics={canSearch ? onOpenSearch : undefined} onOpenChange={onControlsOpenChange} />,
+            <AlignChip
+              portalContainer={playerPortal}
+              onSearchLyrics={canSearch ? onOpenSearch : undefined}
+              onOpenChange={onControlsOpenChange}
+              onCorrectLyrics={canAlign && isAdmin && canCorrect ? () => void handleAlignAction("correct") : undefined}
+            />,
             chipSlot,
           )
         : null}
       {canSearch && (
         <LyricsSearchModal isOpen={isSearchOpen} onOpenChange={setIsSearchOpen} onLyricsAdopted={handleLyricsAdopted} />
       )}
-      <LyricsAlignModal
-        isOpen={editor !== null}
-        onOpenChange={open => !open && setEditor(null)}
-        initialLyrics={editor ?? ""}
-      />
+      {isAdmin && editor && editor.key === currentKey && (
+        <LyricsAlignModal isOpen onOpenChange={open => !open && setEditor(null)} initialLyrics={editor.input} />
+      )}
+      {isAdmin && correction && correction.target.cacheKey === currentKey && (
+        <CorrectionModal subject={correction} onClose={() => setCorrection(null)} />
+      )}
       <ReportModal subject={report} onClose={() => setReport(null)} />
     </>
   );

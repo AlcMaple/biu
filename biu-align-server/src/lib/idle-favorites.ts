@@ -216,7 +216,10 @@ export class IdleFavorites {
         if (this.known.get(mid)?.has(candidate.id)) this.finish(candidate, outcome);
       } catch (error) {
         const code = error instanceof AlignError ? error.code : error instanceof Error ? error.message : "UNKNOWN";
-        if (
+        if (code === "STORAGE_FULL") {
+          this.paused = true;
+          console.warn("[idle] 对齐工作盘空间不足，已暂停后台任务，释放空间后请重启服务");
+        } else if (
           /UPSTREAM_STOP|PROVIDER_STOP|RATE_LIMITED|BILIBILI_UNAVAILABLE|NETEASE_(429|5\d\d)|业务码 (429|5\d\d)/.test(
             code,
           )

@@ -156,7 +156,7 @@ interface MusicLyrics {
   /** source=auto 时记录生成它的匹配算法版本，算法升级后会自动重新匹配 */
   autoVersion?: number;
   /** 逐字时间轴（source 为 aligned / approved 时有）；lyrics 里同时存一份行级 LRC，给只认行时间的地方用 */
-  alignment?: Pick<LyricsAlignment, "lyricsHash" | "lines">;
+  alignment?: Pick<LyricsAlignment, "lyricsHash" | "lines" | "correctionOf"> & { createdAt?: number };
   /** 第一次采用对齐结果前的歌词，用于「还原」 */
   preAlign?: Pick<MusicLyrics, "lyrics" | "tLyrics" | "source" | "autoVersion" | "offset">;
   /** 用户点过「还原为对齐前的歌词」：不再自动对齐这份，直到换一份歌词 */

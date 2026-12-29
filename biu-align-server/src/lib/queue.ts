@@ -9,11 +9,22 @@ import type { IdleTicket } from "./idle.js";
 import type { LyricLine } from "./lyrics.js";
 import type { RunWorker } from "./worker.js";
 
-import { AlignError, type AlignErrorCode } from "./errors.js";
+import { AlignError, type AlignErrorCode, isStorageFull } from "./errors.js";
 import { lyricsHash } from "./lyrics.js";
 import { type Alignment, buildAlignment, looksMismatched } from "./result.js";
 
 type JobState = "queued" | "running" | "done" | "failed";
+
+interface Diagnostics {
+  step: "prepare" | "download" | "decode" | "separate" | "align" | "verify" | "save" | "cache";
+  lyricsHash: string;
+  inputLines: number;
+  durationSec?: number;
+  cachedAt?: number;
+  quality?: Alignment["quality"];
+  availableMiB?: number;
+  requiredMiB?: number;
+}
 
 // auto = 客户端播到一首歌时自动发起；upload = 用户上传歌词后服务端代为对齐，供审核员预览；
 // manual = 管理员手动对齐，用来判断是算法错了还是别的原因，插到队首
@@ -33,6 +44,7 @@ interface Job {
   state: JobState;
   stage?: "download" | "align";
   error?: AlignError;
+  diagnostics: Diagnostics;
   alignment?: Alignment;
   createdAt: number;
   finishedAt?: number;
@@ -46,6 +58,7 @@ export interface JobView {
   // 前面还有几个任务；0 = 正在跑
   position?: number;
   error?: { code: string; message: string };
+  diagnostics?: Diagnostics;
   alignment?: Alignment;
   // 管理员手动对齐的结果：还没发布，所有人在用的仍是原来那份
   draft?: true;
@@ -61,6 +74,7 @@ export interface QueueDeps {
   downloadAudio: typeof downloadAudio;
   decodeLocalAudio?: (source: string, format: string, destination: string) => Promise<number>;
   workDir: string;
+  availableWorkBytes?: (dir: string) => Promise<number>;
   // 对齐成功后的处理（自动对齐的结果直接对所有人生效）；出错只记日志，不影响任务本身已成功
   onAligned?: (job: { origin: JobOrigin; bvid: string; cid: string; lyricsHash: string }) => Promise<void>;
 }
@@ -122,7 +136,19 @@ export class AlignQueue {
     }
     if (!manual) {
       const failed = await failures.get(key);
-      if (failed) return { id: null, state: "failed", error: new AlignError(failed.code).toJSON() };
+      if (failed)
+        return {
+          id: null,
+          state: "failed",
+          error: new AlignError(failed.code).toJSON(),
+          diagnostics: {
+            step: "cache",
+            cachedAt: failed.at,
+            lyricsHash: input.lyricsHash,
+            inputLines: input.lines.length,
+            quality: failed.quality,
+          },
+        };
       const cached = await cache.get(key);
       if (cached) return { id: null, state: "done", alignment: cached };
     }
@@ -180,17 +206,23 @@ export class AlignQueue {
     }
   }
 
-  private enqueue(input: Omit<Job, "state" | "createdAt">) {
-    const job: Job = { ...input, state: "queued", createdAt: Date.now() };
+  private enqueue(input: Omit<Job, "state" | "createdAt" | "diagnostics">) {
+    const job: Job = {
+      ...input,
+      state: "queued",
+      createdAt: Date.now(),
+      diagnostics: { step: "prepare", lyricsHash: input.lyricsHash, inputLines: input.lines.length },
+    };
     this.jobs.set(job.id, job);
     this.waiting.push(job);
     void this.pump();
     return this.view(job);
   }
 
-  get(id: string, mid?: string): JobView {
+  get(id: string, mid?: string, admin = false): JobView {
     const job = this.jobs.get(id);
-    if (!job || (job.origin === "local" && mid !== job.mid)) throw new AlignError("JOB_NOT_FOUND");
+    if (!job || (job.origin === "local" && mid !== job.mid) || (job.origin === "manual" && mid && !admin))
+      throw new AlignError("JOB_NOT_FOUND");
     return this.view(job);
   }
 
@@ -216,7 +248,9 @@ export class AlignQueue {
         : job.state === "running"
           ? { position: 0 }
           : {}),
-      ...(job.error ? { error: job.error.toJSON() } : {}),
+      ...(job.error
+        ? { error: job.error.toJSON(), ...(job.origin !== "local" && { diagnostics: job.diagnostics }) }
+        : {}),
       ...(job.alignment ? { alignment: job.alignment } : {}),
       ...(job.alignment && job.origin === "manual" ? { draft: true as const } : {}),
     };
@@ -239,16 +273,20 @@ export class AlignQueue {
       await mkdir(dir, { recursive: true });
       job.ticket?.check();
       job.stage = "download";
+      job.diagnostics.step = local ? "decode" : "download";
       const audio = path.join(dir, local ? "audio.wav" : "audio.m4a");
       const page = await this.prepareAudio(job, dir, audio);
       job.stage = "align";
+      job.diagnostics.step = "align";
       // 自动对齐的歌词来自五个渠道，时间可信，对不上就说明配错了歌；管理员给的歌词时间可能是估的
       const out = await this.deps.runWorker(audio, job.lines, dir, {
         looseTimes: job.origin !== "auto",
         ...(job.ticket && { signal: job.ticket.controller.signal }),
       });
       job.ticket?.check();
+      job.diagnostics.step = "verify";
       const alignment = buildAlignment(job, page, job.lines, out);
+      job.diagnostics.quality = alignment.quality;
       if (
         looksMismatched(
           alignment,
@@ -261,6 +299,7 @@ export class AlignQueue {
         job.state = "done";
         return;
       }
+      job.diagnostics.step = "save";
       if (job.origin === "manual") {
         await this.deps.drafts.put({
           bvid: job.bvid,
@@ -285,15 +324,19 @@ export class AlignQueue {
         ? new AlignError("IDLE_INTERRUPTED")
         : err instanceof AlignError
           ? err
-          : new AlignError("ALIGN_FAILED", String(err));
+          : new AlignError(isStorageFull(err) ? "STORAGE_FULL" : "ALIGN_FAILED", String(err));
+      if (job.error.code === "AUDIO_DECODE_FAILED") job.diagnostics.step = "decode";
+      if (job.error.code === "SEPARATION_FAILED") job.diagnostics.step = "separate";
       job.state = "failed";
       // 手动重跑的失败不记：它和成功结果一样只是给管理员看的，不该改变其他听众自动对齐时拿到的结果
       if (!local && job.origin !== "manual" && STICKY_FAILURES.has(job.error.code)) {
         await this.deps.failures
-          .put(job.key, job.error.code)
+          .put(job.key, job.error.code, job.diagnostics.quality)
           .catch(e => console.error(`[job ${job.id}] 记录失败结果出错`, e));
       }
-      console.error(`[job ${job.id}] ${job.bvid}/${job.cid} ${job.error.code}: ${job.error.message}`);
+      console.error(
+        `[job ${job.id}] ${job.bvid}/${job.cid} ${job.error.code} (${job.diagnostics.step}): ${job.error.message}`,
+      );
     } finally {
       job.finishedAt = Date.now();
       job.lines = [];
@@ -306,15 +349,30 @@ export class AlignQueue {
     }
   }
 
+  private async checkSpace(job: Job, dir: string, durationSec: number) {
+    job.diagnostics.durationSec = durationSec;
+    if (!this.deps.availableWorkBytes) return;
+    // 现有分离流程峰值有解码、人声、伴奏三份 44.1 kHz 双声道 PCM16；另预留写入结果和最多 60 MiB 的在线音频。
+    const mib = 1024 ** 2;
+    const need = Math.ceil((durationSec * 44100 * 2 * 2 * 3) / mib) + 64 + (job.origin === "local" ? 0 : 60);
+    const free = Math.floor((await this.deps.availableWorkBytes(dir)) / mib);
+    if (free < need) {
+      Object.assign(job.diagnostics, { step: "prepare", requiredMiB: need, availableMiB: free });
+      throw new AlignError("STORAGE_FULL", `工作盘剩余 ${free} MiB，预计需要 ${need} MiB`);
+    }
+  }
+
   private async prepareAudio(job: Job, dir: string, audio: string) {
     if (job.origin === "local") {
       if (!job.localFormat || !this.deps.decodeLocalAudio) throw new AlignError("LOCAL_AUDIO_UNAVAILABLE");
       const upload = path.join(dir, "upload");
       const durationSec = await this.deps.decodeLocalAudio(upload, job.localFormat, audio);
       await rm(upload);
+      await this.checkSpace(job, dir, durationSec);
       return { bvid: "", cid: "", title: "本地歌曲", part: "", durationSec };
     }
     const page = await this.deps.getVideoPage(job.bvid, job.cid, undefined, job.ticket?.controller.signal);
+    await this.checkSpace(job, dir, page.durationSec);
     job.ticket?.check();
     await this.deps.downloadAudio(page, audio, job.ticket?.controller.signal);
     job.ticket?.check();

@@ -7,7 +7,7 @@ import type { LyricLine } from "./lyrics.js";
 import type { WorkerOutput } from "./result.js";
 
 import { config } from "./config.js";
-import { AlignError, isAlignErrorCode } from "./errors.js";
+import { AlignError, isAlignErrorCode, isStorageFull } from "./errors.js";
 import { readJson } from "./json-file.js";
 import { grouped, stopWorker } from "./worker-process.js";
 
@@ -21,6 +21,14 @@ export type RunWorker = (
   workdir: string,
   opts?: { looseTimes?: boolean; signal?: AbortSignal },
 ) => Promise<WorkerOutput>;
+
+export function workerFailure(code: number, text: string) {
+  if (isStorageFull(text)) return new AlignError("STORAGE_FULL");
+  const m = /ALIGN_ERROR (\w+) ?(.*)/.exec(text);
+  if (m && isAlignErrorCode(m[1])) return new AlignError(m[1], m[2]);
+  // 未分类的崩溃只把 stderr 尾部带进服务端日志，不给客户端返回路径和上游地址。
+  return new AlignError("ALIGN_FAILED", `worker 退出码 ${code}：${text.trim().split("\n").slice(-5).join(" | ")}`);
+}
 
 export const runWorker: RunWorker = async (audio, lines, workdir, opts) => {
   const lyricsFile = path.join(workdir, "lyrics.json");
@@ -37,7 +45,12 @@ export const runWorker: RunWorker = async (audio, lines, workdir, opts) => {
       detached: grouped,
       stdio: ["ignore", "ignore", "pipe"],
       // 模型权重缓存在部署用户的 ~/.cache/torch，worker 继承同一个 HOME
-      env: { ...process.env, PYTHONUNBUFFERED: "1", ...(opts?.looseTimes ? { BIU_ALIGN_LOOSE_TIMES: "1" } : {}) },
+      env: {
+        ...process.env,
+        PYTHONUNBUFFERED: "1",
+        BIU_ALIGN_CLEAN_INTERMEDIATES: "1",
+        ...(opts?.looseTimes ? { BIU_ALIGN_LOOSE_TIMES: "1" } : {}),
+      },
     });
     const abort = () => stopWorker(child);
     signal?.addEventListener("abort", abort, { once: true });
@@ -61,13 +74,7 @@ export const runWorker: RunWorker = async (audio, lines, workdir, opts) => {
     });
   });
   if (code === "timeout") throw new AlignError("ALIGN_TIMEOUT");
-  if (code !== 0) {
-    const text = stderr.join("");
-    const m = /ALIGN_ERROR (\w+) ?(.*)/.exec(text);
-    if (m && isAlignErrorCode(m[1])) throw new AlignError(m[1], m[2]);
-    // 未分类的崩溃把 stderr 尾部带进日志，否则线上只剩一句「对齐出错」，没法排查
-    throw new AlignError("ALIGN_FAILED", `worker 退出码 ${code}：${text.trim().split("\n").slice(-5).join(" | ")}`);
-  }
+  if (code !== 0) throw workerFailure(code, stderr.join(""));
   const out = await readJson<WorkerOutput>(outFile);
   if (!out?.lines) throw new AlignError("ALIGN_FAILED", "worker 没有写出结果");
   return out;

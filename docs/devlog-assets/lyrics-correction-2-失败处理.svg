@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 553" width="1000" height="553" role="img" aria-labelledby="title">
+<title id="title">修订歌词（2/2）｜对齐失败，该处理歌词还是服务器？</title>
+<rect x="1" y="1" width="998" height="551" rx="14" fill="#fbfafb" stroke="#e2dcdf"/>
+<g font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif">
+<text x="26" y="36" font-size="19" fill="#282529" font-weight="700">修订歌词（2/2）｜对齐失败，该处理歌词还是服务器？</text>
+<text x="26" y="61" font-size="12.5" fill="#756f73" font-weight="400">点开「对齐失败」查看具体步骤。进度查询中断、服务器写满和歌词不匹配，是三件不同的事。</text>
+<path d="M26 78H974" stroke="#e2dcdf"/>
+<text x="26" y="106" font-size="14" fill="#282529" font-weight="700">播放器中的状态</text>
+<text x="312" y="106" font-size="14" fill="#282529" font-weight="700">为什么出现</text>
+<text x="645" y="106" font-size="14" fill="#282529" font-weight="700">管理员接下来可以做什么</text>
+<rect x="26" y="121" width="948" height="70" rx="10" fill="#fdeef0" stroke="#d99aa5"/>
+<text x="40" y="147" font-size="12.5" fill="#96434f" font-weight="700">「对齐失败」· 磁盘空间不足</text>
+<text x="40" y="169" font-size="11" fill="#96434f" font-weight="400">没有证据说明歌词有错。</text>
+<text x="312" y="147" font-size="11" fill="#96434f" font-weight="400">服务器在准备或写入音频时</text>
+<text x="312" y="169" font-size="11" fill="#96434f" font-weight="400">发现空间不足，原歌词仍能看。</text>
+<text x="645" y="147" font-size="11" fill="#96434f" font-weight="400">先释放空间，再点「重跑并试听」。</text>
+<text x="645" y="169" font-size="11" fill="#96434f" font-weight="400">后台因空间不足暂停后由维护人员重启。</text>
+<rect x="26" y="202" width="948" height="70" rx="10" fill="#fff8e8" stroke="#d9bd85"/>
+<text x="40" y="228" font-size="12.5" fill="#7a6234" font-weight="700">「对齐失败」· 核对匹配度</text>
+<text x="40" y="250" font-size="11" fill="#7a6234" font-weight="400">查看时间吻合度或置信度。</text>
+<text x="312" y="228" font-size="11" fill="#7a6234" font-weight="400">歌词和录音可能不是同一版本。</text>
+<text x="312" y="250" font-size="11" fill="#7a6234" font-weight="400">也可能是旧的失败记录。</text>
+<text x="645" y="228" font-size="11" fill="#7a6234" font-weight="400">点「修订歌词」排除未唱内容，</text>
+<text x="645" y="250" font-size="11" fill="#7a6234" font-weight="400">或换一份歌词再试听。</text>
+<rect x="26" y="283" width="948" height="70" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+<text x="40" y="309" font-size="12.5" fill="#36566d" font-weight="700">「进度查询中断」</text>
+<text x="40" y="331" font-size="11" fill="#36566d" font-weight="400">这不是一次新的对齐失败。</text>
+<text x="312" y="309" font-size="11" fill="#36566d" font-weight="400">查进度时连接中断，</text>
+<text x="312" y="331" font-size="11" fill="#36566d" font-weight="400">原任务可能仍在运行。</text>
+<text x="645" y="309" font-size="11" fill="#36566d" font-weight="400">点「继续查询」，沿用原来的任务。</text>
+<text x="645" y="331" font-size="11" fill="#36566d" font-weight="400">任务已失效时才重新提交。</text>
+<rect x="26" y="364" width="948" height="70" rx="10" fill="#f4f2f5" stroke="#c3bcc6"/>
+<text x="40" y="390" font-size="12.5" fill="#4a4450" font-weight="700">「试听中」· 版本已更新</text>
+<text x="40" y="412" font-size="11" fill="#4a4450" font-weight="400">旧的行号可能已经变了。</text>
+<text x="312" y="390" font-size="11" fill="#4a4450" font-weight="400">试听期间，另一位管理员</text>
+<text x="312" y="412" font-size="11" fill="#4a4450" font-weight="400">已发布新版本或下线旧版本。</text>
+<text x="645" y="390" font-size="11" fill="#4a4450" font-weight="400">放弃旧稿，重新打开这首歌核对。</text>
+<text x="645" y="412" font-size="11" fill="#4a4450" font-weight="400">旧稿不会覆盖刚发布的修订。</text>
+<rect x="26" y="455" width="948" height="73" rx="10" fill="#edf7f1" stroke="#7fad91"/>
+<text x="40" y="478" font-size="12.5" fill="#316247" font-weight="700">多数情况下，听众照常听歌即可</text>
+<text x="40" y="500" font-size="11" fill="#316247" font-weight="400">自动对齐不因为首句像歌名就删除它。普通听众仍能报错，只有管理员能查看诊断并修订全站版本。</text>
+</g>
+</svg>

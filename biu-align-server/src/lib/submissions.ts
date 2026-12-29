@@ -86,8 +86,12 @@ export class SubmissionStore {
     });
   }
 
-  publish(input: Omit<Published, "approvedAt">): Promise<void> {
-    return this.serial(() => this.replacePublished(input));
+  publish(input: Omit<Published, "approvedAt">, prepare?: (current?: Published) => Promise<void>): Promise<void> {
+    return this.serial(async () => {
+      // 校验修订的基准版本和换上新版本之间，不能插进另一位审核员的发布或下线。
+      if (prepare) await prepare(await this.getPublished(input.bvid, input.cid));
+      await this.replacePublished(input);
+    });
   }
 
   // 只下线指定的那份：报错提交后、处理前，这首歌可能已经换了新版本，不能误删新版本

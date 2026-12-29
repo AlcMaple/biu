@@ -27,6 +27,7 @@ interface AlignedLyricLine {
 
 interface LyricsAlignment {
   alignerVersion: number;
+  correctionOf?: { lyricsHash: string; createdAt: number };
   bvid: string;
   cid: string;
   lyricsHash: string;
@@ -49,6 +50,25 @@ interface LyricsAlignment {
 
 type AlignJobState = "queued" | "running" | "done" | "failed";
 
+interface AlignLineEdit {
+  index: number;
+  omit?: true;
+  startMs?: number;
+  translation?: string;
+  romanization?: string;
+}
+
+interface AlignDiagnostics {
+  step: "prepare" | "download" | "decode" | "separate" | "align" | "verify" | "save" | "cache";
+  lyricsHash: string;
+  inputLines: number;
+  durationSec?: number;
+  cachedAt?: number;
+  quality?: LyricsAlignment["quality"];
+  availableMiB?: number;
+  requiredMiB?: number;
+}
+
 interface AlignJobView {
   id: string | null;
   state: AlignJobState;
@@ -56,6 +76,7 @@ interface AlignJobView {
   position?: number;
   alignment?: LyricsAlignment;
   error?: { code: string; message: string };
+  diagnostics?: AlignDiagnostics;
   /** 管理员手动对齐的结果，还没发布 */
   draft?: true;
 }

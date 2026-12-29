@@ -9,8 +9,9 @@ import { useIsMobileLayout } from "@/common/hooks/use-responsive";
 import { lyricsCacheKey } from "@/components/lyrics/alignment";
 import { matchesScreenOrigin } from "@/components/lyrics/tianci";
 import { isElectron } from "@/platform";
+import { useAlignReview } from "@/store/align-review";
 import { useLocalLyricsAlign } from "@/store/local-lyrics-align";
-import { useLyricsAlignSession } from "@/store/lyrics-align-session";
+import { type AlignPhase, useLyricsAlignSession } from "@/store/lyrics-align-session";
 import { useDisplayedLyrics, useLyricsState } from "@/store/lyrics-state";
 import { usePlayList } from "@/store/play-list";
 
@@ -30,9 +31,10 @@ const SCREEN_SOURCE: Record<ScreenOrigin["kind"], { hint: string; text: string }
 };
 
 interface Props {
-  // 歌词和音频对不上时，管理员换一份歌词（选好就会自动再对齐）；普通用户没有这个入口，只能等管理员处理
   onSearchLyrics?: () => void;
+  onCorrectLyrics?: () => void;
   onOpenChange?: (open: boolean) => void;
+  portalContainer?: HTMLElement;
 }
 
 interface View {
@@ -43,8 +45,52 @@ interface View {
   progress?: boolean;
   title: string;
   body: string;
+  details?: ReactNode;
   actions?: ReactNode;
 }
+
+const STEP_LABEL = {
+  prepare: "检查工作空间",
+  download: "获取音频",
+  decode: "解码音频",
+  separate: "分离人声",
+  align: "逐字对齐",
+  verify: "核对匹配度",
+  save: "保存结果",
+  cache: "历史失败记录",
+} as const;
+
+const FailureDetails = ({ phase }: { phase: Extract<AlignPhase, { kind: "failed" }> }) => {
+  const d = phase.diagnostics;
+  const title = d ? STEP_LABEL[d.step] : phase.jobId || phase.failedJobId ? "查询进度" : "提交任务";
+  const match = d?.quality?.timelineMatch;
+  return (
+    <div className="bg-default-100 text-foreground-600 mt-1 space-y-1 rounded-lg p-2 text-xs wrap-anywhere tabular-nums">
+      <div className="text-foreground font-medium">
+        {title} · {phase.code ?? "请求中断"}
+      </div>
+      {d && (
+        <div>
+          {d.inputLines} 行{d.durationSec !== undefined && ` · 音频 ${d.durationSec} 秒`}
+          {d.cachedAt && ` · ${new Date(d.cachedAt).toLocaleString()}`}
+        </div>
+      )}
+      {d?.availableMiB !== undefined && (
+        <div>
+          剩余 {d.availableMiB} MiB · 预计需 {d.requiredMiB} MiB
+        </div>
+      )}
+      {d?.quality && (
+        <div>
+          {match != null && `时间吻合 ${Math.round(match * 100)}% · `}置信度中位数 {d.quality.medianScore} · 二次校准{" "}
+          {d.quality.repairedLines} 行
+        </div>
+      )}
+      {phase.failedJobId && <div className="select-text">任务 {phase.failedJobId}</div>}
+      {d && <div className="select-text">歌词版本 {d.lyricsHash}</div>}
+    </div>
+  );
+};
 
 const Dot = ({ color, hollow }: { color?: string; hollow?: boolean }) => (
   <span
@@ -55,7 +101,7 @@ const Dot = ({ color, hollow }: { color?: string; hollow?: boolean }) => (
 
 // 和桌面歌词工具条同一套玻璃样式（半透明底 + 细白边），放在播放器顶栏右端，不占歌词区。
 // 标签只放不超过 8 个字的状态词，细节收进点开的小面板：Web 版没有悬停，不能靠 Tooltip 才看得到原因
-const AlignChip = ({ onSearchLyrics, onOpenChange }: Props) => {
+const AlignChip = ({ onSearchLyrics, onCorrectLyrics, onOpenChange, portalContainer }: Props) => {
   const { lyrics } = useDisplayedLyrics();
   const { target, mode, phase: onlinePhase } = useLyricsAlignSession();
   const item = usePlayList(s => s.list.find(i => i.id === s.playId));
@@ -67,6 +113,13 @@ const AlignChip = ({ onSearchLyrics, onOpenChange }: Props) => {
   const isMobileLayout = useIsMobileLayout();
   const screenOrigin = useLyricsState(s => s.screenOrigin);
   const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
+  const isAdmin = useAlignReview(s => s.isAdmin);
+  const admin = isAdmin && !local && !!item?.bvid && !!item.cid;
+  const toggle = (value: boolean) => {
+    setOpen(value);
+    onOpenChange?.(value);
+  };
 
   const isTarget = local ? Boolean(localSession) : Boolean(target && target.cacheKey === currentKey);
   const active = isTarget && phase.kind !== "idle";
@@ -97,6 +150,18 @@ const AlignChip = ({ onSearchLyrics, onOpenChange }: Props) => {
     </Button>
   );
 
+  const correct =
+    admin && onCorrectLyrics
+      ? act(
+          "修订歌词",
+          () => {
+            toggle(false);
+            onCorrectLyrics();
+          },
+          true,
+        )
+      : undefined;
+
   let view: View;
   if (active && phase.kind === "working") {
     const job = phase.view;
@@ -110,52 +175,75 @@ const AlignChip = ({ onSearchLyrics, onOpenChange }: Props) => {
       title: queued ? "逐字歌词排队中" : "正在逐字对齐",
       body:
         (queued && job.position ? `前面还有 ${job.position} 首。` : "") +
-        "好了之后歌词会自动变成逐字点亮，不用手动操作。" +
-        (!local && mode === "manual" ? "这是管理员重跑，好了先试听再决定是否发布。" : ""),
+        (!local && mode === "manual" ? "完成后进入试听，不会自动发布。" : "完成后自动校准逐字时间。"),
     };
   } else if (active && phase.kind === "failed") {
-    // 歌词配错时原样重试只会再配错一次，所以只给管理员「换一份歌词」；被下线的那份重跑也一样。
-    // 普通用户在这几种情况下没有可做的操作，等管理员更新即可
+    // 自动任务会命中同一份失败缓存，管理员改词或走独立的试听草稿才有意义。
     const mustReplace =
       phase.code === "LYRICS_MISMATCH" || phase.code === "AUDIO_TOO_SHORT" || phase.code === "ALIGNMENT_WITHDRAWN";
     const next = phase.jobId
       ? act("继续查询", local ? localAlign.resume : session.resume, true)
-      : mustReplace
-        ? onSearchLyrics
-          ? act("换一份歌词", onSearchLyrics, true)
-          : undefined
-        : local
-          ? act("重新上传并对齐", () => void localAlign.start(), true)
-          : act("重试", session.resume, true);
+      : admin && (session.input || session.draftHash)
+        ? act("重跑并试听", () => void session.rerun())
+        : mustReplace
+          ? onSearchLyrics
+            ? act("换一份歌词", onSearchLyrics, true)
+            : undefined
+          : local
+            ? act("重新上传并对齐", () => void localAlign.start(), true)
+            : phase.code === "STORAGE_FULL"
+              ? undefined
+              : act("重试", session.resume, true);
     view = {
       dot: <RiAlertLine size={14} style={{ color: DOT_AMBER }} />,
       label: "对齐失败",
       caution: true,
-      title: "没能逐字对齐",
+      title: phase.jobId ? "进度查询中断" : "没能逐字对齐",
       body: phase.message,
+      details: admin && onlinePhase.kind === "failed" ? <FailureDetails phase={onlinePhase} /> : undefined,
       // 失败是这首歌当前歌词的事实，标签一直保留到重试成功或换了歌词；
       // 没有「关闭」按钮，否则点完标签就退回「未对齐 · 估算」，同一件事前后说法不一
-      actions: next,
+      actions:
+        admin && !phase.jobId ? (
+          <>
+            {mustReplace &&
+              onSearchLyrics &&
+              (session.input || session.draftHash) &&
+              act("换一份歌词", () => {
+                toggle(false);
+                onSearchLyrics();
+              })}
+            {next}
+            {correct}
+          </>
+        ) : (
+          next
+        ),
     };
-  } else if (active && phase.kind === "preview") {
+  } else if (admin && active && phase.kind === "preview") {
     view = {
       dot: <Dot color={DOT_GREEN} hollow />,
       label: "试听中",
-      title: phase.restored ? "正在试听上次重新对齐的结果" : "正在试听这次的对齐结果",
-      body:
-        (phase.restored ? "还没发布，所有人在用的仍是原来那份。" : "") +
-        (phase.alignment.quality.timesIgnored
-          ? "原歌词的时间轴和音频对不上，已忽略，时间全部来自音频；请听一遍再发布。"
-          : (offsetText(phase.alignment.offsetSec) ?? "确认没问题就发布给所有人，不满意可以放弃或再跑一遍。")),
+      title: phase.alignment.correctionOf
+        ? "正在试听修订稿"
+        : phase.restored
+          ? "正在试听上次重新对齐的结果"
+          : "正在试听这次的对齐结果",
+      body: phase.alignment.correctionOf
+        ? `共 ${phase.alignment.lines.length} 行，尚未发布。大家仍在用原来的版本。`
+        : (phase.restored ? "还没发布，所有人在用的仍是原来那份。" : "") +
+          (phase.alignment.quality.timesIgnored
+            ? "原歌词的时间轴和音频对不上，已忽略，时间全部来自音频；请听一遍再发布。"
+            : (offsetText(phase.alignment.offsetSec) ?? "确认没问题就发布给所有人，不满意可以放弃或再跑一遍。")),
       actions: (
         <>
           {act("放弃", session.discard)}
-          {act("再跑一遍", () => void session.rerun())}
+          {!phase.alignment.correctionOf && act("再跑一遍", () => void session.rerun())}
           {act("发布给所有人", () => run(session.adoptAndPublish), true)}
         </>
       ),
     };
-  } else if (active && phase.kind === "adopted") {
+  } else if (admin && active && phase.kind === "adopted") {
     view = {
       dot: <Dot color={DOT_GREEN} />,
       label: "待发布",
@@ -193,6 +281,7 @@ const AlignChip = ({ onSearchLyrics, onOpenChange }: Props) => {
             actions: local ? act("上传音频并对齐", () => void localAlign.start(), true) : undefined,
           };
     if (native && local) view.actions = act("上传音频并对齐", () => void localAlign.start(), true);
+    if (correct) view.actions = correct;
   }
 
   const source = matchesScreenOrigin(lyrics, screenOrigin) ? SCREEN_SOURCE[screenOrigin!.kind] : null;
@@ -200,7 +289,13 @@ const AlignChip = ({ onSearchLyrics, onOpenChange }: Props) => {
   if (source && !active) view.hint = source.hint;
 
   return (
-    <Popover placement="bottom-end" onOpenChange={onOpenChange}>
+    <Popover
+      placement="bottom-end"
+      isOpen={open}
+      onOpenChange={toggle}
+      shouldCloseOnBlur={false}
+      portalContainer={portalContainer}
+    >
       <PopoverTrigger>
         <Button
           size="sm"
@@ -227,16 +322,22 @@ const AlignChip = ({ onSearchLyrics, onOpenChange }: Props) => {
           ) : null}
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-64 items-stretch gap-1 p-3.5">
+      <PopoverContent
+        className={clsx(
+          "max-h-[75dvh] max-w-[calc(100vw-1.5rem)] items-stretch gap-1 overflow-y-auto p-3.5",
+          admin ? "w-80" : "w-64",
+        )}
+      >
         <div className="text-small font-medium">{view.title}</div>
         <p className="text-tiny text-default-500 leading-relaxed">{view.body}</p>
+        {view.details}
         {source ? (
           <p className="text-tiny text-default-500 leading-relaxed">
             <span className="text-default-700">歌词来源：</span>
             {source.text}
           </p>
         ) : null}
-        {view.actions ? <div className="mt-2 flex justify-end gap-2">{view.actions}</div> : null}
+        {view.actions ? <div className="mt-2 flex flex-wrap justify-end gap-2">{view.actions}</div> : null}
       </PopoverContent>
     </Popover>
   );

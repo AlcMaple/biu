@@ -333,3 +333,15 @@ it("后台对齐期间新识别版本到达，旧 worker 让出资源并按新�
   expect(x.runWorker).toHaveBeenCalledTimes(2);
   expect(x.runWorker.mock.calls[1][1][0].text).toBe("手工核实新歌词");
 });
+
+it("磁盘空间不足时停止后台取词与对齐，不接着拉下一首", async () => {
+  const x = await setup();
+  await x.save({ a: row("1"), b: row("2") });
+  x.runWorker.mockRejectedValueOnce(Object.assign(new Error("No space left on device"), { code: "ENOSPC" }));
+  await x.start();
+  await wait(() => expect(x.runWorker).toHaveBeenCalledTimes(1));
+  await pause(100);
+  expect(x.runWorker).toHaveBeenCalledTimes(1);
+  expect(x.search).toHaveBeenCalledTimes(1);
+  expect(await x.submissions.getPublished(bv, "1")).toBeUndefined();
+});

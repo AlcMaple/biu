@@ -5,6 +5,7 @@ import { isEqual } from "es-toolkit";
 import {
   adoptAlignment,
   alignmentTrack,
+  isRevisionOf,
   isUserChosen,
   linesOfEntry,
   restorePreAlign,
@@ -133,7 +134,8 @@ const LyricsBroadcaster = () => {
           if (stopped()) return;
           // 管理员上次重跑、还没发布的结果：切歌回来接着试听，不用重新对齐
           void useLyricsAlignSession.getState().restoreDraft();
-          if (published && !entry?.noAutoAlign && !isUserChosen(entry)) {
+          const revisionOfCurrent = published && isRevisionOf(entry, published);
+          if (published && !entry?.noAutoAlign && (revisionOfCurrent || !isUserChosen(entry))) {
             // 歌词哈希相同也能补进测到的尾音。服务端只有起点时，继续使用这份已缓存的时间轴。
             if (
               entry?.source === "approved" &&
@@ -144,8 +146,13 @@ const LyricsBroadcaster = () => {
             const result = await adoptAlignment(
               cacheKey,
               published,
-              "approved",
-              latest => !stopped() && isEqual(latest, entry) && !latest?.noAutoAlign && !isUserChosen(latest),
+              revisionOfCurrent && entry?.source === "aligned" ? "aligned" : "approved",
+              latest =>
+                !stopped() &&
+                isEqual(latest, entry) &&
+                !latest?.noAutoAlign &&
+                (isRevisionOf(latest, published) || !isUserChosen(latest)),
+              Boolean(revisionOfCurrent),
             );
             if (!result || stopped()) return;
             const { lines, tLines, rLines } = result;

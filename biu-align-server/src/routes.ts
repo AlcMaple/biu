@@ -4,7 +4,7 @@ import rateLimit from "express-rate-limit";
 import type { AlignmentCache, FailureCache } from "./lib/alignment-cache.js";
 import type { DraftStore, InputStore } from "./lib/drafts.js";
 import type { FeedbackStore } from "./lib/feedbacks.js";
-import type { AlignQueue } from "./lib/queue.js";
+import type { AlignQueue, JobView } from "./lib/queue.js";
 import type { RecognizedStore } from "./lib/recognized.js";
 import type { Alignment } from "./lib/result.js";
 import type { ScreenQueue } from "./lib/screen-queue.js";
@@ -12,6 +12,7 @@ import type { SubtitleLine } from "./lib/screen-worker.js";
 import type { SubmissionStore, Submission } from "./lib/submissions.js";
 
 import { type AuthedRequest, isAdmin, requireAdmin, requireAuth } from "./lib/auth.js";
+import { correctAlignment, correctedInput } from "./lib/corrections.js";
 import { AlignError } from "./lib/errors.js";
 import { FEEDBACK_KINDS, type FeedbackKind } from "./lib/feedbacks.js";
 import { IdleGate } from "./lib/idle.js";
@@ -57,6 +58,11 @@ const parseHash = (value: unknown) => {
   if (typeof value !== "string" || !/^[0-9a-f]{16}$/.test(value))
     throw new AlignError("BAD_REQUEST", "lyricsHash 不对");
   return value;
+};
+
+const visibleJob = (view: JobView, mid?: string) => {
+  if (isAdmin(mid)) return view;
+  return { ...view, diagnostics: undefined };
 };
 
 const MAX_CORRECTED_CHARS = 20_000;
@@ -258,7 +264,7 @@ export function createRouter(deps: RouteDeps): Router {
     wrap(async (req, res) => res.json({ mid: req.mid, isAdmin: isAdmin(req.mid) })),
   );
 
-  // 普通用户由客户端在播放时自动发起；manual 只对管理员生效：插到队首、跳过缓存重跑一遍，用来判断问题出在哪。
+  // 管理员身份过期时不能降级成自动任务，否则本应试听的修改可能直接公开。
   // 结果是草稿，不影响所有人在用的版本；已有草稿时直接给回草稿，force 才真的重跑
   router.post(
     "/align/jobs",
@@ -268,7 +274,8 @@ export function createRouter(deps: RouteDeps): Router {
       const { bvid, cid } = parseTarget(req.body?.bvid, req.body?.cid);
       if (typeof req.body?.lyrics !== "string") throw new AlignError("BAD_REQUEST", "缺少 lyrics");
       const lines = parseLyrics(req.body.lyrics);
-      const origin = req.body?.manual === true && isAdmin(req.mid) ? "manual" : "auto";
+      if (req.body.manual === true && !isAdmin(req.mid)) throw new AlignError("FORBIDDEN");
+      const origin = req.body.manual === true ? "manual" : "auto";
       const view = await queue.submit({
         ticket: origin === "auto" ? idle.ticket(req.mid!, req.body.idleToken, `${bvid}/${cid}`) : undefined,
         mid: req.mid!,
@@ -279,7 +286,16 @@ export function createRouter(deps: RouteDeps): Router {
         lines,
         force: origin === "manual" && req.body?.force === true,
       });
-      res.status(view.id ? 202 : 200).json(view);
+      // 重新从同一渠道选择原歌词时会命中旧缓存。只跟随这份输入已公开的勘误，不替换别的手选版本。
+      if (origin === "auto" && !view.id && view.alignment) {
+        const { alignment: live } = await published(bvid, cid);
+        if (
+          live?.correctionOf?.lyricsHash === view.alignment.lyricsHash &&
+          live.correctionOf.createdAt === view.alignment.createdAt
+        )
+          view.alignment = live;
+      }
+      res.status(view.id ? 202 : 200).json(visibleJob(view, req.mid));
     }),
   );
 
@@ -287,7 +303,9 @@ export function createRouter(deps: RouteDeps): Router {
     "/align/jobs/:id",
     requireAuth,
     limiter,
-    wrap(async (req, res) => res.json(queue.get(String(req.params.id), req.mid))),
+    wrap(async (req, res) =>
+      res.json(visibleJob(queue.get(String(req.params.id), req.mid, isAdmin(req.mid)), req.mid)),
+    ),
   );
 
   router.post(
@@ -613,6 +631,12 @@ export function createRouter(deps: RouteDeps): Router {
     wrap(async (req, res) => {
       const { bvid, cid } = parseTarget(req.params.bvid, req.params.cid);
       const draft = await drafts.latest(bvid, cid);
+      const base = draft?.alignment.correctionOf;
+      if (base) {
+        const { alignment } = await published(bvid, cid);
+        if (alignment?.lyricsHash !== base.lyricsHash || alignment.createdAt !== base.createdAt)
+          return res.json({ draft: null });
+      }
       res.json({
         draft: draft ? { lyricsHash: draft.lyricsHash, alignment: draft.alignment, createdAt: draft.createdAt } : null,
       });
@@ -620,10 +644,30 @@ export function createRouter(deps: RouteDeps): Router {
   );
 
   admin.post(
+    "/drafts/correct",
+    wrap(async (req, res) => {
+      const { bvid, cid } = parseTarget(req.body?.bvid, req.body?.cid);
+      const hash = parseHash(req.body?.lyricsHash);
+      const { alignment: base } = await published(bvid, cid);
+      if (!base || base.lyricsHash !== hash || base.createdAt !== req.body.createdAt)
+        throw new AlignError("ALIGNMENT_CHANGED");
+      const alignment = correctAlignment(base, req.body.edits);
+      const { lyricsHash, createdAt } = alignment;
+      await inputs.put(cacheKey(alignment), correctedInput(alignment, await inputs.get(cacheKey(base))));
+      await drafts.put({ bvid, cid, lyricsHash, alignment, createdAt, by: req.mid! });
+      res.status(201).json({ id: null, state: "done", alignment, draft: true });
+    }),
+  );
+
+  admin.post(
     "/drafts/discard",
     wrap(async (req, res) => {
       const { bvid, cid } = parseTarget(req.body?.bvid, req.body?.cid);
-      await drafts.delete({ bvid, cid, lyricsHash: parseHash(req.body?.lyricsHash) });
+      const t = { bvid, cid, lyricsHash: parseHash(req.body?.lyricsHash) };
+      const draft = await drafts.get(t);
+      if (draft?.alignment.correctionOf && req.body.draftCreatedAt !== draft.createdAt)
+        throw new AlignError("ALIGNMENT_CHANGED");
+      await drafts.delete(t);
       res.json({ ok: true });
     }),
   );
@@ -641,12 +685,27 @@ export function createRouter(deps: RouteDeps): Router {
       const target = { bvid, cid, lyricsHash: hash };
       const key = cacheKey(target);
       const draft = await drafts.get(target);
-      if (draft) {
+      await submissions.publish({ bvid, cid, lyricsHash: hash, source: "admin", by: req.mid! }, async current => {
+        if (!draft) {
+          const cached = await cache.get(key);
+          if (!cached) throw new AlignError("ALIGNMENT_NOT_READY");
+          if (cached.correctionOf || req.body.draftCreatedAt !== undefined) throw new AlignError("ALIGNMENT_CHANGED");
+          return;
+        }
+        const base = draft.alignment.correctionOf;
+        if (req.body.draftCreatedAt !== undefined && req.body.draftCreatedAt !== draft.createdAt)
+          throw new AlignError("ALIGNMENT_CHANGED");
+        if (
+          base &&
+          (current?.lyricsHash !== base.lyricsHash ||
+            (await cache.get(cacheKey(current)))?.createdAt !== base.createdAt ||
+            req.body.draftCreatedAt !== draft.createdAt)
+        )
+          throw new AlignError("ALIGNMENT_CHANGED");
+        if ((await drafts.get(target))?.createdAt !== draft.createdAt) throw new AlignError("ALIGNMENT_CHANGED");
         await cache.put(key, draft.alignment);
-        await drafts.delete(target);
-      }
-      if (!(await cache.get(key))) throw new AlignError("ALIGNMENT_NOT_READY");
-      await submissions.publish({ bvid, cid, lyricsHash: hash, source: "admin", by: req.mid! });
+      });
+      if (draft) await drafts.delete(target);
       await failures.clear(key);
       await closeReportsOf(bvid, cid, req.mid!, "已换成管理员重新对齐的版本");
       res.json(await published(bvid, cid));

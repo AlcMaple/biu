@@ -51,6 +51,7 @@ export class AlignmentCache {
 export interface FailureRecord {
   code: AlignErrorCode;
   at: number;
+  quality?: Alignment["quality"];
 }
 
 // 记住「这份歌词对这首歌就是对不上」和「被管理员下线」：前者换谁来跑都一样，后者不能被下一个听众自动对齐又顶回来。
@@ -69,8 +70,8 @@ export class FailureCache {
     return readJson<FailureRecord>(this.file(key));
   }
 
-  put(key: string, code: AlignErrorCode) {
-    return writeJsonAtomic(this.file(key), { code, at: Date.now() } satisfies FailureRecord);
+  put(key: string, code: AlignErrorCode, quality?: Alignment["quality"]) {
+    return writeJsonAtomic(this.file(key), { code, at: Date.now(), quality } satisfies FailureRecord);
   }
 
   clear(key: string) {

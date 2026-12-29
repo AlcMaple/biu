@@ -14,6 +14,10 @@ vi.mock("@heroui/react", () => ({
   PopoverContent: ({ children }: any) => <div data-testid="panel">{children}</div>,
 }));
 vi.mock("@/common/hooks/use-responsive", () => ({ useIsMobileLayout: () => false }));
+vi.mock("@/service/lyrics-align", async original => ({
+  ...(await original<typeof import("@/service/lyrics-align")>()),
+  getAlignDraft: async () => ({ draft: null }),
+}));
 vi.mock("@/platform", async importOriginal => ({
   ...(await importOriginal<typeof import("@/platform")>()),
   isElectron: true,
@@ -27,6 +31,7 @@ vi.mock("@/store/play-list", async () => {
 });
 
 import AlignChip from "@/components/lyrics/align-chip";
+import { useAlignReview } from "@/store/align-review";
 import { useLocalLyricsAlign } from "@/store/local-lyrics-align";
 import { useLyricsAlignSession } from "@/store/lyrics-align-session";
 import { useLyricsState } from "@/store/lyrics-state";
@@ -39,6 +44,7 @@ const target = { bvid, cid, title: "背对背拥抱", cacheKey: `${bvid}-${cid}`
 let root: Root;
 let host: HTMLDivElement;
 beforeEach(() => {
+  useAlignReview.setState({ isAdmin: false });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   host = document.createElement("div");
   document.body.append(host);
@@ -142,4 +148,60 @@ it("renders nothing without lyrics", async () => {
   useLyricsState.getState().setLyrics([]);
   await act(async () => root.render(<AlignChip onSearchLyrics={vi.fn()} />));
   expect(text()).toBeNull();
+});
+
+it("管理员在成功和失败两种状态都能修订，诊断不会显示给普通用户", async () => {
+  const open = vi.fn();
+  await act(async () => {
+    useAlignReview.setState({ isAdmin: true });
+    useLyricsAlignSession.setState({
+      target,
+      input: "[00:01]歌词",
+      phase: {
+        kind: "failed",
+        code: "STORAGE_FULL",
+        message: "工作空间不足",
+        failedJobId: "test-job-id",
+        diagnostics: {
+          step: "prepare",
+          inputLines: 43,
+          lyricsHash: "source-version",
+          durationSec: 358,
+          availableMiB: 7,
+          requiredMiB: 305,
+        },
+      },
+    });
+    root.render(<AlignChip onCorrectLyrics={open} />);
+  });
+  expect(host).toHaveTextContent("检查工作空间");
+  expect(host).toHaveTextContent("剩余 7 MiB");
+  expect(host).toHaveTextContent("test-job-id");
+  expect(host).toHaveTextContent("重跑并试听");
+  const edit = () => Array.from(host.querySelectorAll("button")).find(button => button.textContent === "修订歌词");
+  await act(async () => edit()?.click());
+  expect(open).toHaveBeenCalledTimes(1);
+  await act(async () => useAlignReview.setState({ isAdmin: false }));
+  expect(host).not.toHaveTextContent("test-job-id");
+  expect(host).not.toHaveTextContent("source-version");
+  expect(edit()).toBeUndefined();
+  await act(async () => {
+    useAlignReview.setState({ isAdmin: true });
+    useLyricsAlignSession.setState({ target: null, phase: { kind: "idle" } });
+    useLyricsState.getState().setLyrics([{ time: 1000, text: "测试", words: [{ time: 1000, text: "测试" }] }]);
+  });
+  expect(host).toHaveTextContent("已对齐");
+  await act(async () => edit()?.click());
+  expect(open).toHaveBeenCalledTimes(2);
+});
+
+it("查询中断只继续查询，不出现第二次提交或编辑入口", async () => {
+  await act(async () => {
+    useAlignReview.setState({ isAdmin: true });
+    useLyricsAlignSession.setState({ target, phase: { kind: "failed", message: "查询超时", jobId: "job" } });
+    root.render(<AlignChip onCorrectLyrics={vi.fn()} />);
+  });
+  expect(host).toHaveTextContent("继续查询");
+  expect(host).not.toHaveTextContent("重跑并试听");
+  expect(host).not.toHaveTextContent("修订歌词");
 });

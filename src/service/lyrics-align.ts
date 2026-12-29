@@ -29,7 +29,6 @@ export const createLocalAlignJob = async (audioUrl: string, lyrics: string) => {
 
 export const getAlignMe = () => call<{ mid: string; isAdmin: boolean }>({ method: "GET", path: "/me" });
 
-// manual 只对管理员生效：插到队首、跳过缓存重跑；已有没发布的草稿时直接返回草稿，force 才重跑
 export const sendPlayback = (body: {
   device: string;
   playing: boolean;
@@ -120,8 +119,16 @@ export const dismissReport = (id: string, reason: string) =>
   call<AlignReport>({ method: "POST", path: `/admin/reports/${id}/dismiss`, body: { reason } });
 
 // 发布时服务端会关掉这首歌待处理的报错
-export const publishAlignment = (body: { bvid: string; cid: string; lyricsHash: string }) =>
+export const publishAlignment = (body: { bvid: string; cid: string; lyricsHash: string; draftCreatedAt?: number }) =>
   call<AlignPublished>({ method: "POST", path: "/admin/published", body });
+
+export const correctAlignDraft = (body: {
+  bvid: string;
+  cid: string;
+  lyricsHash: string;
+  createdAt: number;
+  edits: AlignLineEdit[];
+}) => call<AlignJobView>({ method: "POST", path: "/admin/drafts/correct", body });
 
 // 按报错记下的歌词哈希重跑，审核页不用先播放这首、也不用有歌词原文
 export const realignByHash = (body: { bvid: string; cid: string; lyricsHash: string }) =>
@@ -130,7 +137,7 @@ export const realignByHash = (body: { bvid: string; cid: string; lyricsHash: str
 export const getAlignDraft = (bvid: string, cid: string) =>
   call<{ draft: AlignDraft | null }>({ method: "GET", path: `/admin/drafts/${bvid}/${cid}` });
 
-export const discardAlignDraft = (body: { bvid: string; cid: string; lyricsHash: string }) =>
+export const discardAlignDraft = (body: { bvid: string; cid: string; lyricsHash: string; draftCreatedAt?: number }) =>
   call<{ ok: true }>({ method: "POST", path: "/admin/drafts/discard", body });
 
 export const sendFeedback = (body: { kind: FeedbackKind; content: string; appVersion: string; platform: string }) =>

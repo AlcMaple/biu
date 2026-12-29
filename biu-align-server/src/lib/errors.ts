@@ -35,6 +35,11 @@ const CATALOG = {
   SCREEN_FAILED: [500, "服务器识别视频画面时出错，已记录，请稍后再试"],
   SCREEN_TIMEOUT: [504, "识别视频画面超时，服务器可能太忙，请稍后再试"],
   SEPARATION_FAILED: [500, "服务器分离人声时出错，已记录，请稍后再试"],
+  AUDIO_DECODE_FAILED: [500, "服务器未能解码音频，尚未开始核对歌词"],
+  STORAGE_FULL: [507, "对齐服务器磁盘空间不足，原歌词仍可使用。请在释放空间后再试"],
+  ALIGNMENT_CHANGED: [409, "这份歌词已更新或已下线，请重新打开修订窗口核对"],
+  INVALID_LINE_TIME: [422, "校时后超出了歌曲范围或与相邻歌词重叠，请调整时间"],
+  INVALID_CORRECTION: [422, "请检查修订内容，至少保留一行歌词并做出有效修改"],
   ALIGN_FAILED: [500, "服务器对齐时出错，已记录，请稍后再试"],
   ALIGN_TIMEOUT: [504, "对齐超时，服务器可能太忙，请稍后再试"],
   RATE_LIMITED: [429, "请求太频繁了，请稍等一下"],
@@ -80,9 +85,14 @@ export class AlignError extends Error {
 
 export const isAlignErrorCode = (code: string): code is AlignErrorCode => code in CATALOG;
 
+export const isStorageFull = (error: unknown) =>
+  ["ENOSPC", "EDQUOT"].includes((error as NodeJS.ErrnoException | undefined)?.code ?? "") ||
+  /No space left on device|Disk quota exceeded|\[Errno (28|122)\]/i.test(String(error));
+
 // Express 靠「4 个参数」认出错误处理中间件，_next 用不到也不能删
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 export function errorHandler(err: unknown, _req: Request, res: Response, _next: NextFunction): void {
+  if (!(err instanceof AlignError) && isStorageFull(err)) err = new AlignError("STORAGE_FULL");
   if (err instanceof AlignError) {
     if (err.status >= 500) console.error(`[${err.code}]`, err.message);
     res.status(err.status).json({ error: err.toJSON() });

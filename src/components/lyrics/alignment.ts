@@ -45,13 +45,25 @@ const fmt = (ms: number) => {
 // 行级 LRC：桌面歌词、导出等只认行时间的地方仍读 lyrics 字段
 const toLineLrc = (lines: LyricLine[]) => lines.map(l => `[${fmt(l.time)}]${l.text}`).join("\n");
 
+function translationOf(alignment: LyricsAlignment, original: LyricLine[], translated: LyricLine[], lines: LyricLine[]) {
+  const own = alignmentTrack(alignment.lines, "translation");
+  if (!alignment.correctionOf && own.length) return own;
+  const fallback = retimeTranslation(original, translated, lines);
+  if (!alignment.correctionOf) return fallback;
+  // 单行勘误只替换该行。渠道译文只保存在本机，一句新译文不能让其他行的翻译消失。
+  const byTime = new Map(fallback.map(l => [l.time, l.text]));
+  return lines.flatMap(({ time }, index) => {
+    const text = alignment.lines[index].translation ?? byTime.get(time);
+    return text ? [{ time, text }] : [];
+  });
+}
+
 // 试听用：不读写缓存，翻译按当前在显示的原歌词搬到对齐后的时间上
 export const previewAlignment = (alignment: LyricsAlignment, original: LyricLine[], translated: LyricLine[]) => {
   const lines = alignmentToLines(alignment.lines);
-  const own = alignmentTrack(alignment.lines, "translation");
   return {
     lyrics: lines,
-    translatedLyrics: own.length ? own : retimeTranslation(original, translated, lines),
+    translatedLyrics: translationOf(alignment, original, translated, lines),
     romanizedLyrics: alignmentTrack(alignment.lines, "romanization"),
   };
 };
@@ -66,6 +78,20 @@ export const isUserChosen = (entry: MusicLyrics | undefined) =>
     entry.source !== "approved",
   );
 
+// 只接收对本人所选同一版歌词的逐行勘误，另一份自动匹配或用户明确还原的版本都不替换。
+export const isRevisionOf = (entry: MusicLyrics | undefined, next: LyricsAlignment) => {
+  const base = next.correctionOf;
+  const prev = entry?.alignment;
+  return Boolean(
+    base &&
+    prev &&
+    !entry?.noAutoAlign &&
+    (entry?.source === "approved" || entry?.source === "aligned") &&
+    prev.lyricsHash === base.lyricsHash &&
+    (prev.createdAt === undefined || prev.createdAt === base.createdAt),
+  );
+};
+
 // 采用对齐结果：写进歌词缓存（Electron 的 electron-store / Web 的 IndexedDB 都走 platform.setStore）。
 // 第一次采用时把原来的歌词留进 preAlign，之后可以还原；连续采用不覆盖它，否则还原只能回到上一次对齐结果。
 // 首次采用时偏移归零并随原歌词备份；同一份生效歌词更新音节时间时沿用用户调好的偏移。
@@ -77,8 +103,7 @@ export async function adoptAlignment(
   preserveOffset = false,
 ) {
   const lines = alignmentToLines(alignment.lines);
-  const ownTranslation = alignmentTrack(alignment.lines, "translation");
-  let tLines = ownTranslation;
+  let tLines: LyricLine[] = [];
   let offset = 0;
   const next = await updateLyricsEntry(key, previous => {
     if (!canAdopt(previous)) return;
@@ -98,9 +123,7 @@ export async function adoptAlignment(
           }
         : undefined);
     const base = preAlign ?? prev;
-    tLines = ownTranslation.length
-      ? ownTranslation
-      : retimeTranslation(parseLrc(base.lyrics), parseLrc(base.tLyrics), lines);
+    tLines = translationOf(alignment, parseLrc(base.lyrics), parseLrc(base.tLyrics), lines);
     return {
       ...prev,
       lyrics: toLineLrc(lines),
@@ -109,7 +132,12 @@ export async function adoptAlignment(
       noLyrics: undefined,
       source,
       autoVersion: undefined,
-      alignment: { lyricsHash: alignment.lyricsHash, lines: alignment.lines },
+      alignment: {
+        lyricsHash: alignment.lyricsHash,
+        lines: alignment.lines,
+        createdAt: alignment.createdAt,
+        correctionOf: alignment.correctionOf,
+      },
       preAlign,
       offset,
       noAutoAlign: undefined,

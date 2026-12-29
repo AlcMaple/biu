@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import { AlignmentCache, FailureCache } from "../src/lib/alignment-cache.js";
 import { DraftStore, InputStore } from "../src/lib/drafts.js";
+import { AlignError } from "../src/lib/errors.js";
 import { AlignQueue } from "../src/lib/queue.js";
 import { RecognizedStore } from "../src/lib/recognized.js";
 import { ReportStore } from "../src/lib/reports.js";
@@ -49,7 +50,10 @@ beforeAll(async () => {
       timelineMatch: null,
     }),
     getVideoPage: async (bvid, cid) => ({ bvid, cid, title: "测试投稿", part: "P1", durationSec: 200 }),
-    downloadAudio: async () => {},
+    downloadAudio: async page => {
+      if (page.cid === "517") throw new AlignError("STORAGE_FULL", "/private/path?token=internal");
+      if (page.cid === "518") throw new AlignError("LYRICS_MISMATCH");
+    },
     decodeLocalAudio: async (file, format) => {
       expect(format).toBe("wav");
       expect(await readFile(file, "utf8")).toBe("fixture audio bytes");
@@ -301,12 +305,10 @@ describe("自动对齐 → 所有人可用；上传 / 报错 → 管理员处理
     const next = await call("POST", "/align/jobs", "4", { bvid: BV, cid, lyrics: LYRICS });
     expect(next.json).toMatchObject({ id: null, state: "failed", error: { code: "ALIGNMENT_WITHDRAWN" } });
 
-    // 普通用户的 manual 标记无效
-    expect(
-      (await call("POST", "/align/jobs", "4", { bvid: BV, cid, lyrics: LYRICS, manual: true })).json.id,
-    ).toBeNull();
+    expect((await call("POST", "/align/jobs", "4", { bvid: BV, cid, lyrics: LYRICS, manual: true })).status).toBe(403);
     const manual = await call("POST", "/align/jobs", "900", { bvid: BV, cid, lyrics: LYRICS, manual: true });
     await waitDone(manual.json.id, "900");
+    expect((await call("GET", `/align/jobs/${manual.json.id}`, "4")).status).toBe(404);
     expect((await call("GET", `/lyrics/${BV}/${cid}`)).json.alignment).toBeNull();
     expect((await call("POST", "/admin/published", "1", { bvid: BV, cid, lyrics: LYRICS })).json.error.code).toBe(
       "FORBIDDEN",
@@ -607,4 +609,134 @@ it("隔离 HTTP：远端播放挡住领取，令牌绑定账号，后台发布�
   expect((await call("GET", `/lyrics/${BV}/87121`)).json.alignment).toEqual(done.json.alignment);
   expect((await call("POST", "/align/jobs", "116", target)).json).toMatchObject({ id: null, state: "done" });
   expect((await submit("115")).status).toBe(409);
+});
+
+describe("按行修订已发布的歌词", () => {
+  const original = "[00:16.690]某个标题\n[00:17.110]第一句\n[00:17.110]首句的译文\n[01:20.10]某个标题";
+  const prepare = async (cid: number) => {
+    const job = await call("POST", "/align/jobs", "1", { bvid: BV, cid, lyrics: original });
+    await waitDone(job.json.id, "1");
+    const path = `/lyrics/${BV}/${cid}`;
+    const before = (await call("GET", path)).json.alignment;
+    const body = {
+      bvid: BV,
+      cid,
+      lyricsHash: before.lyricsHash,
+      createdAt: before.createdAt,
+      edits: [{ index: 0, omit: true }],
+    };
+    return { body, before, path };
+  };
+
+  it("排除开头一行而不重算时间；同名尾句和译文保留，试听和放弃不影响线上", async () => {
+    const { body, before, path } = await prepare(510);
+    expect((await call("POST", "/admin/drafts/correct", undefined, body)).status).toBe(401);
+    expect((await call("POST", "/admin/drafts/correct", "2", body)).status).toBe(403);
+    expect((await call("GET", `/admin/drafts/${BV}/510`, "900")).json.draft).toBeNull();
+    const trial = await call("POST", "/admin/drafts/correct", "900", body);
+    expect(trial.status).toBe(201);
+    expect(trial.cache).toBe("no-store");
+    expect(trial.json).toMatchObject({ id: null, state: "done", draft: true });
+    const edited = trial.json.alignment;
+    expect(edited.lines).toEqual(before.lines.slice(1));
+    expect(edited.lines[0]).toMatchObject({ text: "第一句", translation: "首句的译文" });
+    expect(edited.lines.at(-1).text).toBe("某个标题");
+    expect(edited.lrc).toBe(before.lrc.split("\n").slice(1).join("\n"));
+    expect(edited.lyricsHash).not.toEqual(before.lyricsHash);
+    expect((await call("GET", path)).json.alignment).toEqual(before);
+    const version = { bvid: BV, cid: 510, lyricsHash: edited.lyricsHash, draftCreatedAt: edited.createdAt };
+    expect((await call("POST", "/admin/drafts/discard", "900", version)).status).toBe(200);
+    expect((await call("POST", "/admin/published", "900", version)).status).toBe(409);
+    expect((await call("GET", path)).json.alignment).toEqual(before);
+  });
+
+  it("发布后仅替换这一分 P，管理员再次重跑的输入也没有被排除的行", async () => {
+    const { body, before, path } = await prepare(511);
+    const other = await prepare(512);
+    const edited = (await call("POST", "/admin/drafts/correct", "900", body)).json.alignment;
+    const version = { bvid: BV, cid: 511, lyricsHash: edited.lyricsHash, draftCreatedAt: edited.createdAt };
+    expect((await call("POST", "/admin/published", "900", { ...version, draftCreatedAt: -1 })).status).toBe(409);
+    expect((await call("POST", "/admin/published", "900", version)).json).toMatchObject({
+      source: "admin",
+      alignment: edited,
+    });
+    expect((await call("GET", path)).json.alignment.lines).toEqual(before.lines.slice(1));
+    const originalHit = await call("POST", "/align/jobs", "1", { bvid: BV, cid: 511, lyrics: original });
+    expect(originalHit.json.alignment).toEqual(edited);
+    expect((await call("GET", other.path)).json.alignment).toEqual(other.before);
+    expect((await call("POST", "/admin/drafts/correct", "900", body)).status).toBe(409);
+    const job = await call("POST", "/admin/realign", "900", version);
+    const replay = await waitDone(job.json.id, "900");
+    expect(replay.json.alignment.lines.map((l: { text: string }) => l.text)).toEqual(["第一句", "某个标题"]);
+    expect((await call("GET", path)).json.alignment).toEqual(edited);
+  });
+
+  it("草稿绑定版本：另一位管理员先发布后，旧草稿不能覆盖新结果", async () => {
+    const { body, path } = await prepare(513);
+    const draft = (await call("POST", "/admin/drafts/correct", "900", body)).json.alignment;
+    const alt = (
+      await call("POST", "/admin/drafts/correct", "900", { ...body, edits: [{ index: 1, translation: "新翻译" }] })
+    ).json.alignment;
+    const publish = (a: { lyricsHash: string; createdAt: number }) =>
+      call("POST", "/admin/published", "900", {
+        bvid: BV,
+        cid: 513,
+        lyricsHash: a.lyricsHash,
+        draftCreatedAt: a.createdAt,
+      });
+    expect((await publish(alt)).status).toBe(200);
+    expect((await publish(draft)).json.error.code).toBe("ALIGNMENT_CHANGED");
+    expect((await call("GET", `/admin/drafts/${BV}/513`, "900")).json.draft).toBeNull();
+    expect((await call("GET", path)).json.alignment).toEqual(alt);
+  });
+
+  it("拒绝跨分 P、越界行号、整首排除、非法校时与伪造逐字数据", async () => {
+    const { body, path, before } = await prepare(514);
+    const send = (change: object) => call("POST", "/admin/drafts/correct", "900", { ...body, ...change });
+    expect((await send({ cid: 515 })).status).toBe(409);
+    expect((await send({ createdAt: 0 })).status).toBe(409);
+    for (const edits of [
+      [],
+      null,
+      [{ index: -1, omit: true }],
+      [{ index: 3, omit: true }],
+      [{ index: 1, words: [] }],
+      [{ index: 1, translation: "注入\n另一行" }],
+      [{ index: 0, startMs: -1 }],
+      [{ index: 1, startMs: 5000 }],
+      [{ index: 2, startMs: 200000 }],
+      [
+        { index: 1, omit: true },
+        { index: 1, omit: true },
+      ],
+      [0, 1, 2].map(index => ({ index, omit: true })),
+    ]) {
+      expect((await send({ edits })).status).toBe(422);
+    }
+    expect((await call("GET", path)).json.alignment).toEqual(before);
+  });
+
+  it("用户失去管理权限后，修改内容不能降级成自动发布", async () => {
+    const job = await call("POST", "/align/jobs", "2", { bvid: BV, cid: 516, manual: true, lyrics: LYRICS });
+    expect(job.status).toBe(403);
+    expect((await call("GET", `/lyrics/${BV}/516`)).json.alignment).toBeNull();
+  });
+});
+
+it("只有管理员能看到失败步骤和版本信息，普通用户和管理员都拿不到原始异常", async () => {
+  for (const cid of [517, 518]) {
+    const job = await call("POST", "/align/jobs", "1", { bvid: BV, cid, lyrics: LYRICS });
+    const regular = await waitDone(job.json.id, "1");
+    expect(regular.json.state).toBe("failed");
+    expect(regular.json.diagnostics).toBeUndefined();
+    const admin = await call("GET", `/align/jobs/${job.json.id}`, "900");
+    expect(admin.json.diagnostics).toMatchObject({ step: "download", inputLines: 2, lyricsHash: expect.any(String) });
+    expect(JSON.stringify([regular.json, admin.json])).not.toContain("token=internal");
+    if (cid === 518) {
+      const cached = await call("POST", "/align/jobs", "900", { bvid: BV, cid, lyrics: LYRICS });
+      expect(cached.json).toMatchObject({ id: null, diagnostics: { step: "cache", cachedAt: expect.any(Number) } });
+      const ordinary = await call("POST", "/align/jobs", "2", { bvid: BV, cid, lyrics: LYRICS });
+      expect(ordinary.json.diagnostics).toBeUndefined();
+    }
+  }
 });

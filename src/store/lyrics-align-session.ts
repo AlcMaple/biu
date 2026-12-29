@@ -6,6 +6,7 @@ import { emptySelectionOf } from "@/components/lyrics/cache";
 import platform, { log } from "@/platform";
 import {
   AlignApiError,
+  correctAlignDraft,
   createAlignJob,
   discardAlignDraft,
   getAlignDraft,
@@ -34,7 +35,14 @@ export type AlignPhase =
   | { kind: "idle" }
   | { kind: "working"; view?: AlignJobView }
   // jobId 有值说明是查进度时失败（任务可能还在跑），可以接着查；没有就只能重新开始
-  | { kind: "failed"; message: string; code?: string; jobId?: string }
+  | {
+      kind: "failed";
+      message: string;
+      code?: string;
+      jobId?: string;
+      failedJobId?: string;
+      diagnostics?: AlignDiagnostics;
+    }
   // restored = 服务器上留着的上次重跑结果（切歌回来、换设备），不是这次刚跑出来的
   | { kind: "preview"; alignment: LyricsAlignment; restored?: boolean }
   // 管理员采用了这次的结果，还没决定要不要发布给所有人
@@ -52,6 +60,7 @@ interface AlignSessionState {
   hidden: boolean;
   auto: (lyrics: string, opts: { userChosen: boolean; immediate?: boolean }) => void;
   start: (lyrics: string) => Promise<void>;
+  correct: (base: LyricsAlignment, edits: AlignLineEdit[]) => Promise<void>;
   rerun: () => Promise<void>;
   restoreDraft: () => Promise<void>;
   resetForLyricsChange: () => void;
@@ -73,8 +82,12 @@ export const currentAlignTarget = (): AlignTarget | null => {
 };
 
 // 已经对齐过时用对齐前的原歌词：原歌词的时间用来给对齐失败的行划重对齐窗口，比拿对齐结果再对一遍可靠
-export const alignInputOf = (entry?: MusicLyrics) =>
-  emptySelectionOf(entry) ? "" : (entry?.alignment && entry.preAlign?.lyrics) || entry?.lyrics || "";
+export const alignInputOf = (entry?: MusicLyrics) => {
+  if (emptySelectionOf(entry)) return "";
+  // 修订后 preAlign 仍保留最初的歌词供还原，重跑却不能再带回已排除的行。
+  if (entry?.alignment?.correctionOf) return entry.lyrics ?? "";
+  return (entry?.alignment && entry.preAlign?.lyrics) || entry?.lyrics || "";
+};
 
 const message = (err: unknown) => (err instanceof AlignApiError ? err.message : String(err));
 
@@ -130,20 +143,37 @@ export const useLyricsAlignSession = create<AlignSessionState>((set, get) => {
   };
 
   const finish = (target: AlignTarget, view: AlignJobView, gen: number, source: AlignedSource) => {
-    if (gen !== generation) return;
+    if (gen !== generation || !isCurrent(target)) return;
     const { mode, input } = get();
     if (view.state === "failed") {
       const code = view.error?.code;
-      if (mode === "auto" && code && QUIET_AUTO_FAILURES.has(code)) {
+      if (mode === "auto" && !useAlignReview.getState().isAdmin && code && QUIET_AUTO_FAILURES.has(code)) {
         log.info(`[lyrics-align] ${target.cacheKey} 不做自动对齐：${code}`);
         set(idle);
         return;
       }
-      set(show({ kind: "failed", message: view.error?.message ?? "对齐失败，请稍后再试", code }));
+      set(
+        show({
+          kind: "failed",
+          message: view.error?.message ?? "对齐失败，请稍后再试",
+          code,
+          failedJobId: view.id ?? undefined,
+          diagnostics: view.diagnostics,
+        }),
+      );
       return;
     }
     if (!view.alignment) return;
     if (mode === "manual") {
+      if (
+        !useAlignReview.getState().isAdmin ||
+        !view.draft ||
+        view.alignment.bvid !== target.bvid ||
+        view.alignment.cid !== target.cid
+      ) {
+        set(idle);
+        return;
+      }
       const { lyrics, translatedLyrics, setPreview } = useLyricsState.getState();
       setPreview(previewAlignment(view.alignment, lyrics, translatedLyrics));
       set({
@@ -171,7 +201,18 @@ export const useLyricsAlignSession = create<AlignSessionState>((set, get) => {
         finish(target, view, gen, source);
       } catch (err) {
         // 查进度失败不自动重试：被限流时继续打只会更糟，交给用户决定什么时候再查
-        if (gen === generation) set(show({ kind: "failed", message: message(err), jobId }));
+        if (gen === generation) {
+          const code = err instanceof AlignApiError ? err.code : undefined;
+          set(
+            show({
+              kind: "failed",
+              message: message(err),
+              code,
+              jobId: code === "JOB_NOT_FOUND" ? undefined : jobId,
+              failedJobId: jobId,
+            }),
+          );
+        }
       }
     }, ALIGN_POLL_INTERVAL_MS);
   };
@@ -245,7 +286,7 @@ export const useLyricsAlignSession = create<AlignSessionState>((set, get) => {
     start: async lyrics => {
       const target = currentAlignTarget();
       const text = lyrics.trim();
-      if (!target || !text) return;
+      if (!target || !text || !useAlignReview.getState().isAdmin) return;
       stop();
       const gen = generation;
       useLyricsState.getState().setPreview(null);
@@ -253,10 +294,47 @@ export const useLyricsAlignSession = create<AlignSessionState>((set, get) => {
       await submit(target, text, gen, "manual", "aligned");
     },
 
+    correct: async (base, edits) => {
+      const target = currentAlignTarget();
+      if (!target || target.bvid !== base.bvid || target.cid !== base.cid || !useAlignReview.getState().isAdmin)
+        throw new Error("歌曲或管理员身份已变化，请重新打开修订窗口");
+      const gen = generation;
+      const revision = lyricsRevision;
+      const view = await correctAlignDraft({
+        bvid: target.bvid,
+        cid: target.cid,
+        lyricsHash: base.lyricsHash,
+        createdAt: base.createdAt,
+        edits,
+      });
+      if (gen !== generation || revision !== lyricsRevision || !isCurrent(target) || !useAlignReview.getState().isAdmin)
+        return;
+      const { alignment } = view;
+      if (
+        !view.draft ||
+        !alignment ||
+        alignment.bvid !== target.bvid ||
+        alignment.cid !== target.cid ||
+        alignment.correctionOf?.lyricsHash !== base.lyricsHash ||
+        alignment.correctionOf.createdAt !== base.createdAt
+      )
+        throw new Error("修订结果与当前版本不一致，请重新打开修订窗口");
+      stop();
+      const { lyrics, translatedLyrics, setPreview } = useLyricsState.getState();
+      setPreview(previewAlignment(alignment, lyrics, translatedLyrics));
+      set({
+        target,
+        mode: "manual",
+        input: "",
+        draftHash: alignment.lyricsHash,
+        ...show({ kind: "preview", alignment }),
+      });
+    },
+
     // 草稿不满意时真的重跑一遍。从服务器恢复的草稿没有原文，按哈希让服务端用它存的原文重跑
     rerun: async () => {
       const { target, input, draftHash } = get();
-      if (!target || (!input && !draftHash)) return;
+      if (!target || !isCurrent(target) || !useAlignReview.getState().isAdmin || (!input && !draftHash)) return;
       stop();
       const gen = generation;
       useLyricsState.getState().setPreview(null);
@@ -274,7 +352,10 @@ export const useLyricsAlignSession = create<AlignSessionState>((set, get) => {
           poll(target, view.id, gen, "aligned");
         }
       } catch (err) {
-        if (gen === generation) set(show({ kind: "failed", message: message(err) }));
+        if (gen === generation)
+          set(
+            show({ kind: "failed", message: message(err), code: err instanceof AlignApiError ? err.code : undefined }),
+          );
       }
     },
 
@@ -296,12 +377,20 @@ export const useLyricsAlignSession = create<AlignSessionState>((set, get) => {
         log.warn(`[lyrics-align] ${target.cacheKey} 查询未发布的对齐结果失败`, err);
         return;
       }
-      if (!draft || revision !== lyricsRevision || !isCurrent(target) || busy()) return;
+      if (!draft || revision !== lyricsRevision || !isCurrent(target) || busy() || !useAlignReview.getState().isAdmin)
+        return;
       const entry = (await platform.getStore(StoreNameMap.LyricsCache))?.[target.cacheKey];
-      if (revision !== lyricsRevision || emptySelectionOf(entry) || !isCurrent(target) || busy()) return;
+      if (
+        revision !== lyricsRevision ||
+        emptySelectionOf(entry) ||
+        !isCurrent(target) ||
+        busy() ||
+        !useAlignReview.getState().isAdmin
+      )
+        return;
       stop();
       const base = { target, mode: "manual" as const, input: "", draftHash: draft.lyricsHash };
-      if (sameLines(entry?.alignment?.lines, draft.alignment.lines)) {
+      if (!draft.alignment.correctionOf && sameLines(entry?.alignment?.lines, draft.alignment.lines)) {
         set({ ...base, ...show({ kind: "adopted" }) });
         return;
       }
@@ -319,7 +408,13 @@ export const useLyricsAlignSession = create<AlignSessionState>((set, get) => {
 
     resume: () => {
       const { target, phase, input, mode } = get();
-      if (!target || phase.kind !== "failed") return;
+      if (
+        !target ||
+        !isCurrent(target) ||
+        phase.kind !== "failed" ||
+        (mode === "manual" && !useAlignReview.getState().isAdmin)
+      )
+        return;
       if (!phase.jobId && mode === "manual" && !input) {
         void get().rerun();
         return;
@@ -332,17 +427,23 @@ export const useLyricsAlignSession = create<AlignSessionState>((set, get) => {
 
     adopt: async () => {
       const { target, phase } = get();
-      if (!target || phase.kind !== "preview") return;
+      if (!target || phase.kind !== "preview" || !useAlignReview.getState().isAdmin) return;
       try {
         const gen = generation;
         const current = () => gen === generation && isCurrent(target) && get().phase === phase;
-        const result = await adoptAlignment(target.cacheKey, phase.alignment, "aligned", current);
+        const result = await adoptAlignment(
+          target.cacheKey,
+          phase.alignment,
+          "aligned",
+          current,
+          Boolean(phase.alignment.correctionOf),
+        );
         if (!result || !current()) return;
         const { lines, tLines, rLines } = result;
         const lyricsState = useLyricsState.getState();
         lyricsState.setEmptySelection(null);
         lyricsState.setLyrics(lines, tLines, rLines);
-        lyricsState.setOffset(0);
+        lyricsState.setOffset(result.offset);
         lyricsState.setPreview(null);
         set(show({ kind: "adopted" }));
       } catch (err) {
@@ -352,20 +453,43 @@ export const useLyricsAlignSession = create<AlignSessionState>((set, get) => {
 
     // 放弃要连服务器上的草稿一起删，否则下次播放这首又会被恢复成「试听中」
     discard: () => {
-      const { target, draftHash } = get();
+      const { target, draftHash, phase } = get();
+      if (!useAlignReview.getState().isAdmin) return;
+      stop();
       useLyricsState.getState().setPreview(null);
       set(idle);
       if (!target || !draftHash) return;
-      discardAlignDraft({ bvid: target.bvid, cid: target.cid, lyricsHash: draftHash }).catch(err =>
-        addToast({ title: `已放弃，但服务器上的这份结果没删掉：${message(err)}`, color: "warning" }),
-      );
+      discardAlignDraft({
+        bvid: target.bvid,
+        cid: target.cid,
+        lyricsHash: draftHash,
+        ...(phase.kind === "preview" && phase.alignment.correctionOf
+          ? { draftCreatedAt: phase.alignment.createdAt }
+          : {}),
+      }).catch(err => addToast({ title: `已放弃，但服务器上的这份结果没删掉：${message(err)}`, color: "warning" }));
     },
 
     publish: async () => {
-      const { target, draftHash } = get();
-      if (!target || !draftHash) return;
+      const { target, draftHash, phase } = get();
+      if (!target || !draftHash || !isCurrent(target) || !useAlignReview.getState().isAdmin) return;
+      const gen = generation;
+      const current = () =>
+        gen === generation && isCurrent(target) && get().phase === phase && useAlignReview.getState().isAdmin;
+      const correction = phase.kind === "preview" && phase.alignment.correctionOf ? phase.alignment : undefined;
       try {
-        await publishAlignment({ bvid: target.bvid, cid: target.cid, lyricsHash: draftHash });
+        await publishAlignment({
+          bvid: target.bvid,
+          cid: target.cid,
+          lyricsHash: draftHash,
+          ...(correction ? { draftCreatedAt: correction.createdAt } : {}),
+        });
+        if (!current()) return;
+        if (correction) {
+          // 其他管理员可能在试听期间换了版本，服务端确认发布前不能先覆盖本机。
+          await get().adopt();
+          if (gen !== generation || !isCurrent(target)) return;
+          useLyricsState.getState().setPreview(null);
+        }
         addToast({ title: "已发布，所有人打开这首歌都会用这份；这首歌的报错已一并关闭", color: "success" });
         set(idle);
         void useAlignReview.getState().refresh();
@@ -376,8 +500,11 @@ export const useLyricsAlignSession = create<AlignSessionState>((set, get) => {
 
     // 试听满意就一步发布：本机先换上，再发给所有人；发布失败时停在「待发布」，可以直接重试
     adoptAndPublish: async () => {
+      const { phase } = get();
+      if (phase.kind === "preview" && phase.alignment.correctionOf) return get().publish();
+      const gen = generation;
       await get().adopt();
-      if (get().phase.kind === "adopted") await get().publish();
+      if (gen === generation && get().phase.kind === "adopted") await get().publish();
     },
 
     // 只收起提示，不取消服务器上的任务：对齐中关掉的话，好了照样会换上 / 进试听
@@ -397,6 +524,7 @@ export const useLyricsAlignSession = create<AlignSessionState>((set, get) => {
 // 管理员的试听和「要不要发布」只是从界面上收起：结果是服务器上的草稿，切回来由 restoreDraft 接着试听
 usePlayList.subscribe((state, prevState) => {
   if (state.playId === prevState.playId) return;
+  lyricsRevision += 1;
   const { target } = useLyricsAlignSession.getState();
   if (!target || currentAlignTarget()?.cacheKey === target.cacheKey) return;
   stop();
@@ -407,5 +535,8 @@ usePlayList.subscribe((state, prevState) => {
 // 冷启动时审核员身份是异步查回来的，歌曲加载那一刻 restoreDraft 看到的还是「非管理员」直接跳过，
 // 上次没发布的试听就丢了；身份确认后补一次
 useAlignReview.subscribe((state, prevState) => {
+  if (!state.isAdmin && prevState.isAdmin) lyricsRevision += 1;
   if (state.isAdmin && !prevState.isAdmin) void useLyricsAlignSession.getState().restoreDraft();
+  if (!state.isAdmin && prevState.isAdmin && useLyricsAlignSession.getState().mode === "manual")
+    useLyricsAlignSession.getState().resetForLyricsChange();
 });

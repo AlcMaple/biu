@@ -915,3 +915,41 @@ describe("闲时处理真实收藏 store → 缓存 → 首播", () => {
     expect(useLyricsState.getState().lyrics[0].text).toBe("当前歌曲");
   });
 });
+
+it("勘误能更新自己手选并已对齐的同一份歌词，保留末句和偏移；另选的歌词仍不动", async () => {
+  const item = track();
+  const original = [
+    { text: "标题", start: 16.823, score: 0.12, words: [{ text: "标题", start: 16.823 }] },
+    { text: "第一句", start: 16.983, score: 0.72, words: [{ text: "第一句", start: 16.983 }] },
+    { text: "标题", start: 267.67, score: 0.49, words: [{ text: "标题", start: 267.67 }] },
+  ];
+  const selected: MusicLyrics = {
+    source: "aligned",
+    offset: 250,
+    lyrics: "[00:16.823]标题\n[00:16.983]第一句\n[04:27.67]标题",
+    tLyrics: "[00:16.983]首句翻译\n[04:27.67]尾句翻译",
+    alignment: { lyricsHash: "original", lines: original },
+  };
+  cache[cacheKey(item)] = selected;
+  mocks.getPublishedLyrics.mockResolvedValue({
+    alignment: {
+      lyricsHash: "corrected",
+      createdAt: 456,
+      correctionOf: { lyricsHash: "original", createdAt: 123 },
+      lines: original.slice(1),
+    },
+    source: "admin",
+  } as never);
+  await act(async () => root.render(<LyricsBroadcaster />));
+  await select(item);
+  const current = cache[cacheKey(item)];
+  expect(current.alignment?.lines).toEqual(original.slice(1));
+  expect(current.offset).toBe(250);
+  expect(current.tLyrics).toContain("尾句翻译");
+  expect(current.source).toBe("aligned");
+  const other = track();
+  const otherChoice = { ...selected, alignment: { lyricsHash: "another", lines: original } };
+  cache[cacheKey(other)] = otherChoice;
+  await select(other);
+  expect(cache[cacheKey(other)]).toEqual(otherChoice);
+});

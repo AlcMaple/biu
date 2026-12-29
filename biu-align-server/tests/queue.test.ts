@@ -308,3 +308,44 @@ it("同曲仅提优搜词，别人切到另一首立即撤销；未提交的旧�
   now = 18001;
   expect(() => gate.ticket("1", expired, "A/1")).toThrow();
 });
+
+it("工作盘不足在下载前即停止，不写粘滞失败，释放空间后能手动重跑", async () => {
+  let freeMiB = 5;
+  const { queue, deps, runWorker, release } = await setup({
+    availableWorkBytes: async () => freeMiB * 1024 ** 2,
+    getVideoPage: async () => ({ ...page, durationSec: 358 }),
+  });
+  const failed = await queue.submit(job("1", "space"));
+  await waitIdle(queue);
+  expect(queue.get(failed.id!)).toMatchObject({
+    state: "failed",
+    error: { code: "STORAGE_FULL" },
+    diagnostics: { step: "prepare", availableMiB: 5, requiredMiB: 305, durationSec: 358, inputLines: 1 },
+  });
+  expect(deps.downloadAudio).not.toHaveBeenCalled();
+  expect(runWorker).not.toHaveBeenCalled();
+  expect(await deps.failures.get(`${page.bvid}/1/space`)).toBeUndefined();
+  freeMiB = 1024;
+  const retried = await queue.submit(job("900", "space", "manual"));
+  await waitWorker(release);
+  release.shift()!();
+  await waitIdle(queue);
+  expect(queue.get(retried.id!)).toMatchObject({ state: "done", draft: true });
+  expect(runWorker).toHaveBeenCalledTimes(1);
+});
+
+it("匹配检查失败和缓存命中时都保留统计，失败不产生可发布的草稿", async () => {
+  const { queue, deps } = await setup({ runWorker: async () => ({ ...goodOutput, lang: "ja", timelineMatch: 0.12 }) });
+  const input = { ...job("1", "mismatch"), lines: [{ t: 1, text: "音符" }] };
+  const result = await queue.submit(input);
+  await waitIdle(queue);
+  expect(queue.get(result.id!)).toMatchObject({
+    error: { code: "LYRICS_MISMATCH" },
+    diagnostics: { step: "verify", quality: { timelineMatch: 0.12 } },
+  });
+  expect(await queue.submit(input)).toMatchObject({
+    id: null,
+    diagnostics: { step: "cache", cachedAt: expect.any(Number), quality: { timelineMatch: 0.12 } },
+  });
+  expect(await deps.drafts.latest(page.bvid, "1")).toBeUndefined();
+});

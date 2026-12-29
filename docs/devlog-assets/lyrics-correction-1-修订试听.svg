@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 548" width="1000" height="548" role="img" aria-labelledby="title">
+<title id="title">修订歌词（1/2）｜已对齐，为什么还会多出一句？</title>
+<rect x="1" y="1" width="998" height="546" rx="14" fill="#fbfafb" stroke="#e2dcdf"/>
+<g font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif">
+<text x="26" y="36" font-size="19" fill="#282529" font-weight="700">修订歌词（1/2）｜已对齐，为什么还会多出一句？</text>
+<text x="26" y="61" font-size="12.5" fill="#756f73" font-weight="400">时间对得上，不代表每一行都唱过。只排除开头的歌名，结尾同名歌词和其余逐字时间照旧。</text>
+<path d="M26 78H974" stroke="#e2dcdf"/>
+<text x="26" y="105" font-size="14" fill="#282529" font-weight="700">管理员看到的 · 以《一番の宝物》为例</text>
+<rect x="26" y="119" width="300" height="84" rx="10" fill="#fff8e8" stroke="#d9bd85"/>
+<text x="40" y="142" font-size="12.5" fill="#7a6234" font-weight="700">「已对齐」→「修订歌词」</text>
+<text x="40" y="164" font-size="11" fill="#7a6234" font-weight="400">「待核对」里，歌名与实际首句的起点</text>
+<text x="40" y="182" font-size="11" fill="#7a6234" font-weight="400">只隔了 160 毫秒。点时间回听开头。</text>
+<rect x="350" y="119" width="300" height="84" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+<text x="364" y="142" font-size="12.5" fill="#36566d" font-weight="700">「排除」→「生成试听草稿」</text>
+<text x="364" y="164" font-size="11" fill="#36566d" font-weight="400">确认歌名没有唱，只排除这一行。</text>
+<text x="364" y="182" font-size="11" fill="#36566d" font-weight="400">选错了点「恢复」，也可筛选「已修改」。</text>
+<rect x="674" y="119" width="300" height="84" rx="10" fill="#edf7f1" stroke="#7fad91"/>
+<text x="688" y="142" font-size="12.5" fill="#316247" font-weight="700">「试听中」→「发布给所有人」</text>
+<text x="688" y="164" font-size="11" fill="#316247" font-weight="400">核对首句和结尾，满意再发布。</text>
+<text x="688" y="182" font-size="11" fill="#316247" font-weight="400">点「放弃」会回到原来那份。</text>
+<path d="M331 161h14m-5 -4 5 4 -5 4" stroke="#918993" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+<path d="M655 161h14m-5 -4 5 4 -5 4" stroke="#918993" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+<text x="26" y="233" font-size="14" fill="#282529" font-weight="700">同一次操作背后发生了什么</text>
+<rect x="26" y="247" width="300" height="84" rx="10" fill="#f4f2f5" stroke="#c3bcc6"/>
+<text x="40" y="270" font-size="12.5" fill="#4a4450" font-weight="700">原来有 43 行</text>
+<text x="40" y="292" font-size="11" fill="#4a4450" font-weight="400">开头歌名起于 00:16.823。</text>
+<text x="40" y="310" font-size="11" fill="#4a4450" font-weight="400">下一句起于 00:16.983。</text>
+<rect x="350" y="247" width="300" height="84" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+<text x="364" y="270" font-size="12.5" fill="#36566d" font-weight="700">只改选中的行，不再分离人声</text>
+<text x="364" y="292" font-size="11" fill="#36566d" font-weight="400">试听稿保留 42 行，其他听众仍看原版。</text>
+<text x="364" y="310" font-size="11" fill="#36566d" font-weight="400">不按文字批量删除，避免误删重复句。</text>
+<rect x="674" y="247" width="300" height="84" rx="10" fill="#edf7f1" stroke="#7fad91"/>
+<text x="688" y="270" font-size="12.5" fill="#316247" font-weight="700">只更新当前投稿的这一集</text>
+<text x="688" y="292" font-size="11" fill="#316247" font-weight="400">首句从 00:16.983 开始。</text>
+<text x="688" y="310" font-size="11" fill="#316247" font-weight="400">结尾 04:27.670 的同名歌词仍在。</text>
+<path d="M331 289h14m-5 -4 5 4 -5 4" stroke="#918993" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+<path d="M655 289h14m-5 -4 5 4 -5 4" stroke="#918993" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+<text x="26" y="362" font-size="14" fill="#282529" font-weight="700">什么时候要重新对齐？</text>
+<rect x="26" y="376" width="462" height="88" rx="10" fill="#edf7f1" stroke="#7fad91"/>
+<text x="40" y="399" font-size="12.5" fill="#316247" font-weight="700">排除一行、修改译文或罗马音、调整单行快慢</text>
+<text x="40" y="421" font-size="11" fill="#316247" font-weight="400">已有全站逐字版本时，沿用未修改的时间。</text>
+<text x="40" y="439" font-size="11" fill="#316247" font-weight="400">调整一行会一起移动这行的字和尾音，不挤进相邻行。</text>
+<rect x="512" y="376" width="462" height="88" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+<text x="526" y="399" font-size="12.5" fill="#36566d" font-weight="700">更改演唱原文，或还没有全站逐字版本</text>
+<text x="526" y="421" font-size="11" fill="#36566d" font-weight="400">点「重新对齐并试听」，用修订过的歌词重新核对音频。</text>
+<text x="526" y="439" font-size="11" fill="#36566d" font-weight="400">成功先试听，发布前不会替换全站歌词。</text>
+<text x="26" y="491" font-size="12.5" fill="#7a6234" font-weight="700">为什么不自动删首行？</text>
+<text x="26" y="514" font-size="11" fill="#4a4450" font-weight="400">合唱、快歌也会有很短的行间隔。常规歌曲照常自动对齐，标记只帮助管理员找到值得复听的地方。</text>
+</g>
+</svg>

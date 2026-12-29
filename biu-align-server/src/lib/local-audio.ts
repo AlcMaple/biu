@@ -4,7 +4,7 @@ import { execFile } from "node:child_process";
 import { open } from "node:fs/promises";
 import { promisify } from "node:util";
 
-import { AlignError } from "./errors.js";
+import { AlignError, isStorageFull } from "./errors.js";
 import { parseLyrics } from "./lyrics.js";
 
 const run = promisify(execFile);
@@ -107,6 +107,7 @@ export async function decodeLocalAudio(input: string, format: string, output: st
     return duration;
   } catch (err) {
     if (err instanceof AlignError) throw err;
+    if (isStorageFull(err)) throw new AlignError("STORAGE_FULL");
     if ((err as NodeJS.ErrnoException).code === "ENOENT") throw new AlignError("LOCAL_AUDIO_UNAVAILABLE");
     throw new AlignError("LOCAL_AUDIO_INVALID", String(err));
   }

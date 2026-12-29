@@ -1,12 +1,18 @@
-import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 // 先写临时文件再 rename：进程中途被杀时，磁盘上只会是旧文件或新文件，不会是写了一半的 JSON
 export async function writeJsonAtomic(file: string, value: unknown): Promise<void> {
   await mkdir(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
-  await writeFile(tmp, JSON.stringify(value));
-  await rename(tmp, file);
+  const tmp = `${file}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(tmp, JSON.stringify(value));
+    await rename(tmp, file);
+  } catch (err) {
+    await rm(tmp, { force: true }).catch(e => console.error("[align] 临时记录清理失败", e));
+    throw err;
+  }
 }
 
 export async function readJson<T>(file: string): Promise<T | undefined> {

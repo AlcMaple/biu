@@ -4,6 +4,7 @@ import { create } from "zustand";
 const h = vi.hoisted(() => ({
   store: {} as Record<string, unknown>,
   createAlignJob: vi.fn(),
+  correctAlignDraft: vi.fn(),
   createLocalAlignJob: vi.fn(),
   getAlignJob: vi.fn(),
   getAlignDraft: vi.fn(),
@@ -30,6 +31,7 @@ vi.mock("@/platform", () => ({
 vi.mock("@/service/lyrics-align", () => ({
   AlignApiError: class extends Error {},
   createAlignJob: h.createAlignJob,
+  correctAlignDraft: h.correctAlignDraft,
   createLocalAlignJob: h.createLocalAlignJob,
   getAlignJob: h.getAlignJob,
   getAlignDraft: h.getAlignDraft,
@@ -305,7 +307,14 @@ describe("admin re-align drafts", () => {
     h.isAdmin = true;
     LYRICS = `[00:01.00]你好 ${seq++}`;
     h.store = { [StoreNameMap.LyricsCache]: { [KEY]: { lyrics: LYRICS, source: "auto" } } };
-    for (const fn of [h.createAlignJob, h.getAlignJob, h.getAlignDraft, h.discardAlignDraft, h.publishAlignment])
+    for (const fn of [
+      h.createAlignJob,
+      h.correctAlignDraft,
+      h.getAlignJob,
+      h.getAlignDraft,
+      h.discardAlignDraft,
+      h.publishAlignment,
+    ])
       fn.mockReset();
     h.discardAlignDraft.mockResolvedValue({ ok: true });
     usePlayList.setState({ playId: "a" });
@@ -317,6 +326,93 @@ describe("admin re-align drafts", () => {
     vi.useRealTimers();
   });
 
+  const correction = {
+    ...alignment,
+    createdAt: 100,
+    lyricsHash: "corrected",
+    correctionOf: { lyricsHash: "h1", createdAt: 0 },
+  };
+  const edit = () => useLyricsAlignSession.getState().correct(alignment, [{ index: 0, startMs: 1200 }]);
+  it("逐行修订只创建草稿；失败不采用，版本确认成功才写本机并保留个人偏移", async () => {
+    cache()[KEY].offset = 370;
+    h.correctAlignDraft.mockResolvedValue({ state: "done", id: null, alignment: correction, draft: true });
+    await edit();
+    expect(h.createAlignJob).not.toHaveBeenCalled();
+    expect(h.publishAlignment).not.toHaveBeenCalled();
+    expect(useLyricsAlignSession.getState().phase.kind).toBe("preview");
+    h.publishAlignment.mockRejectedValueOnce(new Error("版本已更新"));
+    await useLyricsAlignSession.getState().adoptAndPublish();
+    expect(cache()[KEY].alignment).toBeUndefined();
+    expect(useLyricsAlignSession.getState().phase.kind).toBe("preview");
+    h.publishAlignment.mockResolvedValueOnce({ alignment: correction, source: "admin" });
+    await useLyricsAlignSession.getState().adoptAndPublish();
+    expect(h.publishAlignment).toHaveBeenLastCalledWith({
+      bvid: alignment.bvid,
+      cid: alignment.cid,
+      lyricsHash: "corrected",
+      draftCreatedAt: 100,
+    });
+    expect(cache()[KEY].alignment?.lyricsHash).toBe("corrected");
+    expect(cache()[KEY].offset).toBe(370);
+    expect(useLyricsState.getState().preview).toBeNull();
+  });
+
+  it("等待修订结果时来回切歌，不把晚到的草稿套在当前歌词上", async () => {
+    let done!: (data: unknown) => void;
+    h.correctAlignDraft.mockReturnValueOnce(new Promise(resolve => (done = resolve)));
+    const pending = edit();
+    usePlayList.setState({ playId: "b" });
+    usePlayList.setState({ playId: "a" });
+    done({ state: "done", id: null, alignment: correction, draft: true });
+    await pending;
+    expect(useLyricsState.getState().preview).toBeNull();
+    expect(cache()[KEY].alignment).toBeUndefined();
+    expect(h.publishAlignment).not.toHaveBeenCalled();
+  });
+
+  it("切换为普通身份时收起草稿，拦住修改和发布", async () => {
+    h.correctAlignDraft.mockResolvedValue({ state: "done", id: null, alignment: correction, draft: true });
+    await edit();
+    expect(useLyricsState.getState().preview).not.toBeNull();
+    h.isAdmin = false;
+    h.adminListeners.forEach(fn => fn({ isAdmin: false }, { isAdmin: true }));
+    await expect(edit()).rejects.toThrow(/管理员身份/);
+    expect(useLyricsState.getState().preview).toBeNull();
+    await useLyricsAlignSession.getState().publish();
+    expect(h.publishAlignment).not.toHaveBeenCalled();
+    expect(h.correctAlignDraft).toHaveBeenCalledTimes(1);
+  });
+
+  it("失败记录保留诊断，点重跑走手动任务而不是重试自动发布", async () => {
+    h.createAlignJob.mockResolvedValueOnce({
+      id: "failed-id",
+      state: "failed",
+      error: { code: "STORAGE_FULL", message: "磁盘不足" },
+      diagnostics: { step: "prepare", availableMiB: 2 },
+    });
+    const session = useLyricsAlignSession.getState();
+    session.auto(LYRICS, { userChosen: false, immediate: true });
+    await settle(20);
+    expect(useLyricsAlignSession.getState().phase).toMatchObject({
+      kind: "failed",
+      failedJobId: "failed-id",
+      diagnostics: { step: "prepare", availableMiB: 2 },
+    });
+    await settle(30000);
+    expect(h.createAlignJob).toHaveBeenCalledTimes(1);
+    h.createAlignJob.mockResolvedValueOnce({ id: "manual-id", state: "done", alignment, draft: true });
+    await session.rerun();
+    expect(h.createAlignJob).toHaveBeenLastCalledWith({
+      bvid: alignment.bvid,
+      cid: alignment.cid,
+      lyrics: LYRICS,
+      manual: true,
+      force: true,
+    });
+    expect(useLyricsAlignSession.getState().phase.kind).toBe("preview");
+    expect(h.publishAlignment).not.toHaveBeenCalled();
+    expect(cache()[KEY].alignment).toBeUndefined();
+  });
   it("switching away and back resumes the trial instead of aligning again", async () => {
     h.createAlignJob.mockResolvedValue({ id: "j1", state: "running" });
     h.getAlignJob.mockResolvedValue({ id: "j1", state: "done", alignment, draft: true });

@@ -4,7 +4,7 @@ import { pipeline } from "node:stream/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { config } from "./config.js";
-import { AlignError, type AlignErrorCode } from "./errors.js";
+import { AlignError, type AlignErrorCode, isStorageFull } from "./errors.js";
 
 const UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36";
@@ -190,6 +190,7 @@ async function downloadFirstGood(
       return;
     } catch (err) {
       if (err instanceof AlignError) throw err;
+      if (isStorageFull(err)) throw new AlignError("STORAGE_FULL");
       signal?.throwIfAborted();
       lastError = err;
     }

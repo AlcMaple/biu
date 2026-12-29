@@ -42,6 +42,7 @@ export interface AlignedLine {
 
 export interface Alignment {
   alignerVersion: number;
+  correctionOf?: { lyricsHash: string; createdAt: number };
   bvid: string;
   cid: string;
   lyricsHash: string;
@@ -110,7 +111,7 @@ export function toLrc(lines: AlignedLine[]): string {
   );
 }
 
-const median = (xs: number[]) => {
+export const median = (xs: number[]) => {
   if (!xs.length) return 0;
   const s = [...xs].sort((a, b) => a - b);
   return s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
