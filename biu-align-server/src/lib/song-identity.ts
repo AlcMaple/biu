@@ -6,8 +6,8 @@ const CORNER_QUOTE = /[「『]([^」』]+)[」』]/;
 // 无引号时只认大写标记，避免把 Ed Sheeran 或 In The End 当成主题歌说明。
 const SONG_MARK =
   /(?:\b(?:OP|ED|OST)\d*(?![a-zA-Z])(?:\s*主题[曲歌])?|插曲|主题[曲歌]|片头[曲歌]|片尾[曲歌]|角色歌)\s*[:：]?\s*/;
-const SONG_MARK_BEFORE_CORNER =
-  /(?:\b(?:OP|ED|OST|IN)\d*(?![a-z])(?:\s*主题[曲歌])?|插曲|主题[曲歌]|片头[曲歌]|片尾[曲歌]|角色歌)\s*[:：]?\s*[「『]([^」』]+)[」』]/i;
+const SONG_MARK_BEFORE_QUOTE =
+  /(?:\b(?:OP|ED|OST|IN)\d*(?![a-z])(?:\s*主题[曲歌])?|插曲|主题[曲歌]|片头[曲歌]|片尾[曲歌]|角色歌)\s*[:：]?\s*(?:[「『]([^」』]+)[」』]|《([^》]+)》)/i;
 const ARTIST_LIST = /[、,，&＆]/;
 const SEPARATORS = /\s*[-－—–]\s*|\s*\/\s*|\s+covered?\s+by\s+|\s*cover\s*[:：]?\s+|\s+feat\.?\s+/i;
 // 英文噪声词必须是独立单词：不加边界时「Redo」里的 ed 会被当成 ED 删成「R o」
@@ -21,6 +21,9 @@ export const normalize = (s: string) => {
   return folded.replace(/[\s\p{P}\p{S}]/gu, "") || folded.replace(/\s/g, "");
 };
 
+// 只有完整歌名比对才把汉字之间的「の」视为「的」，不改歌手名、推荐的身份判定或实际发出的搜索词。
+export const songTitleKey = (s: string) => normalize(s).replace(/(?<=\p{Script=Han})の(?=\p{Script=Han})/gu, "的");
+
 const cleanTitle = (s: string) =>
   s
     .replace(NOISE_WORDS, " ")
@@ -29,8 +32,8 @@ const cleanTitle = (s: string) =>
     .trim();
 
 export const extractThemeTitle = (rawTitle: string) => {
-  const corner = rawTitle.match(SONG_MARK_BEFORE_CORNER)?.[1];
-  if (corner) return cleanTitle(corner);
+  const quote = rawTitle.match(SONG_MARK_BEFORE_QUOTE);
+  if (quote) return cleanTitle(quote[1] ?? quote[2]);
   const stripped = rawTitle.replace(BRACKET_PAIRS, " ").replace(/《[^》]*》/g, " ");
   const mark = SONG_MARK.exec(stripped);
   if (!mark) return "";
@@ -46,18 +49,34 @@ export const extractTitleCandidates = (rawTitle: string): string[] => {
   };
 
   push(extractThemeTitle(rawTitle));
-  push(rawTitle.match(BOOK_QUOTE)?.[1]);
 
   const stripped = rawTitle
     .replace(/\s*covered?\s+by\s+.*$/i, " ")
     .replace(BRACKET_PAIRS, " ")
     .replace(/\s+\S{1,12}(?:翻唱|翻调)/g, " ")
     .replace(/《[^》]*》/g, " ");
+  const book = rawTitle.match(BOOK_QUOTE)?.[1];
+  const corner = rawTitle.match(CORNER_QUOTE)?.[1];
+  if (book && corner) {
+    // 《》与「」都可能是作品名。只认括号外独立出现的整词，不拿歌词摘句中的一部分来印证。
+    const words = stripped.match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+    for (const quoted of [book, corner]) {
+      const key = songTitleKey(cleanTitle(quoted));
+      if (key.length <= 2) continue;
+      const repeated = words.find(word => songTitleKey(word) === key);
+      if (!repeated) continue;
+      push(quoted);
+      push(repeated);
+      push(book);
+      push(corner);
+      return out.slice(0, MAX_CANDIDATES);
+    }
+  }
+  push(book);
   const parts = stripped
     .split(SEPARATORS)
     .map(p => p.replace(NOISE_WORDS, " ").trim())
     .filter(Boolean);
-  const corner = rawTitle.match(CORNER_QUOTE)?.[1];
 
   if (parts.length > 1) {
     // 「歌手-歌名」与「歌名-歌手」都常见，两侧都当候选，让曲库结果裁决

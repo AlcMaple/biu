@@ -608,6 +608,7 @@ it.each(["manual", "aligned", undefined] as const)(
 it.each([
   ["邪神酱 / 神保町哀歌 完整版 （CV： 铃木爱奈 ）", 607, 1439125412],
   ["冰之城墙 ED主题歌 逆様", 172, 3367822213],
+  ["《天使的心跳》「一番的宝物」，Angel Beats! 一番の宝物", 358, 471987],
 ] as const)(
   "runs real matching through the broadcaster, cache and desktop broadcast: %s",
   async (title, duration, id) => {

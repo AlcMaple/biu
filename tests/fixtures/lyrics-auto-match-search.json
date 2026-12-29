@@ -1,4 +1,143 @@
 {
+  "一番的宝物": [
+    {
+      "id": 471987,
+      "name": "一番の宝物 (Original Version)",
+      "album": {
+        "name": "Angel Beats! Original SoundTrack"
+      },
+      "duration": 360013,
+      "artists": [
+        {
+          "name": "karuta"
+        },
+        {
+          "name": "麻枝准"
+        },
+        {
+          "name": "VISUAL ARTS / Key"
+        }
+      ],
+      "alias": ["TV动画《天使的心跳》ED最终回主题曲"],
+      "transNames": ["最为珍贵的宝物"]
+    },
+    {
+      "id": 419594766,
+      "name": "一番の宝物 (Yui Ver.)",
+      "album": {
+        "name": "Angel Beats! PERFECT VOCAL COLLECTION"
+      },
+      "duration": 361210,
+      "artists": [
+        {
+          "name": "LiSA"
+        },
+        {
+          "name": "VISUAL ARTS / Key"
+        }
+      ],
+      "alias": ["TV动画《天使的心跳》EDSP放映主题曲:TVアニメ「Angel Beats!」EDSP放映テーマ"],
+      "transNames": ["最珍贵的宝物"]
+    },
+    {
+      "id": 1337229703,
+      "name": "一番の宝物",
+      "album": {
+        "name": "Key ORCHESTRA CONCERT 2018"
+      },
+      "duration": 366503,
+      "artists": [
+        {
+          "name": "麻枝准"
+        },
+        {
+          "name": "鹿野草平"
+        }
+      ],
+      "alias": [],
+      "transNames": ["最珍贵的宝物"]
+    },
+    {
+      "id": 419594773,
+      "name": "一番の宝物 (Yui final Ver.)",
+      "album": {
+        "name": "Angel Beats! PERFECT VOCAL COLLECTION"
+      },
+      "duration": 364171,
+      "artists": [
+        {
+          "name": "VISUAL ARTS / Key"
+        },
+        {
+          "name": "LiSA"
+        }
+      ],
+      "alias": [],
+      "transNames": ["最珍贵的宝物~Yui final ver.~"]
+    },
+    {
+      "id": 22715403,
+      "name": "一番の宝物 (Yui Ver.)",
+      "album": {
+        "name": "Keep The Beats!"
+      },
+      "duration": 359933,
+      "artists": [
+        {
+          "name": "VISUAL ARTS / Key"
+        }
+      ],
+      "alias": [],
+      "transNames": ["最珍贵的宝物"]
+    },
+    {
+      "id": 419594771,
+      "name": "一番の宝物 (Original Ver.)",
+      "album": {
+        "name": "Angel Beats! PERFECT VOCAL COLLECTION"
+      },
+      "duration": 358501,
+      "artists": [
+        {
+          "name": "karuta"
+        },
+        {
+          "name": "VISUAL ARTS / Key"
+        }
+      ],
+      "alias": ["TV动画《天使的心跳》ED最终回主题曲 / TVアニメ「Angel Beats!」ED最終回テーマ"],
+      "transNames": ["最珍贵的宝物（Original Version）"]
+    },
+    {
+      "id": 471825,
+      "name": "my most precious treasure",
+      "album": {
+        "name": "Angel Beats! Original SoundTrack"
+      },
+      "duration": 168093,
+      "artists": [
+        {
+          "name": "麻枝准"
+        }
+      ],
+      "alias": []
+    },
+    {
+      "id": 558377083,
+      "name": "一番の宝物",
+      "album": {
+        "name": "REVIVES -Lia Sings beautiful anime songs-"
+      },
+      "duration": 358466,
+      "artists": [
+        {
+          "name": "Lia"
+        }
+      ],
+      "alias": ["Angel Beats!"],
+      "transNames": ["最珍贵的宝物"]
+    }
+  ],
   "神保町哀歌": [
     {
       "id": 1439125412,

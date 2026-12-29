@@ -4,8 +4,13 @@ import type { ProviderLyricsCandidate } from "@shared/lyrics-providers";
 
 import { classifyLyricText } from "@shared/instrumental-lyrics";
 
-import { extractTitleCandidates, normalize, extractThemeTitle } from "../../../biu-align-server/src/lib/song-identity";
-import { neteaseLyricsSelection } from "./netease-lyrics";
+import {
+  extractTitleCandidates,
+  normalize,
+  extractThemeTitle,
+  songTitleKey,
+} from "../../../biu-align-server/src/lib/song-identity";
+import { neteaseLyricsSelection, neteaseSearchResults } from "./netease-lyrics";
 import { parseLrc } from "./parse-lrc";
 import { buildProviderAdoption, PROVIDER_LABELS } from "./provider-lyrics";
 export { extractTitleCandidates };
@@ -14,7 +19,8 @@ export { extractTitleCandidates };
 // 4：标题像填词歌的不再按标题搜（会配上原曲歌词），改从视频画面识别；旧版本按原曲配错的共享结果随之作废
 // 5：没有 AI 字幕的填词歌也从画面识别、双语画面带翻译；4 版因为没字幕记下的「查无歌词」要重新识别
 // 6：歌名里的 Redo 不再被噪声词清洗成「R o」，纯符号歌名（$・¥・€）能匹配；这两类此前记下的「查无歌词」要重新匹配
-export const AUTO_MATCH_VERSION = 6;
+// 7：作品名和歌名并列时，按标题中重复出现的中日歌名和原声专辑重新匹配。
+export const AUTO_MATCH_VERSION = 7;
 
 const NETEASE_TYPE_SONG = 1;
 /** 视频时长与曲库时长允许的最大差距（秒）：翻唱/搬运常有前后奏差异，过严会漏，过松会配错歌 */
@@ -101,10 +107,16 @@ const providerAvailable = (provider: LyricsProvider) => {
 
 const markProviderSent = (provider: LyricsProvider) => providerSentAt.get(provider)?.push(Date.now());
 
-/** 供手动搜索弹窗作默认关键词 */
-export const extractSongInfo = (rawTitle: string) => ({
-  title: extractTitleCandidates(rawTitle)[0] ?? rawTitle.trim(),
-});
+export const extractSongInfo = (rawTitle: string) => {
+  const candidates = extractTitleCandidates(rawTitle);
+  const [title = rawTitle.trim(), alternate] = candidates;
+  // 两种写法已经互相印证时，别让同名同长的番名歌曲截走下一渠道的原曲。其他词仍可手选。
+  const aliases =
+    alternate && normalize(title) !== normalize(alternate) && songTitleKey(title) === songTitleKey(alternate)
+      ? [title, alternate]
+      : undefined;
+  return { title, candidates, aliases };
+};
 
 /** 视频标题是否含有该歌名（忽略大小写、标点、繁简） */
 export const titleIncludesSong = (videoTitle: string, songName: string) => {
@@ -118,13 +130,33 @@ export const songsMatchTitle = (songs: NeteaseSong[], title: string) =>
     [song.name ?? "", ...(song.alias ?? []), ...(song.transNames ?? [])].some(n => titleMatches(n, title)),
   );
 
+// 只把原版标注视为可省略的后缀。泛删括号会把伴奏、角色版也当成精确同名。
+const ORIGINAL_VERSION = /[（(]\s*original\s+ver(?:sion|\.)?\s*[）)]\s*$/i;
+const exactSongTitle = (name: string, title: string) => {
+  const key = songTitleKey(title);
+  if (!key) return false;
+  if (songTitleKey(name) === key) return true;
+  const base = name.replace(ORIGINAL_VERSION, "");
+  return base !== name && songTitleKey(base) === key;
+};
+
 const titleMatches = (songName: string, title: string) => {
+  if (exactSongTitle(songName, title)) return true;
   const a = normalize(songName);
   const b = normalize(title);
   if (!a || !b) return false;
-  if (a === b) return true;
   const [short, long] = a.length <= b.length ? [a, b] : [b, a];
   return short.length >= 2 && long.includes(short) && short.length / long.length >= 0.35;
+};
+
+const matchBonus = (name: string, title: string, rawNorm: string, artistHit: boolean, album?: string) => {
+  const artistBonus = artistHit ? 6 : 0;
+  if (!exactSongTitle(name, title)) return artistBonus;
+  // 同长翻唱可能比原声更贴近视频时长。专辑中的作品名要在歌名之外得到印证，才额外抵扣 3 秒时差。
+  const work = normalize(album?.match(/^(.+?)\s+(?:original\s+sound\s*track|ost)\b/i)?.[1] ?? "");
+  const soundtrack =
+    work.length > SHORT_TITLE_LEN && rawNorm.includes(work) && !songTitleKey(title).includes(songTitleKey(work));
+  return artistBonus + 3 + (soundtrack ? 3 : 0);
 };
 
 const hasArtistEvidence = (artistNames: string[], rawNorm: string) =>
@@ -197,8 +229,7 @@ const pickNetease = (
       if (diff > MAX_DURATION_DIFF) continue;
       score += diff;
     }
-    if (normalize(song.name) === normalize(title)) score -= 3;
-    if (artistHit) score -= 6;
+    score -= matchBonus(song.name, title, rawNorm, artistHit, song.album?.name);
     scored.push({ song, score });
   }
   return scored;
@@ -222,9 +253,7 @@ const fromNetease = async (
       limit: SEARCH_LIMIT,
       offset: 0,
     });
-    if (isCanceled.guard && (!res || (res.code !== undefined && res.code !== 200)))
-      throw new Error("NETEASE_" + (res?.code ?? "INCOMPLETE"));
-    for (const hit of pickNetease(res?.result?.songs ?? [], title, rawNorm, themeTitle, duration)) {
+    for (const hit of pickNetease(neteaseSearchResults(res), title, rawNorm, themeTitle, duration)) {
       const prev = pool.get(hit.song.id!);
       if (!prev || hit.score < prev.score) pool.set(hit.song.id!, hit);
     }
@@ -270,7 +299,7 @@ const fromLrclib = async (
         themeTitle,
         duration,
       );
-    let best: { text: string; diff: number } | null = null;
+    let best: { text: string; score: number } | null = null;
     for (const x of list) {
       const name = x.trackName || x.name || "";
       if (!x.syncedLyrics || !x.duration || x.instrumental || !titleMatches(name, title)) continue;
@@ -278,11 +307,13 @@ const fromLrclib = async (
         normalize(title).length <= SHORT_TITLE_LEN ||
         (themeTitle.length === SHORT_TITLE_LEN && normalize(name) === themeTitle);
       const themeHit = themeAllowed && normalize(name) === themeTitle && closeThemeDuration(x.duration, duration);
-      if (shortTitle && !hasArtistEvidence([x.artistName ?? ""], rawNorm) && !themeHit) continue;
+      const artistHit = hasArtistEvidence([x.artistName ?? ""], rawNorm);
+      if (shortTitle && !artistHit && !themeHit) continue;
       const diff = Math.abs(x.duration - duration);
       if (diff > MAX_DURATION_DIFF) continue;
       if (classifyLyricText(x.syncedLyrics) !== "text" || parseLrc(x.syncedLyrics).length < 3) continue;
-      if (!best || diff < best.diff) best = { text: x.syncedLyrics, diff };
+      const score = diff - matchBonus(name, title, rawNorm, artistHit, x.albumName);
+      if (!best || score < best.score) best = { text: x.syncedLyrics, score };
     }
     if (best) return { lyrics: best.text, from: "lrclib" as const };
   }
@@ -340,8 +371,7 @@ const pickProvider = (
       // 没有时长可校验时，同名歌太多，只接受视频标题里出现了歌手的
       continue;
     }
-    if (normalize(candidate.title) === normalize(title)) score -= 3;
-    if (artistHit) score -= 6;
+    score -= matchBonus(candidate.title, title, rawNorm, artistHit, candidate.album);
     scored.push({ candidate, score });
   }
   return scored;
@@ -421,7 +451,8 @@ export const matchWithSources = (
     if (outcome) outcome.exhausted = false;
     // 视频时长未知时 LrcLib 与三个渠道都不敢采用，查不全
     let exhausted = Boolean(duration);
-    const candidates = extractTitleCandidates(rawTitle);
+    const info = extractSongInfo(rawTitle);
+    const candidates = info.aliases ?? info.candidates;
     if (!candidates.length || isCanceled()) return null;
     const rawNorm = normalize(rawTitle);
     const themeTitle = normalize(extractThemeTitle(rawTitle));

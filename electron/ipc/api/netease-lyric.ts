@@ -9,7 +9,7 @@ export function getSongByNetease(params: SearchSongByNeteaseParams) {
         ...params,
       },
       timeout: { request: 10000 },
-      retry: { limit: 3 },
+      retry: { limit: 0 },
       headers: {
         Referer: "https://music.163.com/",
         origin: "https://music.163.com",

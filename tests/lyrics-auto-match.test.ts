@@ -23,12 +23,13 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("@/platform", () => ({ default: mocks }));
 
-// 搜索元数据来自 2026-10-22 网易云接口快照；时长单位为毫秒，歌词用自造文本避免把正文放入仓库。
+// 网易云搜索快照：「一番的宝物」取 2026-12-30 与截图对应的 8 条，其余取 2026-10-22。时长单位为毫秒，歌词用自造文本。
 const results: Record<string, NeteaseSong[]> = searches;
 const lyrics = (id: number) => `[00:01.00]测试歌曲 ${id}\n[00:02.00]第二行\n[00:03.00]第三行`;
 const jinbocho = "邪神酱 / 神保町哀歌 完整版 （CV： 铃木爱奈 ）";
 const sakasama = "冰之城墙 ED主题歌 逆様";
 const oldCase = "超时空辉夜姬 ED「ray 超かぐや姫！Version」/ 夏吉优子、早见沙织";
+const angelBeats = "《天使的心跳》「一番的宝物」，Angel Beats! 一番の宝物";
 
 // 渠道冷却与自动预算是模块级状态，每个用例把时钟推到一小时后，让上一个用例留下的状态过期
 let clock = Date.parse("2026-10-23T00:00:00Z");
@@ -67,6 +68,9 @@ describe("歌名提取：已登记案例与相邻写法", () => {
     ["冰之城墙 ED主题歌 逆様 / Polkadot Stingray", "逆様"],
     ["《冰之城墙》ED主题歌 逆様", "逆様"],
     ["『冰之城墙』ED「逆様」", "逆様"],
+    ["《冰之城墙》ED《逆様》", "逆様"],
+    ["「冰之城墙」片尾曲《逆様》", "逆様"],
+    ["《如果可以》「如果可以我想和你回到那天相遇」", "如果可以"],
     ["Ed Sheeran - Perfect", "Perfect"],
     ["Linkin Park - In The End", "In The End"],
     ["UNISON SQUARE GARDEN「オリオンをなぞる」", "オリオンをなぞる"],
@@ -76,6 +80,87 @@ describe("歌名提取：已登记案例与相邻写法", () => {
     expect(extractTitleCandidates(title)[0]).toBe(expected);
     expect(extractSongInfo(title).title).toBe(expected);
     expect(extractTitleCandidates(title).length).toBeLessThanOrEqual(4);
+  });
+
+  it.each([
+    angelBeats,
+    "「天使的心跳」《一番的宝物》, Angel Beats! 一番の宝物",
+    "《一番的宝物》『天使的心跳』｜Angel Beats! 一番の宝物",
+  ])("从引号外的独立歌名印证两种写法，不按括号或位置定优先级：%s", title => {
+    expect(extractSongInfo(title).title).toBe("一番的宝物");
+    expect(extractTitleCandidates(title)).toEqual(["一番的宝物", "一番の宝物", "天使的心跳"]);
+  });
+
+  it("不把其他词中的子串当作独立歌名，也不凭空生成日文写法", () => {
+    const titles = extractTitleCandidates("《真正的歌名》「另一首歌」，并非另一首歌");
+    expect(titles[0]).toBe("真正的歌名");
+    expect(titles).not.toContain("真正の歌名");
+  });
+});
+
+describe("作品名和中日双写的歌名并列", () => {
+  const songs = searches["一番的宝物"];
+  const original = songs.find(song => song.id === 471987)!;
+
+  it.each(["一番的宝物", "一番の宝物"])("搜到%s时优先采用对应动画原声，不选同长翻唱或其他发行版", async key => {
+    mocks.searchNeteaseSongs.mockImplementation(async ({ s }) => ({
+      code: 200,
+      result: { songs: s === key ? songs.toReversed() : [] },
+    }));
+    expect(await match(angelBeats, 358)).toMatchObject({ from: "netease", lyrics: lyrics(471987) });
+    expect(mocks.searchNeteaseSongs.mock.calls.map(([p]) => p.s)).toEqual(
+      key === "一番的宝物" ? [key] : ["一番的宝物", key],
+    );
+    expect(mocks.getNeteaseLyrics).toHaveBeenCalledExactlyOnceWith({ id: 471987 });
+  });
+
+  it("同一原声条目没有歌词时继续尝试其他发行版", async () => {
+    const editions = songs.filter(song => song.name.includes("Original Ver"));
+    mocks.searchNeteaseSongs.mockResolvedValue({ result: { songs: editions } });
+    mocks.getNeteaseLyrics.mockResolvedValueOnce({ lrc: { lyric: "" } });
+    expect(await match(angelBeats, 358)).toMatchObject({ lyrics: lyrics(419594771) });
+    expect(mocks.getNeteaseLyrics.mock.calls.map(([p]) => p.id)).toEqual([471987, 419594771]);
+  });
+
+  it("其他作品的原声专辑不加分，视频点名翻唱歌手时尊重演唱者证据", async () => {
+    expect(await match("《一番的宝物》", 358)).toMatchObject({ lyrics: lyrics(558377083) });
+    expect(await match(angelBeats + " / Lia", 358)).toMatchObject({ lyrics: lyrics(558377083) });
+  });
+
+  it("双语歌名已互证时，网易云同长的番名歌曲不能截走 LrcLib 的原声", async () => {
+    mocks.searchNeteaseSongs.mockImplementation(async ({ s }) => ({
+      result: { songs: s === "天使的心跳" ? [{ id: 9, name: s, duration: 358000 }] : [] },
+    }));
+    mocks.searchLrclibLyrics.mockResolvedValue([
+      { trackName: "一番の宝物", duration: 358, syncedLyrics: lyrics(8) },
+      { trackName: original.name, albumName: original.album.name, duration: 360, syncedLyrics: lyrics(1) },
+    ]);
+    expect(await match(angelBeats, 358)).toMatchObject({ from: "lrclib", lyrics: lyrics(1) });
+    expect(mocks.searchNeteaseSongs.mock.calls.map(([p]) => p.s)).toEqual(["一番的宝物", "一番の宝物"]);
+  });
+
+  it("原声专辑名不替代歌名和时长，也不剥掉伴奏后缀", async () => {
+    mocks.searchNeteaseSongs.mockResolvedValue({
+      result: {
+        songs: [
+          { ...original, name: "另一个曲目" },
+          { ...original, name: "一番の宝物 (Instrumental)" },
+          { ...original, duration: 371000 },
+        ],
+      },
+    });
+    expect(await match(angelBeats, 358)).toBeNull();
+    expect(mocks.getNeteaseLyrics).not.toHaveBeenCalled();
+  });
+
+  it("网易云业务限流不是空结果，不再请求下个关键词或记成确实没有", async () => {
+    mocks.searchNeteaseSongs.mockResolvedValue({ code: 429 });
+    const outcome = { exhausted: true };
+    const pending = autoMatchLyrics(angelBeats, 358, () => false, outcome);
+    await vi.runAllTimersAsync();
+    expect(await pending).toBeNull();
+    expect(mocks.searchNeteaseSongs).toHaveBeenCalledTimes(1);
+    expect(outcome.exhausted).toBe(false);
   });
 });
 
@@ -309,6 +394,25 @@ describe("QQ / 酷狗 / AMLL 兜底", () => {
     const hit = await match("周杰伦 - 晴天", 180);
     expect(hit).toMatchObject({ from: "kugou", origin: { provider: "kugou" } });
     expect([...new Set(mocks.searchProviderLyrics.mock.calls.map(([p]) => p.provider))]).toEqual(["qq", "kugou"]);
+  });
+
+  it("QQ 的两个搜索名额都留给歌名，日文结果也优先选原声", async () => {
+    const rows = searches["一番的宝物"].toReversed().map(song => ({
+      provider: "qq" as const,
+      id: String(song.id),
+      title: song.name,
+      artists: song.artists.map(artist => artist.name),
+      album: song.album.name,
+      durationMs: song.duration,
+    }));
+    mocks.searchProviderLyrics.mockImplementation(async p => ({
+      ok: true,
+      data: p.provider === "qq" && p.title === "一番の宝物" ? rows : [],
+    }));
+    mocks.getProviderLyrics.mockImplementation(async p => ({ ok: true, data: doc(p.provider) }));
+    expect(await match(angelBeats, 358)).toMatchObject({ from: "qq" });
+    expect(mocks.searchProviderLyrics.mock.calls.map(([p]) => p.title)).toEqual(["一番的宝物", "一番の宝物"]);
+    expect(mocks.getProviderLyrics).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "471987" }));
   });
 
   it("网易云命中时完全不碰这三个渠道", async () => {

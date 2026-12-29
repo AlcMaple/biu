@@ -4,6 +4,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const videoTitle = "高达跨时 GQuuuuuuX 第 4 话 插入曲 欲しいものすべて Ver.MAMAMAJO";
+const angelBeats = "《天使的心跳》「一番的宝物」，Angel Beats! 一番の宝物";
+let currentTitle = videoTitle;
 const manualQuery = "欲しいものすべて Ver.MAMAMAJO";
 const uploader = "红色的风";
 const trackEntry = "BV-fixture-42";
@@ -22,7 +24,7 @@ vi.mock("@/platform", () => ({ default: mocks, isWeb: true }));
 vi.mock("@/store/play-list", () => {
   const state = {
     playId: "song-a",
-    getPlayItem: () => ({ title: videoTitle, ownerName: uploader, bvid: "BV-fixture", cid: "42" }),
+    getPlayItem: () => ({ title: currentTitle, ownerName: uploader, bvid: "BV-fixture", cid: "42" }),
   };
   const selectPlayList = <T,>(selector: (value: typeof state) => T) => selector(state);
   return { usePlayList: Object.assign(selectPlayList, { getState: () => state }) };
@@ -35,6 +37,7 @@ let host: HTMLDivElement;
 let cache: Record<string, MusicLyrics>;
 
 beforeEach(() => {
+  currentTitle = videoTitle;
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal(
     "ResizeObserver",
@@ -79,6 +82,53 @@ const edit = (value: string) =>
   });
 const searched = () => mocks.searchNeteaseSongs.mock.calls.map(([params]) => params.s);
 const song = (name: string) => ({ result: { songs: [{ id: 1, name }] } });
+
+it("双语标题预填歌名，直接认出日文原版，不再搜番名", async () => {
+  currentTitle = angelBeats;
+  mocks.searchNeteaseSongs.mockResolvedValue(song("一番の宝物 (Original Version)"));
+  await open();
+  expect(input()).toHaveValue("一番的宝物");
+  expect(document.body).toHaveTextContent("一番の宝物");
+  expect(searched()).toEqual([]);
+  await click("搜索");
+  expect(searched()).toEqual(["一番的宝物"]);
+  expect(document.body).toHaveTextContent("一番の宝物 (Original Version)");
+});
+
+it("默认词确实搜空时换下一个标题候选，点选的同一个词搜空时则停下", async () => {
+  currentTitle = "《作品名字》「歌曲名字」";
+  mocks.searchNeteaseSongs.mockImplementation(async ({ s }) =>
+    s === "歌曲名字" ? song(s) : { code: 200, result: { songCount: 0 } },
+  );
+  await open();
+  await pressEnter();
+  expect(searched()).toEqual(["作品名字", "歌曲名字"]);
+  expect(input()).toHaveValue("歌曲名字");
+  await click("作品名字");
+  expect(searched()).toEqual(["作品名字", "歌曲名字", "作品名字"]);
+  expect(input()).toHaveValue("作品名字");
+  expect(document.body).toHaveTextContent("网易云没搜到匹配的曲目");
+});
+
+it("默认中文名搜空只再试日文名，两个都没有也不自动搜番名或 UP 主", async () => {
+  currentTitle = angelBeats;
+  await open();
+  await pressEnter();
+  expect(searched()).toEqual(["一番的宝物", "一番の宝物"]);
+  expect(input()).toHaveValue("一番的宝物");
+  await edit("我自己输入的词");
+  await pressEnter();
+  expect(searched()).toEqual(["一番的宝物", "一番の宝物", "我自己输入的词"]);
+});
+
+it.each([{ code: 429 }, { code: 503 }, {}])("失败或缺失的响应不当成搜索为空：%j", async response => {
+  currentTitle = "《作品名字》「歌曲名字」";
+  mocks.searchNeteaseSongs.mockResolvedValue(response);
+  await open();
+  await pressEnter();
+  expect(searched()).toEqual(["作品名字"]);
+  expect(input()).toHaveValue("作品名字");
+});
 
 it.each(["回车", "搜索按钮"])("使用%s时只搜手动输入的内容并显示原来的结果", async submit => {
   await open();

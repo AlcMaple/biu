@@ -4,6 +4,16 @@ import { parseYrcText, toLrc } from "@shared/lyrics-format";
 import { parseLrc, retimeTranslation } from "./parse-lrc";
 import { nativeTimingOf } from "./provider-lyrics";
 
+// 空结果可以换关键词，业务错误或残缺响应则必须停止这一轮网易云搜索。
+export function neteaseSearchResults(response?: SearchSongByNeteaseResponse): NeteaseSong[] {
+  if (response?.code !== undefined && response.code !== 200) {
+    throw new Error("网易云搜索失败（业务码 " + response.code + "）");
+  }
+  if (Array.isArray(response?.result?.songs)) return response.result.songs;
+  if (response?.result?.songCount === 0) return [];
+  throw new Error("网易云搜索结果不完整");
+}
+
 export type NeteaseLyricsSelection = Pick<MusicLyrics, "tLyrics" | "nativeTiming"> & { lyrics: string };
 
 type NeteaseLyricsResult =
