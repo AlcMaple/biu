@@ -20,19 +20,28 @@ const MusicDownloadButton = () => {
   if (useWebGuest()) return null;
 
   const downloadAudio = async () => {
-    await platform.addMediaDownloadTask({
-      outputFileType: "audio",
-      title: playItem?.pageTitle || playItem?.title || `audio-${Date.now()}`,
-      cover: playItem?.pageCover || playItem?.cover,
-      bvid: playItem?.bvid,
-      cid: playItem?.cid,
-      sid: playItem?.type === "audio" ? playItem?.sid : undefined,
-    });
+    try {
+      await platform.addMediaDownloadTask({
+        outputFileType: "audio",
+        title: playItem?.pageTitle || playItem?.title || `audio-${Date.now()}`,
+        cover: playItem?.pageCover || playItem?.cover,
+        bvid: playItem?.bvid,
+        cid: playItem?.cid,
+        sid: playItem?.type === "audio" ? playItem?.sid : undefined,
+      });
 
-    addToast({
-      title: "已添加下载任务",
-      color: "success",
-    });
+      addToast({
+        title: isWeb ? "已发起浏览器下载" : "已添加下载任务",
+        color: "success",
+      });
+    } catch (error) {
+      if (!isWeb) throw error;
+      addToast({
+        title: "发起音频下载失败",
+        description: error instanceof Error ? error.message : "请检查音频是否可用",
+        color: "danger",
+      });
+    }
   };
 
   const downloadVideo = async () => {

@@ -436,7 +436,12 @@ const platform: Platform = {
     return DEMO_DOWNLOAD_TASKS as unknown as MediaDownloadTask[];
   },
   syncMediaDownloadTaskList: unsubscribe,
-  addMediaDownloadTask: asyncNoop,
+  addMediaDownloadTask: async media => {
+    if (media.outputFileType !== "audio") return;
+    if (isOfflineDemo) throw new Error("离线 Demo 不下载文件");
+    const { downloadWebAudio } = await import("./web-audio-download");
+    await downloadWebAudio(media);
+  },
   addMediaDownloadTaskList: asyncNoop,
   pauseMediaDownloadTask: asyncNoop,
   resumeMediaDownloadTask: asyncNoop,

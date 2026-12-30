@@ -65,6 +65,7 @@ import SearchWithSort from "@/components/search-with-sort";
 import { TagFilterPopover } from "@/components/tag-popover";
 import VirtualPageList from "@/components/virtual-page-list";
 import platform from "@/platform";
+import { isWeb } from "@/platform/detect";
 import { useFavoritesStore } from "@/store/favorite";
 import { useHeartbeat } from "@/store/heartbeat";
 import { type LocalFavItem, useLocalFavItemsStore } from "@/store/local-fav-items";
@@ -453,15 +454,24 @@ const LocalFavorites = () => {
           onRenameOpen();
           break;
         case "download-audio":
-          await platform.addMediaDownloadTask({
-            outputFileType: "audio",
-            title: item.title,
-            cover: item.cover,
-            bvid: item.bvid,
-            cid: item.type === 2 ? item.cid : undefined,
-            sid: item.type === 12 ? Number(item.rid) : undefined,
-          });
-          addToast({ title: "已添加下载任务", color: "success" });
+          try {
+            await platform.addMediaDownloadTask({
+              outputFileType: "audio",
+              title: item.title,
+              cover: item.cover,
+              bvid: item.bvid,
+              cid: item.type === 2 ? item.cid : undefined,
+              sid: item.type === 12 ? Number(item.rid) : undefined,
+            });
+            addToast({ title: isWeb ? "已发起浏览器下载" : "已添加下载任务", color: "success" });
+          } catch (error) {
+            if (!isWeb) throw error;
+            addToast({
+              title: "发起音频下载失败",
+              description: error instanceof Error ? error.message : "请检查音频是否可用",
+              color: "danger",
+            });
+          }
           break;
         case "share":
           void shareSong({ bvid: item.bvid, cid: item.type === 2 ? item.cid : undefined });
