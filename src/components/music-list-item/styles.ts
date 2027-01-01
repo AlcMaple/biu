@@ -19,8 +19,28 @@ export interface MusicListColumns {
  *
  * 列头和行必须共用这一份结果，否则两边的列数会对不上、表头错位。
  */
-export const useMusicListColumns = (isCompact?: boolean, hidePubTime?: boolean): MusicListColumns => {
+export const useMusicListColumns = (isCompact?: boolean, hidePubTime?: boolean, playlist = false): MusicListColumns => {
   const mode = useLayoutMode();
+
+  if (playlist) {
+    const isMobile = mode === "mobile";
+    const showUp = Boolean(isCompact && mode === "desktop");
+    const showPlayCount = mode === "desktop" || mode === "tablet";
+    return {
+      gridCols: isMobile
+        ? "grid-cols-[minmax(0,1fr)_auto]"
+        : showUp
+          ? "grid-cols-[2rem_minmax(0,1fr)_16%_100px_18%_80px_auto]"
+          : showPlayCount
+            ? "grid-cols-[2rem_minmax(0,1fr)_100px_18%_80px_auto]"
+            : "grid-cols-[2rem_minmax(0,1fr)_24%_80px_auto]",
+      isMobile,
+      showUp,
+      showPlayCount,
+      showPubTime: false,
+      showDuration: !isMobile,
+    };
+  }
 
   if (mode === "mobile") {
     return {

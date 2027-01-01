@@ -15,6 +15,7 @@ const settings = vi.hoisted(() => ({ localMusicDirs: [] as string[], alignServer
 const desktop = vi.hoisted(() => ({
   mid: 0,
   root: "",
+  paths: new Map<string, Record<string, string>>(),
   handlers: new Map<string, (...args: unknown[]) => unknown>(),
   showMessageBox: vi.fn(),
 }));
@@ -30,6 +31,7 @@ vi.mock("../electron/store", () => ({
   userStore: { get: (key: string) => (key === "mid" ? desktop.mid : Boolean(desktop.mid)) },
   legacyPlaylistSyncMeta: { store: {} },
   playlistSyncBackupsStore: { store: {} },
+  localAudioUrlsStore: desktop.paths,
   get localDataPath() {
     return desktop.root;
   },
@@ -43,6 +45,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
   desktop.mid = 0;
   desktop.handlers.clear();
+  desktop.paths.clear();
   desktop.showMessageBox.mockReset();
   settings.localMusicDirs = [];
 });
@@ -127,7 +130,8 @@ it("uploads the exact saved local song through desktop IPC with an empty music l
   settings.alignServerUrl = `http://127.0.0.1:${port}/api`;
   try {
     const { registerStoreHandlers } = await import("../electron/ipc/store");
-    registerLyricsAlignHandlers(registerStoreHandlers());
+    const readFavorites = registerStoreHandlers();
+    registerLyricsAlignHandlers(readFavorites);
     const invoke = (name: string, ...args: unknown[]) => desktop.handlers.get(name)!({ sender: {} }, ...args);
     const file = path.join(desktop.root, "はじまる & ウェルカム.wav");
     const other = path.join(desktop.root, "其他歌曲.wav");
@@ -176,6 +180,22 @@ it("uploads the exact saved local song through desktop IPC with an empty music l
       expect.objectContaining({ detail: expect.stringContaining(canonical) }),
     );
     expect(received).toEqual([Buffer.concat([Buffer.from(lyrics), audio])]);
+
+    desktop.paths.set("42", { [favorite.rid]: audioUrl });
+    await invoke(
+      channel.store.set,
+      StoreNameMap.LocalFavItems,
+      {
+        folderItems: { "-2": [{ ...favorite, audioUrl: undefined, source: "local" }] },
+      },
+      42,
+    );
+    expect(await align(otherUrl)).toMatchObject({ status: 400 });
+    const { resolveLocalAudioFile } = await import("../electron/ipc/local-audio");
+    await expect(resolveLocalAudioFile(audioUrl, readFavorites, 1024, "对齐")).resolves.toMatchObject({
+      file: canonical,
+      fromFavorite: true,
+    });
 
     await rm(file);
     expect(await align(audioUrl)).toMatchObject({

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { Button } from "@heroui/react";
 import { RiArrowUpSLine } from "@remixicon/react";
@@ -28,6 +29,7 @@ const ScrollContainer = ({
   children,
   resetOnChange,
   enableBackToTop,
+  backToTopContainer,
   pageScroll,
   className,
   ...props
@@ -37,6 +39,7 @@ const ScrollContainer = ({
   resetOnChange?: unknown;
   /** 是否监听滚动并显示返回顶部按钮 */
   enableBackToTop?: boolean;
+  backToTopContainer?: HTMLElement | null;
   /** 页面主滚动区：手机网页上交给根文档滚动，见 useDocumentScroll */
   pageScroll?: boolean;
 }) => {
@@ -85,7 +88,7 @@ const ScrollContainer = ({
     }
   };
 
-  const backToTop = enableBackToTop && showBackToTop && (
+  const topButton = enableBackToTop && showBackToTop && (
     <Button
       as="div"
       isIconOnly
@@ -94,11 +97,17 @@ const ScrollContainer = ({
       variant="flat"
       onPress={handleBackToTop}
       aria-label="返回顶部"
-      className="bg-default/50 fixed right-10 bottom-[120px] z-20 shadow-xl shadow-black/30"
+      className={
+        backToTopContainer
+          ? "h-7 w-7 min-w-7"
+          : "bg-default/50 fixed right-10 bottom-[120px] z-20 shadow-xl shadow-black/30"
+      }
     >
       <RiArrowUpSLine size={20} />
     </Button>
   );
+  // 可连续操作的列表把返回顶部放进吸顶工具栏，避免浮动按钮遮住最后几行的操作。
+  const backToTop = backToTopContainer ? createPortal(topButton, backToTopContainer) : topButton;
 
   if (useDocument) {
     // 高度类（h-full）在根文档滚动下没有意义，内容按自身高度撑开。

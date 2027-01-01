@@ -74,7 +74,7 @@ const writeClipboard = async (text: string) => {
   }
 };
 
-const copyShareUrl = async (url: string) => {
+export const copyShareUrl = async (url: string) => {
   if (await writeClipboard(url)) {
     addToast({ title: "分享链接已复制", color: "success" });
   } else {

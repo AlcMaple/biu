@@ -18,6 +18,7 @@ interface TagPanelProps {
   className?: string;
   /** 控制列表区高度（默认 max-h-56） */
   listClassName?: string;
+  twoColumns?: boolean;
 }
 
 /**
@@ -31,6 +32,7 @@ export const TagPanel = ({
   onClear,
   className,
   listClassName,
+  twoColumns,
 }: TagPanelProps) => {
   const storeTags = useTagStore(s => s.tags);
   const tags = tagsProp ?? storeTags;
@@ -42,16 +44,21 @@ export const TagPanel = ({
   return (
     <div className={clx("flex w-full flex-col", className)}>
       <ScrollContainer options={{ scrollbars: { visibility: "hidden" } }} className={listClassName ?? "max-h-56"}>
-        <div className="p-1.5">
+        <div className={twoColumns ? "grid grid-cols-2 px-3 py-1" : "p-1.5"}>
           {tags.map(tag => {
             const selected = selectedIds.includes(tag.id);
             return (
               <div
                 key={tag.id}
                 role="button"
+                aria-pressed={selected}
                 tabIndex={0}
                 onClick={() => toggle(tag.id)}
-                onKeyDown={e => e.key === "Enter" && toggle(tag.id)}
+                onKeyDown={e => {
+                  if (e.key !== "Enter" && e.key !== " ") return;
+                  e.preventDefault();
+                  toggle(tag.id);
+                }}
                 className={clx(
                   "hover:bg-default-100 flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-[13px]",
                   selected ? "text-foreground" : "text-foreground-500",

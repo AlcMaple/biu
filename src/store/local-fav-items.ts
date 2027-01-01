@@ -1,7 +1,12 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-import { reconcileLocalTitles, renameLocalSong } from "@/common/utils/local-song-title";
+import {
+  isLocalSourceItem,
+  localSongKey,
+  reconcileLocalTitles,
+  renameLocalSong,
+} from "@/common/utils/local-song-title";
 import { StoreNameMap } from "@shared/store";
 
 import { clearPlaylistStore, mergePlaylistState, readPlaylistState, writePlaylistStore } from "./playlist-session";
@@ -64,15 +69,23 @@ export interface ReplaceLog {
   reason?: string;
 }
 
+export function unavailableReason(item: LocalFavItem, localAudioUrls: Record<string, string>) {
+  if (item.invalid || (item.type === 2 && !item.bvid)) return "已失效";
+  if (isLocalSourceItem(item) && !item.audioUrl && !localAudioUrls[item.rid]) return "缺少文件";
+}
+
 interface State {
   /** folderId -> items */
   folderItems: Record<number, LocalFavItem[]>;
   /** folderId -> 失效处理记录 */
   replaceLogs: Record<number, ReplaceLog[]>;
+  // 副本会参与跨设备同步，文件位置只随当前账号保存在本机。
+  localAudioUrls: Record<string, string>;
 }
 
 interface Action {
   addItem: (folderId: number, item: Omit<LocalFavItem, "fav_time">) => void;
+  updateItemFolders: (fromId: number, item: LocalFavItem, addIds: number[], removeIds: number[]) => boolean;
   removeItem: (folderId: number, rid: string | number) => void;
   renameItem: (folderId: number, rid: string | number, newTitle: string) => void;
   hasItem: (folderId: number, rid: string | number) => boolean;
@@ -111,6 +124,41 @@ export const useLocalFavItemsStore = create<State & Action>()(
     (set, get) => ({
       folderItems: {},
       replaceLogs: {},
+      localAudioUrls: {},
+      updateItemFolders: (fromId, item, addIds, removeIds) => {
+        const { folderItems, localAudioUrls, replaceLogs } = get();
+        if (!folderItems[fromId]?.includes(item)) return false;
+        if (!addIds.length && !removeIds.length) return true;
+        if (addIds.length && unavailableReason(item, localAudioUrls)) return false;
+        // 同一分集可能有不同的旧 rid，反过来不同类型也可能撞上相同的同步键。
+        const key = localSongKey(item);
+        const next = { ...folderItems };
+        const logs = { ...replaceLogs };
+        const { audioUrl, ...copy } = item;
+        if (copy.cover && !/^(?:https?:\/\/|\/\/|data:image\/)/i.test(copy.cover)) delete copy.cover;
+        for (const id of addIds) {
+          const current = next[id] ?? [];
+          if (current.some(i => String(i.rid) === String(item.rid) || localSongKey(i) === key)) return false;
+          next[id] = [{ ...copy, fav_time: Date.now() }, ...current];
+        }
+        for (const id of removeIds) {
+          const current = folderItems[id] ?? [];
+          const removed = new Set(current.filter(i => localSongKey(i) === key).map(i => String(i.rid)));
+          if (!removed.size) return false;
+          next[id] = current.filter(i => localSongKey(i) !== key);
+          if (logs[id]) logs[id] = logs[id].filter(log => !removed.has(String(log.current?.rid ?? log.id)));
+        }
+        // 全部歌单都验证过再写入，防止移动时新歌单写入失败却删掉了旧收藏。
+        set({
+          folderItems: next,
+          replaceLogs: logs,
+          localAudioUrls:
+            addIds.length && isLocalSourceItem(item) && audioUrl
+              ? { ...localAudioUrls, [item.rid]: audioUrl }
+              : localAudioUrls,
+        });
+        return true;
+      },
       addItem: (folderId, item) =>
         set(state => {
           const current = state.folderItems[folderId] ?? [];
@@ -314,7 +362,18 @@ export const useLocalFavItemsStore = create<State & Action>()(
           await clearPlaylistStore(StoreNameMap.LocalFavItems);
         },
       },
-      partialize: state => ({ folderItems: state.folderItems, replaceLogs: state.replaceLogs }),
+      partialize: ({ folderItems, replaceLogs, localAudioUrls }) => {
+        const paths: Record<string, string> = {};
+        if (Object.keys(localAudioUrls).length) {
+          for (const items of Object.values(folderItems)) {
+            for (const item of items) {
+              if (isLocalSourceItem(item) && !item.audioUrl && localAudioUrls[item.rid])
+                paths[item.rid] = localAudioUrls[item.rid];
+            }
+          }
+        }
+        return { folderItems, replaceLogs, localAudioUrls: paths };
+      },
     },
   ),
 );

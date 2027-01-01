@@ -1,6 +1,7 @@
 /* eslint-disable @eslint-react/hooks-extra/no-unnecessary-use-prefix -- module mocks preserve production hook names */
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { MemoryRouter } from "react-router";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -36,6 +37,7 @@ vi.mock("@/components/scroll-container", () => ({
 }));
 vi.mock("@/pages/search/video-list", () => ({ default: () => <div>视频结果</div> }));
 vi.mock("@/pages/search/user-list", () => ({ default: () => <div>用户结果</div> }));
+vi.mock("@/pages/search/playlist-list", () => ({ default: () => <div>歌单结果</div> }));
 vi.mock("@/store/search-history", () => ({
   useSearchHistory: (selector: (state: { keyword: string }) => unknown) => selector({ keyword: searchMocks.keyword }),
 }));
@@ -63,7 +65,11 @@ describe("搜索用户标签登录门控", () => {
   it("未登录时只显示视频标签，不挂载用户结果", () => {
     const root = createRoot(container);
     act(() => {
-      root.render(<Search />);
+      root.render(
+        <MemoryRouter>
+          <Search />
+        </MemoryRouter>,
+      );
     });
 
     expect(container).toHaveTextContent("视频");
@@ -77,7 +83,11 @@ describe("搜索用户标签登录门控", () => {
     searchMocks.user = { isLogin: true, mid: 1 };
     const root = createRoot(container);
     act(() => {
-      root.render(<Search />);
+      root.render(
+        <MemoryRouter>
+          <Search />
+        </MemoryRouter>,
+      );
     });
 
     expect(container).toHaveTextContent("视频");
@@ -90,7 +100,11 @@ describe("搜索用户标签登录门控", () => {
 
     searchMocks.user = null;
     act(() => {
-      root.render(<Search />);
+      root.render(
+        <MemoryRouter>
+          <Search />
+        </MemoryRouter>,
+      );
     });
     expect(container).not.toHaveTextContent("用户结果");
     expect(container).not.toHaveTextContent("用户");

@@ -35,6 +35,7 @@ import {
   RiStarLine,
   RiStarOffLine,
 } from "@remixicon/react";
+import { useDebounce } from "ahooks";
 
 import { CollectionType } from "@/common/constants/collection";
 import { useLocalPlayAll } from "@/common/hooks/use-local-play-all";
@@ -61,7 +62,6 @@ import MusicListItem from "@/components/music-list-item";
 import MusicListHeader, { type MusicListSortKey } from "@/components/music-list-item/header";
 import RowPlayButton from "@/components/row-play-button";
 import ScrollContainer, { type ScrollRefObject } from "@/components/scroll-container";
-import SearchWithSort from "@/components/search-with-sort";
 import { TagFilterPopover } from "@/components/tag-popover";
 import VirtualPageList from "@/components/virtual-page-list";
 import platform from "@/platform";
@@ -122,7 +122,8 @@ const LocalFavorites = () => {
   const scrollToIndexRef = useRef<((index: number) => void) | null>(null);
   const { flashIndex, flash } = useRowFlash();
 
-  const [keyword, setKeyword] = useState("");
+  const [searchText, setSearchText] = useState("");
+  const keyword = useDebounce(searchText, { wait: 500 });
   const [sortKey, setSortKey] = useState<MusicListSortKey>("time");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [shuffleState, setShuffleState] = useState<{
@@ -628,8 +629,12 @@ const LocalFavorites = () => {
         mediaCount={rawItems.length}
       />
 
-      <div className={isMobileLayout ? "mb-3 flex flex-col gap-2" : "mb-4 flex items-center justify-between"}>
-        <div className={isMobileLayout ? "flex flex-wrap items-center gap-2" : "flex items-center space-x-2"}>
+      <div
+        className={
+          isMobileLayout ? "mb-3 flex flex-col gap-2" : "mb-4 flex flex-wrap items-center justify-between gap-2"
+        }
+      >
+        <div className="flex flex-wrap items-center gap-2">
           <AsyncButton
             color="primary"
             startContent={<RiPlayFill size={22} />}
@@ -677,15 +682,21 @@ const LocalFavorites = () => {
             </DropdownMenu>
           </Dropdown>
         </div>
-        <div
-          className={
-            isMobileLayout ? "flex w-full min-w-0 flex-wrap items-center gap-2" : "flex items-center space-x-2"
-          }
-        >
+        <div className="ml-auto flex w-full min-w-0 flex-wrap items-center gap-2 md:w-auto">
           {isMobileLayout && tagFilter}
           {(!isMobileLayout || logCount > 0) && invalidButton}
           {!isMobileLayout && tagFilter}
-          <SearchWithSort onKeywordSearch={setKeyword} />
+          <Input
+            isClearable
+            radius="md"
+            value={searchText}
+            onValueChange={setSearchText}
+            aria-label="搜索当前歌单"
+            placeholder="搜索当前歌单"
+            startContent={<RiSearchLine size={18} className="text-default-400 shrink-0" />}
+            className="min-w-0 flex-1 basis-40 md:w-60 md:flex-none"
+            classNames={{ inputWrapper: "h-10 pr-1" }}
+          />
         </div>
       </div>
 

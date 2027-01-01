@@ -92,6 +92,12 @@ export const heartbeatSessionStore = new Store<{ active: boolean; sessionIds: st
 /** 本地收藏夹/歌曲/标签数据目录（用户可将其放进网盘同步目录实现跨端同步） */
 export const localDataPath = path.join(app.getPath("documents"), "Biu");
 
+// 歌单目录可能放在同步盘，副本的文件地址只能留在本机并按账号读取。
+export const localAudioUrlsStore = new Store<Record<string, Record<string, string>>>({
+  name: "local-audio-urls",
+  cwd: getUserDataPath(),
+});
+
 /** 本地歌单云同步的记账信息（每 mid 的已同步版本号/快照），纯设备本地状态，放应用数据目录即可 */
 export const playlistSyncMetaStore = new Store<PlaylistSyncMetaData>({
   name: "playlist-sync-meta-accounts",

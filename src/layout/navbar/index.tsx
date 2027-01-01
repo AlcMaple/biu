@@ -30,43 +30,49 @@ const LayoutNavbar = () => {
 
   const isNoDrag = isSearchFocused || isUserDropdownOpen;
 
-  if (isMobileLayout) {
-    return (
-      <div className="flex h-full items-center gap-2 px-2">
-        <Button isIconOnly variant="light" size="sm" aria-label="打开菜单" onPress={() => sideDrawer?.openSideDrawer()}>
-          <RiMenuLine size={20} />
-        </Button>
-        <div className="min-w-0 flex-1">
-          <Search onFocusChange={setIsSearchFocused} />
-        </div>
-        <div key="actions" className="flex shrink-0 items-center gap-2">
-          {!isElectron && <Listeners />}
-          <ShazamModal />
-          <UserCard onDropdownOpenChange={setIsUserDropdownOpen} />
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div
-      className={clx("flex h-full items-center justify-between pr-2 pl-4", {
-        "window-drag": !isNoDrag,
-        "window-no-drag": isNoDrag,
+      className={clx("flex h-full items-center justify-between gap-2 pr-2", {
+        "pl-2": isMobileLayout,
+        "pl-4": !isMobileLayout,
+        "window-drag": !isMobileLayout && !isNoDrag,
+        "window-no-drag": !isMobileLayout && isNoDrag,
       })}
     >
-      <div className="window-no-drag flex items-center justify-start space-x-2">
-        <Navigation />
+      <div className={clx("window-no-drag flex min-w-0 items-center gap-2", isMobileLayout && "flex-1")}>
+        {isMobileLayout ? (
+          <Button
+            isIconOnly
+            variant="light"
+            size="sm"
+            aria-label="打开菜单"
+            onPress={() => sideDrawer?.openSideDrawer()}
+          >
+            <RiMenuLine size={20} />
+          </Button>
+        ) : (
+          <Navigation />
+        )}
         <Search onFocusChange={setIsSearchFocused} />
       </div>
-      <div key="actions" className="window-no-drag flex items-center justify-center space-x-4">
-        {!isElectron && <Listeners />}
+      <div
+        className={clx(
+          "window-no-drag flex shrink-0 items-center",
+          isMobileLayout ? "gap-2 max-[480px]:gap-1" : "gap-4",
+          isMobileLayout && isSearchFocused && "max-[480px]:hidden",
+        )}
+      >
+        {!isElectron && (
+          <div className="flex max-[480px]:[&>span]:w-auto">
+            <Listeners />
+          </div>
+        )}
         <ShazamModal />
-        <AppUpdateNotify />
-        <Dev />
-        {Boolean(user?.isLogin) && <UserFeed />}
+        {!isMobileLayout && <AppUpdateNotify />}
+        {!isMobileLayout && <Dev />}
+        {!isMobileLayout && Boolean(user?.isLogin) && <UserFeed />}
         <UserCard onDropdownOpenChange={setIsUserDropdownOpen} />
-        {isElectron && ["linux", "windows"].includes(appPlatform) && <WindowAction />}
+        {!isMobileLayout && isElectron && ["linux", "windows"].includes(appPlatform) && <WindowAction />}
       </div>
     </div>
   );

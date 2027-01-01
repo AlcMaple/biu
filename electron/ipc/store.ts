@@ -1,5 +1,6 @@
 import { ipcMain } from "electron";
 import log from "electron-log";
+import { isDeepStrictEqual } from "node:util";
 
 import { updateRankingLocal, type RankingLocalAction } from "@shared/play-ranking";
 import { isPlaylistStore, type PlaylistStoreName, StoreNameMap } from "@shared/store";
@@ -10,6 +11,7 @@ import {
   heartbeatFavSeedsStore,
   heartbeatServedStore,
   heartbeatSessionStore,
+  localAudioUrlsStore,
   localDataPath,
   legacyPlaylistSyncMeta,
   lyricsCacheStore,
@@ -90,7 +92,12 @@ export function registerStoreHandlers() {
     return next;
   }
   const readPlaylistStore = (name: PlaylistStoreName, owner: number) =>
-    enqueue(() => getAccounts().accountStore(assertOwner(owner), name).store);
+    enqueue(() => {
+      const saved = getAccounts().accountStore(assertOwner(owner), name).store;
+      const localAudioUrls =
+        name === StoreNameMap.LocalFavItems ? (localAudioUrlsStore.get(String(owner)) ?? {}) : undefined;
+      return { ...saved, ...(localAudioUrls && { localAudioUrls }) };
+    });
 
   ipcMain.handle(channel.store.preparePlaylistAccount, (_, mid: number, claim?: boolean) =>
     enqueue(() => getAccounts().prepare(assertOwner(mid), claim === true)),
@@ -157,7 +164,22 @@ export function registerStoreHandlers() {
     if (isPlaylistStore(name)) {
       if (!owner) return;
       const mid = assertOwner(owner);
-      return enqueue(() => setStoreWithRetry(String(mid) + ":" + name, getAccounts().accountStore(mid, name), value));
+      return enqueue(async () => {
+        const store = getAccounts().accountStore(mid, name);
+        if (name === StoreNameMap.LocalFavItems && value && typeof value === "object" && "localAudioUrls" in value) {
+          const { localAudioUrls, ...portable } = value;
+          const saved = localAudioUrlsStore.get(String(mid));
+          if (!isDeepStrictEqual(saved ?? {}, localAudioUrls)) {
+            if (localAudioUrls && typeof localAudioUrls === "object" && Object.keys(localAudioUrls).length) {
+              await setStoreWithRetry("local-audio-urls", localAudioUrlsStore, { [mid]: localAudioUrls });
+            } else if (saved) {
+              localAudioUrlsStore.delete(String(mid));
+            }
+          }
+          value = portable;
+        }
+        await setStoreWithRetry(String(mid) + ":" + name, store, value);
+      });
     }
     try {
       // 确保 value 是有效对象，防止 electron-store 报错
@@ -215,7 +237,10 @@ export function registerStoreHandlers() {
     if (isPlaylistStore(name)) {
       if (!owner) return;
       const mid = assertOwner(owner);
-      return enqueue(() => getAccounts().accountStore(mid, name).clear());
+      return enqueue(() => {
+        getAccounts().accountStore(mid, name).clear();
+        if (name === StoreNameMap.LocalFavItems) localAudioUrlsStore.delete(String(mid));
+      });
     }
     if (name === StoreNameMap.AppSettings) {
       appSettingsStore.clear();

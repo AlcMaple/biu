@@ -12,6 +12,7 @@ interface Props {
   className?: string;
   hidePubTime?: boolean;
   timeTitle?: string;
+  playlist?: boolean;
   /** 传入后开启列头排序，仅所列的列可点击 */
   sortable?: MusicListSortKey[];
   sortBy?: MusicListSortKey | null;
@@ -19,14 +20,17 @@ interface Props {
   onSort?: (key: MusicListSortKey) => void;
 }
 
-const MusicListHeader = ({ className, hidePubTime, timeTitle, sortable, sortBy, sortDir, onSort }: Props) => {
+const MusicListHeader = ({ className, hidePubTime, timeTitle, playlist, sortable, sortBy, sortDir, onSort }: Props) => {
   const displayMode = useSettings(state => state.displayMode);
   const isCompact = displayMode === "compact";
 
   const { gridCols, isMobile, showUp, showPlayCount, showPubTime, showDuration } = useMusicListColumns(
     isCompact,
     hidePubTime,
+    playlist,
   );
+
+  if (playlist && isMobile) return null;
 
   const renderCell = (key: MusicListSortKey, label: string, align: "left" | "right") => {
     const canSort = sortable?.includes(key);
@@ -71,6 +75,7 @@ const MusicListHeader = ({ className, hidePubTime, timeTitle, sortable, sortBy, 
       {renderCell("title", "标题", "left")}
       {showUp && <div className="text-left">UP</div>}
       {showPlayCount && renderCell("playCount", "播放量", "right")}
+      {playlist && <div className="text-left">所在歌单</div>}
       {showPubTime && renderCell("time", timeTitle || "投稿时间", "right")}
       {showDuration && renderCell("duration", "时长", "right")}
       <div className="w-8" />

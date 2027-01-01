@@ -4,6 +4,8 @@ import type { StateCreator } from "zustand";
 
 import { addToast } from "@heroui/react";
 
+import type { LocalFavItem } from "@/store/local-fav-items";
+
 import { playlistWriteIssue } from "@/store/playlist-write";
 
 export interface FavSelectModalData {
@@ -18,6 +20,7 @@ export interface FavSelectModalData {
    * 这类条目已经带有稳定的 rid/cid 和用户自定义标题，移动/复制时直接沿用，不能重新按 B 站稿件选分P。
    */
   fromLocalFavorite?: boolean;
+  playlistEntry?: { fromId: number; item: LocalFavItem; folderIds: number[] };
   title?: ReactNode;
   /** 媒体基本信息，用于保存到本地收藏夹 */
   itemInfo?: {

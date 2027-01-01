@@ -4,6 +4,7 @@ import {
   addToast,
   Button,
   Checkbox,
+  Input,
   Modal,
   ModalBody,
   ModalContent,
@@ -12,7 +13,7 @@ import {
   Radio,
   RadioGroup,
 } from "@heroui/react";
-import { RiTimeLine } from "@remixicon/react";
+import { RiSearchLine, RiTimeLine } from "@remixicon/react";
 import { useRequest } from "ahooks";
 
 import type { Page } from "@/service/web-interface-view";
@@ -26,14 +27,14 @@ import { postFavFolderDeal } from "@/service/fav-folder-deal";
 import { getAudioCreatedFavList } from "@/service/medialist-gateway-base-created";
 import { postCollResourceDeal } from "@/service/medialist-gateway-coll-resource-deal";
 import { getCachedVideoPages, getVideoPages } from "@/service/web-interface-view";
-import { playlistWriteIssue } from "@/store/playlist-write";
-import { usePlaylistSession } from "@/store/playlist-session";
 import { useFavoritesStore } from "@/store/favorite";
 import { useHeartbeat } from "@/store/heartbeat";
-import { useLocalFavItemsStore } from "@/store/local-fav-items";
+import { unavailableReason, useLocalFavItemsStore } from "@/store/local-fav-items";
 import { useModalStore } from "@/store/modal";
 import { useMusicFavStore } from "@/store/music-fav";
 import { usePlayList } from "@/store/play-list";
+import { usePlaylistSession } from "@/store/playlist-session";
+import { playlistWriteIssue } from "@/store/playlist-write";
 import { useSettings } from "@/store/settings";
 import { type TagItemTarget, useTagStore } from "@/store/tags";
 import { useUser } from "@/store/user";
@@ -73,15 +74,28 @@ const FavoritesSelectModal = () => {
   const isFavSelectModalOpen = useModalStore(s => s.isFavSelectModalOpen);
   const onFavSelectModalOpenChange = useModalStore(s => s.onFavSelectModalOpenChange);
   const favSelectModalData = useModalStore(s => s.favSelectModalData);
-  const { rid, type = 2, title, itemInfo, isLocal, fromLocalFavorite, onSuccess } = favSelectModalData || {};
+  const {
+    rid,
+    type = 2,
+    title,
+    itemInfo,
+    isLocal,
+    fromLocalFavorite,
+    playlistEntry,
+    onSuccess,
+  } = favSelectModalData || {};
 
   // 用 createdFavorites（引用稳定）再在 render 里 filter，避免 selector 每次返回新数组引用导致无限渲染
   const createdFavorites = useFavoritesStore(s => s.createdFavorites);
   const hiddenMenuKeys = useSettings(s => s.hiddenMenuKeys);
-  const localFolders = createdFavorites.filter(f => f.isLocal && !hiddenMenuKeys.includes(String(f.id)));
+  // 搜索结果包含已在侧栏隐藏的歌单，编辑时也应能看到这些已勾选的位置。
+  const localFolders = createdFavorites.filter(
+    f => f.isLocal && (playlistEntry || !hiddenMenuKeys.includes(String(f.id))),
+  );
 
   // 用具体 selector 避免订阅整个 store 导致不必要的重渲染
   const folderItems = useLocalFavItemsStore(s => s.folderItems);
+  const localAudioUrls = useLocalFavItemsStore(s => s.localAudioUrls);
   const removeLocalItem = useLocalFavItemsStore(s => s.removeItem);
 
   const allTags = useTagStore(s => s.tags);
@@ -89,10 +103,12 @@ const FavoritesSelectModal = () => {
   const setItemTagsInStore = useTagStore(s => s.setItemTags);
 
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [folderFilter, setFolderFilter] = useState("");
   const [selectedTagIds, setSelectedTagIds] = useState<number[]>([]);
   const [submitting, setSubmitting] = useState(false);
 
   const prevSelectedRef = useRef<number[]>([]);
+  const initialTags = useRef<number[]>([]);
 
   // 分集选择状态（仅 type=2 多P视频时有效）
   // "whole" = 收藏整个视频，数字字符串 = 收藏指定分集的 cid
@@ -111,6 +127,7 @@ const FavoritesSelectModal = () => {
 
   useEffect(() => {
     if (!isFavSelectModalOpen) {
+      setFolderFilter("");
       setSelectedIds([]);
       setSelectedTagIds([]);
       setVideoPages([]);
@@ -119,6 +136,7 @@ const FavoritesSelectModal = () => {
       setIsPagesLoading(false);
       setPagesError(false);
       prevSelectedRef.current = [];
+      initialTags.current = [];
     } else {
       // 对多P视频提前进入加载态，防止收藏夹列表闪现
       setIsPagesLoading(Boolean(needsFetchPages && itemInfo?.bvid && !getCachedVideoPages(itemInfo.bvid)));
@@ -135,7 +153,10 @@ const FavoritesSelectModal = () => {
       bvid: itemInfo?.bvid,
       cid: selectedCid !== "whole" ? selectedCid : undefined,
     });
-    if (tagTarget) setSelectedTagIds(getItemTagIds(tagTarget));
+    if (tagTarget) {
+      initialTags.current = getItemTagIds(tagTarget);
+      setSelectedTagIds(initialTags.current);
+    }
   }, [
     getItemTagIds,
     isFavSelectModalOpen,
@@ -179,6 +200,11 @@ const FavoritesSelectModal = () => {
   // 本地收藏夹的初始选中状态（选集步骤完成后再初始化）
   useEffect(() => {
     if (!isFavSelectModalOpen || !rid || showPagePicker) return;
+    if (playlistEntry) {
+      prevSelectedRef.current = playlistEntry.folderIds;
+      setSelectedIds(playlistEntry.folderIds);
+      return;
+    }
     // 当有选集时，使用分集 cid 作为 localRid；本地歌单来源即使状态尚未切到 cid，也优先读原条目的 cid。
     const localRid = selectedCid !== "whole" ? selectedCid : fromLocalFavorite ? (itemInfo?.cid ?? rid) : rid;
     const localSelectedIds = localFolders
@@ -192,7 +218,7 @@ const FavoritesSelectModal = () => {
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fromLocalFavorite, isFavSelectModalOpen, itemInfo?.cid, rid, showPagePicker, selectedCid]);
+  }, [fromLocalFavorite, isFavSelectModalOpen, itemInfo?.cid, rid, showPagePicker, selectedCid, playlistEntry]);
 
   const { data } = useRequest(
     async () => {
@@ -217,6 +243,7 @@ const FavoritesSelectModal = () => {
         list = res?.data?.list || [];
       }
 
+      if (useModalStore.getState().favSelectModalData !== favSelectModalData) return [];
       const selectedFavs = list.filter(item => item.fav_state === 1) || [];
       if (selectedFavs?.length) {
         const biliSelectedIds = selectedFavs.map(item => item.id);
@@ -269,13 +296,14 @@ const FavoritesSelectModal = () => {
     // 本地存储用的 rid：分集收藏时用 cid，整个视频时用 aid；本地歌单来源优先沿用原条目身份。
     const { localRid } = selection;
 
-    const biliPrevIds = prevSelectedRef.current.filter(id => !localFolderIdSet.has(id));
-    const localPrevIds = localFolders
-      .filter(f => (folderItems[f.id] ?? []).some(i => String(i.rid) === String(localRid)))
-      .map(f => f.id);
+    const biliPrevIds = playlistEntry ? [] : prevSelectedRef.current.filter(id => !localFolderIdSet.has(id));
+    // 只应用本次勾选的差异，避免把弹窗打开后同步进来的新收藏当成用户取消了勾选。
+    const localPrevIds =
+      playlistEntry?.folderIds ??
+      localFolders.filter(f => (folderItems[f.id] ?? []).some(i => String(i.rid) === String(localRid))).map(f => f.id);
 
-    const biliSelectedIds = selectedIds.filter(id => !localFolderIdSet.has(id));
-    const localSelectedIds = selectedIds.filter(id => localFolderIdSet.has(id));
+    const biliSelectedIds = playlistEntry ? [] : selectedIds.filter(id => !localFolderIdSet.has(id));
+    const localSelectedIds = playlistEntry ? selectedIds : selectedIds.filter(id => localFolderIdSet.has(id));
 
     const biliDelIds = biliPrevIds.filter(id => !biliSelectedIds.includes(id)).join(",");
     const biliAddIds = biliSelectedIds.filter(id => !biliPrevIds.includes(id)).join(",");
@@ -314,37 +342,54 @@ const FavoritesSelectModal = () => {
       }
 
       if (usePlaylistSession.getState() !== session) return;
-      // 处理本地收藏夹
-      for (const folderId of localToAdd) {
-        if (itemInfo) {
-          addOnlineItemToLocalFav(folderId, {
-            rid: localRid,
-            type,
-            source: itemInfo.source,
-            title: selection.title,
-            cover: itemInfo.cover,
-            bvid: itemInfo.bvid,
-            audioUrl: itemInfo.audioUrl,
-            ownerName: itemInfo.ownerName,
-            ownerMid: itemInfo.ownerMid,
-            duration: selection.duration,
-            playCount: itemInfo.playCount,
-            // 分集信息
-            cid: selection.cid,
-            page: selection.page,
-            partTitle: selection.partTitle,
-          });
-          // 更新收藏夹封面为最新添加的内容封面
-          if (itemInfo.cover && !pageInfo) {
-            const folder = useFavoritesStore.getState().createdFavorites.find(f => f.id === folderId);
-            if (folder) {
-              useFavoritesStore.getState().modifyCreatedFavorite({ ...folder, cover: itemInfo.cover });
+      if (playlistEntry) {
+        const { fromId, item } = playlistEntry;
+        const currentIds = new Set(
+          useFavoritesStore
+            .getState()
+            .createdFavorites.filter(f => f.isLocal)
+            .map(f => f.id),
+        );
+        if (
+          ![fromId, ...localToAdd, ...localToDel].every(id => currentIds.has(id)) ||
+          !useLocalFavItemsStore.getState().updateItemFolders(fromId, item, localToAdd, localToDel)
+        ) {
+          addToast({ title: "歌曲或歌单已变化，请重新选择", color: "warning" });
+          onFavSelectModalOpenChange(false);
+          return;
+        }
+      } else {
+        for (const folderId of localToAdd) {
+          if (itemInfo) {
+            addOnlineItemToLocalFav(folderId, {
+              rid: localRid,
+              type,
+              source: itemInfo.source,
+              title: selection.title,
+              cover: itemInfo.cover,
+              bvid: itemInfo.bvid,
+              audioUrl: itemInfo.audioUrl,
+              ownerName: itemInfo.ownerName,
+              ownerMid: itemInfo.ownerMid,
+              duration: selection.duration,
+              playCount: itemInfo.playCount,
+              // 分集信息
+              cid: selection.cid,
+              page: selection.page,
+              partTitle: selection.partTitle,
+            });
+            // 更新收藏夹封面为最新添加的内容封面
+            if (itemInfo.cover && !pageInfo) {
+              const folder = useFavoritesStore.getState().createdFavorites.find(f => f.id === folderId);
+              if (folder) {
+                useFavoritesStore.getState().modifyCreatedFavorite({ ...folder, cover: itemInfo.cover });
+              }
             }
           }
         }
-      }
-      for (const folderId of localToDel) {
-        removeLocalItem(folderId, localRid);
+        for (const folderId of localToDel) {
+          removeLocalItem(folderId, localRid);
+        }
       }
 
       // 收藏动作 → 私人FM 二度扩展种子：仅当「FM 播放中 + 收藏的是 FM 推荐过的歌」才记（门槛在 store 里判）
@@ -363,7 +408,7 @@ const FavoritesSelectModal = () => {
         bvid: itemInfo?.bvid,
         cid: selection.cid,
       });
-      if (tagTarget) {
+      if (tagTarget && (!playlistEntry || !hasSameIds(initialTags.current, selectedTagIds))) {
         setItemTagsInStore(tagTarget, selectedTagIds);
       }
 
@@ -384,7 +429,8 @@ const FavoritesSelectModal = () => {
       if (
         (playItem?.source === "local" && String(playItem?.id) === String(rid)) ||
         (playItem?.type === "audio" && String(playItem?.sid) === String(rid)) ||
-        (playItem?.type === "mv" && String(playItem?.aid) === String(rid))
+        (playItem?.type === "mv" && String(playItem?.aid) === String(rid)) ||
+        (playlistEntry && itemInfo?.bvid && playItem?.bvid === itemInfo.bvid && playItem.cid === itemInfo.cid)
       ) {
         useMusicFavStore.getState().refreshIsFav();
       }
@@ -418,6 +464,11 @@ const FavoritesSelectModal = () => {
     })),
   ];
 
+  const showFilter = Boolean(playlistEntry && localFolders.length > 8);
+  const filter = showFilter ? folderFilter.trim().toLowerCase() : "";
+  const shown = filter ? allItems.filter(folder => folder.title.toLowerCase().includes(filter)) : allItems;
+  const unavailable = playlistEntry && unavailableReason(playlistEntry.item, localAudioUrls);
+
   return (
     <Modal
       disableAnimation
@@ -436,7 +487,9 @@ const FavoritesSelectModal = () => {
       }}
     >
       <ModalContent>
-        <ModalHeader className="text-base font-medium">{title}</ModalHeader>
+        <ModalHeader className="text-base font-medium">
+          {playlistEntry ? <span className="line-clamp-2 [overflow-wrap:anywhere]">{title}</span> : title}
+        </ModalHeader>
         <ModalBody className="px-0">
           {pagesError ? (
             <div role="alert" className="px-4 py-10 text-sm text-zinc-400">
@@ -484,34 +537,58 @@ const FavoritesSelectModal = () => {
             /* 选收藏夹步骤：有标签时右侧多一栏标签面板（左右独立滚动），无标签时保持单栏 */
             <div
               className={
-                allTags.length > 0 ? (isMobileLayout ? "flex h-[420px] flex-col" : "flex h-[340px]") : "h-full"
+                allTags.length > 0
+                  ? isMobileLayout
+                    ? "flex h-[min(420px,55dvh)] flex-col"
+                    : "flex h-[min(340px,56dvh)]"
+                  : showFilter
+                    ? "h-[min(400px,55dvh)]"
+                    : "h-full"
               }
             >
               <ScrollContainer
                 style={{ height: "100%" }}
+                resetOnChange={filter}
                 options={{ scrollbars: { visibility: "hidden" } }}
-                className="min-w-0 flex-1"
+                className="min-h-0 min-w-0 flex-1"
               >
-                <div className="flex flex-col gap-1 overflow-auto px-4">
-                  {allItems.map(item => {
+                {showFilter && (
+                  <div className="bg-content1 sticky top-0 z-10 px-5 pt-1 pb-2">
+                    <Input
+                      size="sm"
+                      isClearable
+                      aria-label="筛选歌单"
+                      placeholder="筛选歌单"
+                      startContent={<RiSearchLine size={15} className="text-default-500" />}
+                      value={folderFilter}
+                      onValueChange={setFolderFilter}
+                    />
+                  </div>
+                )}
+                <div className="flex flex-col gap-1 px-4">
+                  {filter && !shown.length && (
+                    <div className="text-default-500 px-2 py-6 text-center text-sm">没有匹配的歌单</div>
+                  )}
+                  {shown.map(item => {
                     const checked = selectedIds.includes(item.id);
+                    const blocked =
+                      playlistEntry && !playlistEntry.folderIds.includes(item.id)
+                        ? unavailable ||
+                          ((folderItems[item.id] ?? []).some(i => String(i.rid) === String(rid)) && "编号冲突")
+                        : null;
                     return (
-                      <div
-                        role="button"
-                        tabIndex={0}
+                      <Checkbox
                         key={item.id}
-                        onClick={() => toggle(item.id)}
-                        onKeyDown={() => toggle(item.id)}
-                        className="flex cursor-pointer items-center gap-3 rounded px-2 py-2 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                        color="primary"
+                        isSelected={checked}
+                        onChange={() => toggle(item.id)}
+                        aria-label={item.title}
+                        isDisabled={Boolean(blocked || (item.isLocal && !itemInfo))}
+                        classNames={{
+                          base: "m-0 w-full max-w-full gap-1 rounded px-2 py-2 hover:bg-zinc-100 dark:hover:bg-zinc-800",
+                          label: "min-w-0 flex-1",
+                        }}
                       >
-                        <Checkbox
-                          color="primary"
-                          isSelected={checked}
-                          onChange={() => toggle(item.id)}
-                          onClick={e => e.stopPropagation()}
-                          aria-label={item.title}
-                          isDisabled={item.isLocal && !itemInfo}
-                        />
                         <div className="flex min-w-0 flex-1 items-center justify-between">
                           <div className="min-w-0">
                             <div className="truncate text-sm font-medium">{item.title}</div>
@@ -522,10 +599,11 @@ const FavoritesSelectModal = () => {
                                   本地
                                 </span>
                               )}
+                              {blocked && <span className="ml-2">{blocked}</span>}
                             </div>
                           </div>
                         </div>
-                      </div>
+                      </Checkbox>
                     );
                   })}
                 </div>
@@ -534,12 +612,13 @@ const FavoritesSelectModal = () => {
                 <div
                   className={
                     isMobileLayout
-                      ? "border-divider flex min-h-0 flex-1 flex-col border-t pt-2"
+                      ? "border-divider flex h-[138px] max-h-[45%] shrink-0 flex-col border-t pt-2"
                       : "border-divider flex w-60 flex-none flex-col border-l pt-2"
                   }
                 >
                   <div className="text-foreground-500 px-4 pb-1.5 text-sm font-medium">标签</div>
                   <TagPanel
+                    twoColumns={isMobileLayout}
                     selectedIds={selectedTagIds}
                     onChange={setSelectedTagIds}
                     className="min-h-0 flex-1"
@@ -572,7 +651,10 @@ const FavoritesSelectModal = () => {
               onPress={handleConfirm}
               isDisabled={
                 hasSameIds(selectedIds, prevSelectedRef.current) &&
-                hasSameIds(selectedTagIds, tagTarget ? getItemTagIds(tagTarget) : [])
+                hasSameIds(
+                  selectedTagIds,
+                  playlistEntry ? initialTags.current : tagTarget ? getItemTagIds(tagTarget) : [],
+                )
               }
             >
               确认

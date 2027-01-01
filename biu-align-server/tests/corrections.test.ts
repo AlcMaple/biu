@@ -90,7 +90,7 @@ it("区分磁盘写满、音频解码、分离、未知错误，不向播放器�
     "SEPARATION_FAILED",
   );
   expect(workerFailure(2, "ALIGN_ERROR AUDIO_DECODE_FAILED 无效音轨").code).toBe("AUDIO_DECODE_FAILED");
-  expect(workerFailure(1, "/Users/user/private").toJSON()).toEqual({
+  expect(workerFailure(1, "/tmp/align/private").toJSON()).toEqual({
     code: "ALIGN_FAILED",
     message: expect.not.stringContaining("private"),
   });

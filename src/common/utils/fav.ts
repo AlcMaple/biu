@@ -371,7 +371,7 @@ export const itemToPlayItem = (item: LocalFavItem) => {
       id: String(item.rid),
       title: item.title,
       cover: item.cover,
-      audioUrl: item.audioUrl,
+      audioUrl: item.audioUrl ?? useLocalFavItemsStore.getState().localAudioUrls[String(item.rid)],
       duration: parseDuration(item.duration),
     };
   }

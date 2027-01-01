@@ -21,12 +21,12 @@ const activeOwner = () => (userStore.get("isLogin") ? userStore.get("mid") : und
 
 async function findFavoriteIds(readLocalFavorites: ReadLocalFavorites, owner: number | undefined, audioUrl: string) {
   if (!owner) return new Set<string>();
-  const { folderItems } = await readLocalFavorites(owner);
+  const { folderItems, localAudioUrls } = await readLocalFavorites(owner);
   const ids = new Set<string>();
   for (const items of Object.values(folderItems ?? {})) {
     if (!Array.isArray(items)) continue;
     for (const item of items) {
-      if (item?.type !== 12 || item.audioUrl !== audioUrl || item.invalid) continue;
+      if (item?.type !== 12 || item.invalid || (item.audioUrl ?? localAudioUrls?.[item.rid]) !== audioUrl) continue;
       if (item.source === "local" || (item.source === undefined && !item.ownerMid && !item.ownerName)) {
         ids.add(String(item.rid));
       }

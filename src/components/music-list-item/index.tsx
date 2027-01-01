@@ -31,7 +31,7 @@ interface Props {
   itemId?: string;
   source?: "local" | "online";
   cover?: string;
-  upName?: string;
+  upName?: ReactNode;
   upMid?: number;
   onPress?: () => void;
   playCount?: number;
@@ -44,6 +44,7 @@ interface Props {
   /** 资源已失效：灰显并展示「失效」角标 */
   invalid?: boolean;
   previewButton?: ReactNode;
+  playlist?: { sources: ReactNode };
 }
 
 const MusicListItem = ({
@@ -67,6 +68,7 @@ const MusicListItem = ({
   hidePubTime,
   invalid,
   previewButton,
+  playlist,
 }: Props) => {
   const navigate = useNavigate();
   const playId = usePlayList(state => state.playId);
@@ -86,7 +88,8 @@ const MusicListItem = ({
     showPlayCount,
     showPubTime,
     showDuration,
-  } = useMusicListColumns(isCompact, hidePubTime);
+  } = useMusicListColumns(isCompact, hidePubTime, Boolean(playlist));
+  const inlineSources = isMobileLayout && Boolean(playlist);
 
   // Web（PC 与手机）列表默认双击播放，避免滚动/误触就切歌；行首播放按钮仍可单击播放
   const handleWebDoublePress = useDoublePress(onPress);
@@ -101,7 +104,7 @@ const MusicListItem = ({
   );
 
   return (
-    <ContextMenu items={menus} onAction={onMenuAction}>
+    <ContextMenu items={menus} onAction={onMenuAction} disabled={!menus.length}>
       <Button
         as="div"
         radius="md"
@@ -114,32 +117,45 @@ const MusicListItem = ({
         className={clx(
           "group flex w-full items-center justify-between rounded-md",
           isMobileLayout && "min-w-0",
-          isCompact
-            ? "h-9 min-h-9 min-w-0 px-0 text-sm"
-            : isMobileLayout
-              ? "h-16 px-1 py-2"
-              : "h-auto min-h-auto min-w-auto space-y-2 p-2",
+          inlineSources
+            ? isCompact
+              ? "h-14 px-0"
+              : "h-20 px-0 py-2"
+            : isCompact
+              ? "h-9 min-h-9 min-w-0 px-0 text-sm"
+              : isMobileLayout
+                ? "h-16 px-1 py-2"
+                : "h-auto min-h-auto min-w-auto space-y-2 p-2",
         )}
       >
         <div className={clx("grid w-full min-w-0 items-center", isMobileLayout ? "gap-3" : "gap-4", gridCols)}>
           {/* 1. 序号 */}
-          <div
-            className={clx(
-              "text-foreground-500 text-center text-xs tabular-nums",
-              isMobileLayout ? "min-w-6" : "min-w-8",
-            )}
-          >
-            {index}
-          </div>
+          {!inlineSources && (
+            <div
+              className={clx(
+                "text-foreground-500 text-center text-xs tabular-nums",
+                isMobileLayout ? "min-w-6" : "min-w-8",
+              )}
+            >
+              {index}
+            </div>
+          )}
 
           {/* 2. 音乐信息 */}
           {isCompact ? (
-            <div className="flex min-w-0 items-center gap-1.5 text-left">
+            <div className={clx("flex min-w-0 items-center gap-1.5 text-left", inlineSources && "flex-wrap gap-y-0")}>
               {invalidBadge}
-              <span className={clx("truncate", { "text-primary": isPlay, "text-foreground-400": invalid })}>
+              <span
+                className={clx("truncate", {
+                  "flex-1": inlineSources,
+                  "text-primary": isPlay,
+                  "text-foreground-400": invalid,
+                })}
+              >
                 {title}
               </span>
               {time}
+              {inlineSources && <div className="w-full">{playlist?.sources}</div>}
             </div>
           ) : (
             <div className="flex min-w-0 items-center overflow-hidden">
@@ -165,7 +181,7 @@ const MusicListItem = ({
               <div
                 className={clx(
                   "ml-2 flex min-w-0 flex-col items-start justify-center",
-                  "space-y-1",
+                  !inlineSources && "space-y-1",
                   isMobileLayout && "flex-1",
                 )}
               >
@@ -202,6 +218,7 @@ const MusicListItem = ({
                   )}
                   {time}
                 </div>
+                {inlineSources && playlist?.sources}
               </div>
             </div>
           )}
@@ -231,6 +248,8 @@ const MusicListItem = ({
             </div>
           )}
 
+          {playlist && !isMobileLayout && playlist.sources}
+
           {/* 5. 投稿时间 */}
           {showPubTime && (
             <div className="text-foreground-500 flex justify-end text-xs">{pubTime && <span>{pubTime}</span>}</div>
@@ -244,7 +263,10 @@ const MusicListItem = ({
           )}
 
           {/* 7. 操作 */}
-          <div className="flex h-full items-center justify-end gap-0.5">
+          <div
+            className="flex h-full items-center justify-end gap-0.5"
+            onDoubleClick={event => event.stopPropagation()}
+          >
             {/* 手机端整行点击的反馈不明显，给每行一个显式播放/暂停按钮：
                 当前行在播则点击暂停，否则点击播放；图标随播放状态变化，点了有即时反馈。
                 触屏没有 hover，封面上的 ▶ 蒙层用不上，这个按钮才是移动端的主要入口。

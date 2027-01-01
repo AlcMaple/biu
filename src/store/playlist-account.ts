@@ -5,8 +5,9 @@ import { StoreNameMap } from "@shared/store";
 
 import { ensureLikedFolder, useFavoritesStore } from "./favorite";
 import { useLocalFavItemsStore } from "./local-fav-items";
-import { playlistReadError, usePlaylistSession } from "./playlist-session";
 import { useModalStore } from "./modal";
+import { usePlaylistSearch } from "./playlist-search";
+import { playlistReadError, usePlaylistSession } from "./playlist-session";
 import { useTagStore } from "./tags";
 import { useUser } from "./user";
 
@@ -33,6 +34,7 @@ export async function switchPlaylistAccount(mid: number | null, claim = false): 
   if (!claim && mid === previous.mid && !previous.error) return;
   usePlaylistSession.setState({ mid, ready: false, canClaim: false, error: "" });
   const loading = usePlaylistSession.getState();
+  usePlaylistSearch.setState(usePlaylistSearch.getInitialState(), true);
   useModalStore.setState({
     isFavSelectModalOpen: false,
     favSelectModalData: null,
