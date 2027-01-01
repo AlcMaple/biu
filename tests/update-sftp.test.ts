@@ -1,9 +1,14 @@
+import { EventEmitter } from "node:events";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 import {
   checkRemoteUpdateVersion,
   putFile,
   replaceRemoteFile,
+  runSftpSession,
   withRemotePublishLock,
 } from "../dev_tools/update-sftp.js";
 import { UPDATE_ENVELOPE_MAX_BYTES } from "../shared/update-signing.js";
@@ -137,33 +142,110 @@ describe("self-hosted release preflight", () => {
     await expect(checkRemoteUpdateVersion(sftp, "/updates/", ["win"], "2.8.0")).rejects.toThrow(/响应过大/);
     expect(close).toHaveBeenCalledTimes(1);
   });
+});
 
-  it("blocks another publishing computer and releases the lock after a failed upload", async () => {
-    let locked = false;
-    const sftp = {
-      mkdir: vi.fn((_name, done) => {
-        if (locked) {
-          done(new Error("already exists"));
-          return;
-        }
-        locked = true;
-        done(null);
-      }),
-      rmdir: vi.fn((_name, done) => {
-        locked = false;
-        done(null);
-      }),
-    };
-    const upload = vi.fn().mockResolvedValue(undefined);
-    await expect(
-      withRemotePublishLock(sftp, "/updates/", async () => {
-        await expect(withRemotePublishLock(sftp, "/updates/", upload)).rejects.toThrow(/无法锁定/);
-        expect(upload).not.toHaveBeenCalled();
-        throw new Error("network lost");
-      }),
-    ).rejects.toThrow("network lost");
-    await withRemotePublishLock(sftp, "/updates/", upload);
-    expect(upload).toHaveBeenCalledTimes(1);
-    expect(sftp.rmdir).toHaveBeenCalledTimes(2);
+describe("SFTP 发布中断", () => {
+  const owner = { id: "1".repeat(36), pid: process.pid };
+  const lock = "biu-desktop-publish.lock";
+  const status = (error: NodeJS.ErrnoException | null) =>
+    error?.code === "ENOENT" ? Object.assign(new Error("No such file"), { code: 2 }) : error;
+  const sftp = {
+    mkdir: fs.mkdir,
+    rename: fs.rename,
+    rmdir: fs.rmdir,
+    unlink: (file: string, done: (error: Error | null) => void) => fs.unlink(file, error => done(status(error))),
+    readdir: (dir: string, done: (error: Error | null, files?: { filename: string }[]) => void) =>
+      fs.readdir(dir, (error, names) =>
+        done(
+          status(error),
+          names?.map(filename => ({ filename })),
+        ),
+      ),
+  };
+
+  function setup() {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "biu-publish-"));
+    const cleanup = () => fs.rmSync(directory, { recursive: true, force: true });
+    return { directory, cleanup };
+  }
+
+  it.each(["error", "end", "close"])("rejects a stuck upload on SSH %s", async event => {
+    const client = new EventEmitter();
+    const result = runSftpSession(client, () => putFile({ fastPut: vi.fn() }, "source", "target"));
+    client.emit(event, new Error("lost"));
+    await expect(result).rejects.toThrow(/SFTP 连接中断/);
   });
+
+  it("rejects when just the SFTP channel closes", async () => {
+    const channel = new EventEmitter();
+    const result = runSftpSession(new EventEmitter(), (watch: (stream: EventEmitter) => void) => {
+      watch(channel);
+      return new Promise(() => {});
+    });
+    channel.emit("close");
+    await expect(result).rejects.toThrow(/SFTP 连接中断/);
+  });
+
+  it("blocks concurrent publishers and releases the lock on failure", async () => {
+    const { directory, cleanup } = setup();
+    const upload = vi.fn();
+    try {
+      await expect(
+        withRemotePublishLock(
+          sftp,
+          directory,
+          async () => {
+            await expect(withRemotePublishLock(sftp, directory, upload, owner)).rejects.toThrow(/无法锁定/);
+            expect(upload).not.toHaveBeenCalled();
+            throw new Error("network lost");
+          },
+          owner,
+        ),
+      ).rejects.toThrow("network lost");
+      await withRemotePublishLock(sftp, directory, upload, owner);
+      expect(upload).toHaveBeenCalledTimes(1);
+      expect(fs.readdirSync(directory)).toEqual([]);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("reclaims only the dead local task and its partial upload on the next run", async () => {
+    const { directory, cleanup } = setup();
+    const token = `job-${owner.id}-2147483646-${"2".repeat(36)}`;
+    try {
+      fs.mkdirSync(path.join(directory, lock, token), { recursive: true });
+      fs.writeFileSync(path.join(directory, token + ".tmp"), "partial");
+      fs.writeFileSync(path.join(directory, "other.tmp"), "keep");
+      fs.writeFileSync(path.join(directory, "latest.yml"), "old");
+      await withRemotePublishLock(
+        sftp,
+        directory,
+        async (temp: string) => {
+          expect(fs.existsSync(path.join(directory, token + ".tmp"))).toBe(false);
+          fs.writeFileSync(temp, "new");
+        },
+        owner,
+      );
+      expect(fs.readdirSync(directory).sort()).toEqual(["latest.yml", "other.tmp"]);
+      expect(fs.readFileSync(path.join(directory, "latest.yml"), "utf8")).toBe("old");
+    } finally {
+      cleanup();
+    }
+  });
+
+  it.each(["", "unknown", `job-${"3".repeat(36)}-2147483646-${"2".repeat(36)}`])(
+    "preserves unknown and foreign locks (%s)",
+    async token => {
+      const { directory, cleanup } = setup();
+      try {
+        const marker = path.join(directory, lock, token);
+        fs.mkdirSync(marker, { recursive: true });
+        await expect(withRemotePublishLock(sftp, directory, vi.fn(), owner)).rejects.toThrow(/无法锁定/);
+        expect(fs.existsSync(marker)).toBe(true);
+      } finally {
+        cleanup();
+      }
+    },
+  );
 });

@@ -1,3 +1,7 @@
+import { randomUUID } from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { promisify } from "node:util";
 import semver from "semver";
 
@@ -66,23 +70,103 @@ export async function checkRemotePublishDirectory(sftp, directory) {
   if (!stat.isDirectory()) throw new Error("SFTP 发布路径必须是目录。");
 }
 
-export async function withRemotePublishLock(sftp, directory, publish) {
-  const lock = remoteFile(directory, publishLockName);
+export function runSftpSession(client, task) {
+  // ssh2 断开时 fastPut 的回调可能永远不会返回。
+  let watch;
+  const disconnected = new Promise((_, reject) => {
+    const fail = cause => reject(new Error("SFTP 连接中断，请恢复网络后重新执行发布命令。", { cause }));
+    watch = stream => stream.on("error", fail).once("end", fail).once("close", fail);
+    watch(client);
+  });
+  return Promise.race([disconnected, task(watch)]);
+}
+
+function createPublishOwner() {
+  const folder = path.join(os.homedir(), ".config", "biu");
+  fs.mkdirSync(folder, { recursive: true });
+  const file = path.join(folder, "publisher-id");
   try {
-    await sftpCall(sftp, "mkdir", lock);
+    fs.writeFileSync(file, randomUUID(), { flag: "wx", mode: 0o600 });
   } catch (error) {
-    throw new Error(`无法锁定更新目录。请检查是否有其他电脑正在发布，以及 ${publishLockName} 的状态。`, {
-      cause: error,
-    });
+    if (error.code !== "EEXIST") throw error;
+  }
+  const id = fs.readFileSync(file, "utf8").trim();
+  if (!/^[a-f0-9-]{36}$/.test(id)) throw new Error("本机发布标识损坏。");
+  return { id, pid: process.pid };
+}
+
+function exited(pid) {
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (error) {
+    return error.code === "ESRCH";
+  }
+}
+
+async function removePartialUpload(sftp, directory, token) {
+  try {
+    await sftpCall(sftp, "unlink", remoteFile(directory, token + ".tmp"));
+  } catch (error) {
+    if (error.code !== 2) throw error;
+  }
+}
+
+async function releaseLock(sftp, directory, lock, token) {
+  await removePartialUpload(sftp, directory, token);
+  // 整个目录移出后才删标记，断线不会留下无法识别的空锁。
+  const staged = remoteFile(directory, token);
+  await sftpCall(sftp, "rename", lock, staged);
+  await sftpCall(sftp, "rmdir", remoteFile(staged, token));
+  await sftpCall(sftp, "rmdir", staged);
+}
+
+async function recoverPublishLock(sftp, directory, owner, nextToken) {
+  const lock = remoteFile(directory, publishLockName);
+  let entries;
+  try {
+    entries = await sftpCall(sftp, "readdir", lock);
+  } catch (error) {
+    if (error.code === 2) return;
+    throw error;
+  }
+  const token = entries.length === 1 ? entries[0].filename : "";
+  const match = /^job-([a-f0-9-]{36})-([1-9]\d{0,9})-([a-f0-9-]{36})$/.exec(token);
+  if (!match || match[1] !== owner.id || !exited(Number(match[2]))) {
+    throw new Error("无法锁定更新目录，其他任务仍在发布或无法确认锁的归属。");
+  }
+  // 两个进程同时重试时，只有成功接管旧标记的进程可以移走锁。
+  await removePartialUpload(sftp, directory, token);
+  await sftpCall(sftp, "rename", remoteFile(lock, token), remoteFile(lock, nextToken));
+  await releaseLock(sftp, directory, lock, nextToken);
+  console.log("已清理本机上次中断的发布任务。");
+}
+
+export async function withRemotePublishLock(sftp, directory, publish, owner = createPublishOwner()) {
+  const lock = remoteFile(directory, publishLockName);
+  const token = `job-${owner.id}-${owner.pid}-${randomUUID()}`;
+  const staged = remoteFile(directory, token);
+  const marker = remoteFile(staged, token);
+  await recoverPublishLock(sftp, directory, owner, token);
+  // 标记随目录一起生效，普通 rename 不允许覆盖已有发布锁。
+  await sftpCall(sftp, "mkdir", staged);
+  try {
+    await sftpCall(sftp, "mkdir", marker);
+    await sftpCall(sftp, "rename", staged, lock);
+  } catch (error) {
+    for (const dir of [marker, staged]) {
+      try {
+        await sftpCall(sftp, "rmdir", dir);
+      } catch (cleanupError) {
+        if (cleanupError.code !== 2) console.error(cleanupError.message);
+      }
+    }
+    throw new Error("无法锁定更新目录。", { cause: error });
   }
   try {
-    return await publish();
+    return await publish(remoteFile(directory, token + ".tmp"));
   } finally {
-    try {
-      await sftpCall(sftp, "rmdir", lock);
-    } catch (error) {
-      console.error(`无法移除 ${publishLockName}：${error.message}。请核对线上版本及发布任务状态。`);
-    }
+    await releaseLock(sftp, directory, lock, token);
   }
 }
 

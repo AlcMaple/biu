@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="440" viewBox="0 0 960 440" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif">
+<rect x="1" y="1" width="958" height="438" rx="14" fill="#fbfafb" stroke="#e2dcdf"/>
+<text x="24" y="33" font-size="19" fill="#282529" font-weight="700">桌面版发布中断后，怎样重新上传？</text>
+<text x="24" y="56" font-size="12.5" fill="#756f73" font-weight="400">安装包上传途中断线，等网络恢复、原命令退出，在原电脑重新发布即可。工具会自动清理上次留下的锁和半包。</text>
+<text x="24" y="87" font-size="14" fill="#282529" font-weight="700">发布者看到什么</text>
+<rect x="24" y="99" width="288" height="78" rx="10" fill="#fdeef0" stroke="#d99aa5"/>
+<text x="38" y="121" font-size="12.5" fill="#96434f" font-weight="700">上传中断</text>
+<text x="38" y="142" font-size="11" fill="#96434f" font-weight="400">SFTP 连接中断，请恢复网络后</text>
+<text x="38" y="160" font-size="11" fill="#96434f" font-weight="400">重新执行发布命令。</text>
+<rect x="336" y="99" width="288" height="78" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+<text x="350" y="121" font-size="12.5" fill="#36566d" font-weight="700">在原电脑重跑发布命令</text>
+<text x="350" y="142" font-size="11" fill="#36566d" font-weight="400">重新构建后，清理成功时会提示</text>
+<text x="350" y="160" font-size="11" fill="#36566d" font-weight="400">已清理本机上次中断的发布任务。</text>
+<rect x="648" y="99" width="288" height="78" rx="10" fill="#edf7f1" stroke="#7fad91"/>
+<text x="662" y="121" font-size="12.5" fill="#316247" font-weight="700">从头上传，完成后验证</text>
+<text x="662" y="142" font-size="11" fill="#316247" font-weight="400">进度从头计算。上传完成后，</text>
+<text x="662" y="160" font-size="11" fill="#316247" font-weight="400">工具会检查线上更新清单。</text>
+<path d="M315 138h17m-6 -5 6 5-6 5" fill="none" stroke="#756f73" stroke-width="1.5"/>
+<path d="M627 138h17m-6 -5 6 5-6 5" fill="none" stroke="#756f73" stroke-width="1.5"/>
+<text x="24" y="201" font-size="14" fill="#282529" font-weight="700">更新站上的变化</text>
+<rect x="24" y="213" width="288" height="78" rx="10" fill="#f4f2f5" stroke="#c3bcc6"/>
+<text x="38" y="235" font-size="12.5" fill="#4a4450" font-weight="700">用户仍看到上一版</text>
+<text x="38" y="256" font-size="11" fill="#4a4450" font-weight="400">新安装包只传了一部分，</text>
+<text x="38" y="274" font-size="11" fill="#4a4450" font-weight="400">更新清单仍指向上一个版本。</text>
+<rect x="336" y="213" width="288" height="78" rx="10" fill="#eef4f8" stroke="#91adc1"/>
+<text x="350" y="235" font-size="12.5" fill="#36566d" font-weight="700">核对上次任务的归属</text>
+<text x="350" y="256" font-size="11" fill="#36566d" font-weight="400">确认来自本机且原进程已退出，</text>
+<text x="350" y="274" font-size="11" fill="#36566d" font-weight="400">才清理该任务的临时文件和发布锁。</text>
+<rect x="648" y="213" width="288" height="78" rx="10" fill="#edf7f1" stroke="#7fad91"/>
+<text x="662" y="235" font-size="12.5" fill="#316247" font-weight="700">全部文件传齐后才切换版本</text>
+<text x="662" y="256" font-size="11" fill="#316247" font-weight="400">先上传安装包和分块索引，</text>
+<text x="662" y="274" font-size="11" fill="#316247" font-weight="400">再替换清单，用户才能收到新版。</text>
+<text x="24" y="320" font-size="14" fill="#282529" font-weight="700">哪些情况会停下来？</text>
+<rect x="24" y="333" width="444" height="78" rx="10" fill="#fff8e8" stroke="#d9bd85"/>
+<text x="38" y="355" font-size="12.5" fill="#7a6234" font-weight="700">其他电脑、仍在运行或归属不明的任务</text>
+<text x="38" y="376" font-size="11" fill="#7a6234" font-weight="400">保留原锁并停止上传。只按等待时长判断，</text>
+<text x="38" y="394" font-size="11" fill="#7a6234" font-weight="400">可能会打断另一台电脑正在进行的慢速上传。</text>
+<rect x="492" y="333" width="444" height="78" rx="10" fill="#fdeef0" stroke="#d99aa5"/>
+<text x="506" y="355" font-size="12.5" fill="#96434f" font-weight="700">线上清单已使用这个版本号</text>
+<text x="506" y="376" font-size="11" fill="#96434f" font-weight="400">停止发布，先核对线上版本和清单。</text>
+<text x="506" y="394" font-size="11" fill="#96434f" font-weight="400">避免用重新构建的包覆盖用户正在下载的同版文件。</text>
+</svg>

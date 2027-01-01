@@ -7,12 +7,10 @@
  * BIU_UPDATE_PUBLIC_ORIGIN，以及 BIU_UPDATE_PUBLISH_KEY 或 SSH_AUTH_SOCK
  */
 
-import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 import { Client } from "ssh2";
 
 import { signInstallerBlockMap } from "../shared/update-blockmap.js";
@@ -25,6 +23,7 @@ import {
   putFile,
   replaceRemoteFile,
   withRemotePublishLock,
+  runSftpSession,
 } from "./update-sftp.js";
 import { loadUpdateSigningPrivateKey } from "./update-signature.js";
 
@@ -87,8 +86,17 @@ function connect(config, auth) {
     const client = new Client();
     client
       .once("ready", () => resolve(client))
-      .once("error", reject)
-      .connect({ host: config.host, port: 22, readyTimeout: 10_000, username: config.user, ...auth });
+      .on("error", reject)
+      .once("close", () => reject(new Error("SSH 握手前连接关闭。")))
+      .connect({
+        host: config.host,
+        port: 22,
+        keepaliveInterval: 10000,
+        keepaliveCountMax: 3,
+        readyTimeout: 10_000,
+        username: config.user,
+        ...auth,
+      });
   });
 }
 
@@ -165,21 +173,6 @@ async function createSignedWindowsManifests(files, privateKey) {
   }
 }
 
-async function atomicPublish(sftp, localPath, filename, remoteDir, showProgress = false) {
-  const temporaryPath = remoteFile(remoteDir, `${filename}.${randomUUID()}.tmp`);
-  try {
-    await putFile(sftp, localPath, temporaryPath, showProgress);
-    await replaceRemoteFile(sftp, temporaryPath, remoteFile(remoteDir, filename));
-  } catch (error) {
-    try {
-      await promisify(sftp.unlink.bind(sftp))(temporaryPath);
-    } catch (cleanupError) {
-      if (cleanupError.code !== 2) log(`清理上传临时文件失败：${cleanupError.message}`);
-    }
-    throw error;
-  }
-}
-
 function collectArtifacts() {
   if (!fs.existsSync(ARTIFACTS_DIR)) throw new Error("未找到 dist/artifacts/；请先完成构建");
 
@@ -195,7 +188,13 @@ function collectArtifacts() {
   return files;
 }
 
-async function publishUpdates(sftp, config, files, signingKey) {
+async function publishUpdates(sftp, config, files, signingKey, temporaryPath) {
+  // 同一任务串行上传，断线时只会留下一个属于该任务的临时文件。
+  async function atomicPublish(sftp, localPath, filename, remoteDir, showProgress = false) {
+    await putFile(sftp, localPath, temporaryPath, showProgress);
+    await replaceRemoteFile(sftp, temporaryPath, remoteFile(remoteDir, filename));
+  }
+
   const binaries = files.filter(file => !file.filename.endsWith(".yml"));
   const metadata = files.filter(file => file.filename.endsWith(".yml"));
   const signedWindowsManifests = signingKey ? await createSignedWindowsManifests(files, signingKey) : null;
@@ -245,18 +244,21 @@ try {
     ? Object.keys(platforms).filter(platform => platforms[platform])
     : [...new Set(files.map(file => file.platform))];
   client = await connect(config, auth);
-  const sftp = await openSftp(client);
-  await checkRemotePublishDirectory(sftp, config.remoteDir);
-  const checkVersion = () => checkRemoteUpdateVersion(sftp, config.remoteDir, pending, version);
-  if (checkOnly) {
-    await checkVersion();
-    log(`已登录 SFTP 并读取发布目录，目标版本 ${version} 通过版本检查。`);
-  } else {
-    await withRemotePublishLock(sftp, config.remoteDir, async () => {
+  await runSftpSession(client, async watch => {
+    const sftp = await openSftp(client);
+    watch(sftp);
+    await checkRemotePublishDirectory(sftp, config.remoteDir);
+    const checkVersion = () => checkRemoteUpdateVersion(sftp, config.remoteDir, pending, version);
+    if (checkOnly) {
       await checkVersion();
-      await publishUpdates(sftp, config, files, signingKey);
-    });
-  }
+      log(`已登录 SFTP 并读取发布目录，目标版本 ${version} 通过版本检查。`);
+    } else {
+      await withRemotePublishLock(sftp, config.remoteDir, async temporaryPath => {
+        await checkVersion();
+        await publishUpdates(sftp, config, files, signingKey, temporaryPath);
+      });
+    }
+  });
 } catch (error) {
   const detail = /before handshake|waiting for handshake/i.test(error.message)
     ? "连接在 SSH 握手完成前中断。请检查当前网络到更新服务器的 SSH 连接。"
